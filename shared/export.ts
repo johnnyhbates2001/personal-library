@@ -40,4 +40,6 @@ export interface FolioExportV1 {
   wishlist: { book: string; addedAt: string; anyEdition: boolean }[]
   /** Your own and shared copies currently lent out. */
   loans: { book: string; borrower: string; lentAt: string; note: string | null }[]
+  /** The household's tags on the books in this export. */
+  tags: { book: string; tags: string[] }[]
 }

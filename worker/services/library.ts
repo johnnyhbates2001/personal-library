@@ -11,7 +11,7 @@ import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
 import { listHouseholdMembers } from '../db/users'
 import { getEditionForHousehold, FIELD_COLUMNS, PAGES_SQL } from '../db/editions'
-import { getCopy, householdPlace, householdUserIdsWith, isInHouseholdLibrary, listCopies, listReaders } from '../db/library'
+import { getCopy, householdPlace, householdUserIdsWith, isInHouseholdLibrary, listBookTags, listCopies, listReaders } from '../db/library'
 import { badRequest, forbidden, HttpError, notFound } from '../lib/http'
 import { newId } from '../lib/ids'
 import { authorSortKey } from '../providers/normalise'
@@ -28,19 +28,20 @@ export async function resolveOwner(db: D1Database, user: SessionUser, owner: Own
 }
 
 export async function getBookDetail(env: Env, user: SessionUser, editionId: string, options: { force?: boolean } = {}): Promise<BookDetail> {
-  const [view, copies, readers, upNextUserIds, wishlistUserIds] = await Promise.all([
+  const [view, copies, readers, upNextUserIds, wishlistUserIds, tags] = await Promise.all([
     getEditionForHousehold(env.DB, user.householdId, editionId),
     listCopies(env.DB, user.householdId, editionId),
     listReaders(env.DB, user.householdId, editionId),
     householdUserIdsWith(env.DB, 'up_next_entries', user.householdId, editionId),
     householdUserIdsWith(env.DB, 'wishlist_items', user.householdId, editionId),
+    listBookTags(env.DB, user.householdId, editionId),
   ])
   // Only books the household owns, wishes for or has read are visible: never an arbitrary edition id.
   if (!view || (!options.force && copies.length === 0 && wishlistUserIds.length === 0 && readers.length === 0)) {
     throw notFound('That book isn’t in your library.')
   }
   const reading = readers.some((r) => r.userId === user.id && r.status === 'reading')
-  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null }
+  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null, tags }
 }
 
 /**

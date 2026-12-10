@@ -26,6 +26,7 @@ import { handleExport } from './routes/export'
 import { handleImport } from './routes/import'
 import { handleGetCountries, handleGetStats, handleSetGoal } from './routes/stats'
 import { handleLendCopy, handleListLoans, handleReturnLoan } from './routes/loans'
+import { handleDeleteTag, handleGetTag, handleListTags, handleRenameTag, handleSetBookTags } from './routes/tags'
 import { handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
 
 const router = new Router()
@@ -45,11 +46,16 @@ router.put('/api/library/books/:editionId/rating', handleSetRating)
 router.put('/api/library/books/:editionId/progress', handleSetProgress)
 router.put('/api/library/books/:editionId/dates', handleSetReadingDates)
 router.get('/api/library/books/:editionId/series', handleGetSeries)
+router.put('/api/library/books/:editionId/tags', handleSetBookTags)
 router.patch('/api/library/copies/:copyId', handleChangeCopyOwner)
 router.put('/api/library/copies/:copyId/location', handleSetCopyLocation)
 router.put('/api/library/copies/:copyId/special', handleSetCopySpecial)
 router.get('/api/library/pick', handlePickNextRead)
 router.get('/api/locations', handleListLocations)
+router.get('/api/tags', handleListTags)
+router.get('/api/tags/:name', handleGetTag)
+router.patch('/api/tags/:name', handleRenameTag)
+router.delete('/api/tags/:name', handleDeleteTag)
 router.delete('/api/library/copies/:copyId', handleRemoveCopy)
 
 router.get('/api/up-next', handleGetUpNext)

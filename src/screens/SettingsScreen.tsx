@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useLoans } from '../api/queries'
 import { useAuth, useMe } from '../auth/AuthProvider'
 import { Button, ConfirmSheet, PageHeader, Segmented } from '../components/ui'
-import { ChartIcon, ChevronRightIcon, GlobeIcon, HandoffIcon, ShareIcon, UploadIcon } from '../components/icons'
+import { ChartIcon, ChevronRightIcon, GlobeIcon, HandoffIcon, ShareIcon, TagIcon, UploadIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { OFFLINE_MESSAGE } from '../api/client'
 import { useTheme, type ThemePreference } from '../lib/theme'
@@ -64,6 +64,7 @@ export function SettingsScreen() {
         <Group title="Reading">
           <LinkRow to="/stats" icon={<ChartIcon />} label="Year in Books" detail="Stats and goals" />
           <LinkRow to="/world" icon={<GlobeIcon />} label="Around the world" detail="Where your authors are from" />
+          <LinkRow to="/tags" icon={<TagIcon />} label="Collections" detail="Your tags as themed shelves" />
           <LinkRow to="/?owner=lent" icon={<HandoffIcon />} label="Lent out" detail={lent ? plural(lent, 'book') : 'Nothing right now'} />
           <LinkRow to="/import" icon={<UploadIcon />} label="Import" detail="Goodreads or StoryGraph" />
         </Group>

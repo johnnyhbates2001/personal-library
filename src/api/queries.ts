@@ -23,6 +23,8 @@ import type {
   OwnerFilter,
   ReadingStatus,
   StatusFilter,
+  TagResponse,
+  TagsResponse,
   UpNextResponse,
   WishlistResponse,
   WorkDetail,
@@ -47,6 +49,8 @@ export const keys = {
   stats: (year: number | null) => ['stats', year] as const,
   locations: ['locations'] as const,
   countries: (scope: string) => ['countries', scope] as const,
+  tags: ['tags'] as const,
+  tag: (name: string) => ['tags', name.toLowerCase()] as const,
 }
 
 // ─── Library ─────────────────────────────────────────────────────────────────────
@@ -60,6 +64,8 @@ export interface LibraryFilters {
   location: string | null
   /** Only books with a special copy. */
   special: boolean
+  /** Only books with this tag. */
+  tag: string | null
 }
 
 const PAGE_SIZE = 60
@@ -72,6 +78,7 @@ export function useLibrary(filters: LibraryFilters) {
       if (filters.q.trim()) params.set('q', filters.q.trim())
       if (filters.location) params.set('location', filters.location)
       if (filters.special) params.set('special', '1')
+      if (filters.tag) params.set('tag', filters.tag)
       return api.get<LibraryPage>(`/library?${params}`)
     },
     initialPageParam: 0,
@@ -563,6 +570,43 @@ export function useSetSpecial(editionId: string) {
     mutationFn: ({ copyId, ...body }: { copyId: string } & SpecialCopy) => api.put<BookDetail>(`/library/copies/${copyId}/special`, body),
     onSuccess: (book) => {
       qc.setQueryData(keys.book(editionId), book)
+      void qc.invalidateQueries({ queryKey: keys.library })
+    },
+  })
+}
+
+// ─── Tags and collections ───────────────────────────────────────────────────────
+
+export function useTags() {
+  return useQuery({ queryKey: keys.tags, queryFn: () => api.get<TagsResponse>('/tags') })
+}
+
+export function useTag(name: string) {
+  return useQuery({ queryKey: keys.tag(name), queryFn: () => api.get<TagResponse>(`/tags/${encodeURIComponent(name)}`) })
+}
+
+export function useSetBookTags(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (tags: string[]) => api.put<BookDetail>(`/library/books/${editionId}/tags`, { tags }),
+    onSuccess: (book) => {
+      qc.setQueryData(keys.book(editionId), book)
+      void qc.invalidateQueries({ queryKey: keys.tags })
+      void qc.invalidateQueries({ queryKey: keys.library })
+    },
+  })
+}
+
+/** Renames (or merges) a tag on every book, or with name null deletes it. */
+export function useEditTag(name: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (next: string | null) =>
+      next === null ? api.delete<void>(`/tags/${encodeURIComponent(name)}`).then(() => null) : api.patch<TagResponse>(`/tags/${encodeURIComponent(name)}`, { name: next }),
+    onSuccess: () => {
+      // Every book page might show the old name.
+      void qc.invalidateQueries({ queryKey: ['book'] })
+      void qc.invalidateQueries({ queryKey: keys.tags })
       void qc.invalidateQueries({ queryKey: keys.library })
     },
   })

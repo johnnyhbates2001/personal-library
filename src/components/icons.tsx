@@ -221,3 +221,11 @@ export const RosetteIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="m8.6 13.8-1.6 6.7 5-2.6 5 2.6-1.6-6.7" />
   </Icon>
 )
+
+/** A luggage-style tag: the household's own labels for books. */
+export const TagIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M3.8 12.6V4.8a1 1 0 0 1 1-1h7.8l7.6 7.6a1.4 1.4 0 0 1 0 2l-6.2 6.2a1.4 1.4 0 0 1-2 0Z" />
+    <circle cx="8.4" cy="8.4" r="1.4" />
+  </Icon>
+)

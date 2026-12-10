@@ -183,6 +183,8 @@ export interface BookDetail {
   wishlistUserIds: string[]
   /** How fast you usually read, while you're reading this book (null until Folio knows). */
   myPace: ReadingPace | null
+  /** The household's tags on this book, A to Z. */
+  tags: string[]
 }
 
 /** Your usual reading speed, from recent books with start and finish dates. */
@@ -447,6 +449,43 @@ export interface LocationsResponse {
   locations: { name: string; count: number }[]
   /** Copies with no place recorded. */
   unplaced: number
+}
+
+// ─── Tags ────────────────────────────────────────────────────────────────────────
+
+export const MAX_TAG_LENGTH = 40
+export const MAX_TAGS_PER_BOOK = 12
+
+export interface TagSummary {
+  name: string
+  /** Books with this tag. */
+  count: number
+  /** Up to three covers, most recently tagged first. */
+  covers: string[]
+}
+
+export interface TagsResponse {
+  /** Every tag the household uses, A to Z. */
+  tags: TagSummary[]
+}
+
+/** A book in a collection: on the shelf, or only in someone's reading history. */
+export interface TaggedBook {
+  editionId: string
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  /** Whether the household has a copy. */
+  owned: boolean
+  /** Your status ("unread" when you have none). */
+  myStatus: ReadingStatus
+  taggedAt: number
+}
+
+export interface TagResponse {
+  name: string
+  /** Most recently tagged first. */
+  books: TaggedBook[]
 }
 
 /** "No place recorded", as a library location filter. */

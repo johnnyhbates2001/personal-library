@@ -24,6 +24,7 @@ import {
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
+import { BookTags } from '../components/BookTags'
 import { OwnerDot } from '../components/BookGrid'
 import { Button, Chip, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
 import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PinIcon, RosetteIcon, PlusIcon, StarIcon, TrashIcon, UpNextIcon } from '../components/icons'
@@ -214,6 +215,8 @@ function BookView({ book }: { book: BookDetail }) {
         </section>
       )}
 
+      <BookTags book={book} />
+
       {edition.series && <SeriesStrip editionId={edition.id} />}
 
       <Details book={book} />
@@ -251,7 +254,6 @@ function BookView({ book }: { book: BookDetail }) {
 
 // ─── Reading progress ────────────────────────────────────────────────────────────
 
-/** Optional: the page you're on. A quiet link until you use it. */
 /** The day a timestamp falls on, for a date input (in your time zone). */
 const toDateInput = (ts: number | null) => {
   if (ts === null) return ''
@@ -325,6 +327,7 @@ function finishEstimate(pace: ReadingPace | null, total: number | null, page: nu
   return `At your usual ${Math.round(pace.pagesPerDay)} pages a day, you’ll finish ${when}.`
 }
 
+/** Optional: the page you're on. A quiet link until you use it. */
 function ProgressPanel({ book, page, startedAt }: { book: BookDetail; page: number | null; startedAt: number | null }) {
   const { me } = useMe()
   const toast = useToast()

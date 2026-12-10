@@ -1,13 +1,13 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { MAX_RATING, NO_LOCATION, type LibraryBook, type LibrarySort, type OwnerFilter, type StatusFilter } from '../../shared/api'
-import { useLibrary, useLoans, useLocations, type LibraryFilters } from '../api/queries'
+import { useLibrary, useLoans, useLocations, useTags, type LibraryFilters } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
 import { Shelf } from '../components/Shelf'
 import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
-import { CheckIcon, CloseIcon, GridIcon, LibraryIcon, PinIcon, PlusIcon, RosetteIcon, ScanIcon, SearchIcon, ShelfIcon, SortIcon, SparkleIcon } from '../components/icons'
+import { CheckIcon, CloseIcon, GridIcon, LibraryIcon, PinIcon, PlusIcon, RosetteIcon, ScanIcon, SearchIcon, ShelfIcon, SortIcon, SparkleIcon, TagIcon } from '../components/icons'
 
 const SORT_LABEL: Record<LibrarySort, string> = {
   added: 'Recently added',
@@ -58,7 +58,9 @@ export function LibraryScreen() {
   const deferredSearch = useDeferredValue(search)
   const [sortOpen, setSortOpen] = useState(false)
   const [whereOpen, setWhereOpen] = useState(false)
+  const [tagOpen, setTagOpen] = useState(false)
   const places = useLocations()
+  const tags = useTags()
   const [view, setView] = useLibraryView()
   const loans = useLoans()
 
@@ -69,6 +71,7 @@ export function LibraryScreen() {
     sort: (params.get('sort') as LibrarySort) || 'added',
     location: params.get('where') || null,
     special: params.get('special') === '1',
+    tag: params.get('tag') || null,
   }
   const setParam = (key: string, value: string, fallback: string) => {
     const next = new URLSearchParams(params)
@@ -87,7 +90,7 @@ export function LibraryScreen() {
   const query = useLibrary(filters)
   const books = query.data?.pages.flatMap((p) => p.books) ?? []
   const total = query.data?.pages[0]?.total ?? 0
-  const filtered = filters.q.trim() !== '' || filters.owner !== 'all' || filters.status !== 'all' || filters.location !== null || filters.special
+  const filtered = filters.q.trim() !== '' || filters.owner !== 'all' || filters.status !== 'all' || filters.location !== null || filters.special || filters.tag !== null
 
   // Load the next page as the end of the shelf scrolls into view.
   const sentinel = useRef<HTMLDivElement>(null)
@@ -194,6 +197,14 @@ export function LibraryScreen() {
               </span>
             </Chip>
           )}
+          {(filters.tag !== null || !!tags.data?.tags.length) && (
+            <Chip active={filters.tag !== null} onClick={() => setTagOpen(true)}>
+              <span className="flex items-center gap-1">
+                <TagIcon className="-ml-1 size-4" />
+                {filters.tag ?? 'Tags'}
+              </span>
+            </Chip>
+          )}
           <button type="button" onClick={() => setSortOpen(true)} className="tap ml-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2 text-[14px] font-semibold text-accent">
             <SortIcon className="size-4.5" />
             {SORT_LABEL[filters.sort]}
@@ -265,6 +276,30 @@ export function LibraryScreen() {
             </li>
           ))}
         </ul>
+      </Sheet>
+
+      <Sheet open={tagOpen} onClose={() => setTagOpen(false)} title="Tagged">
+        <ul>
+          {[{ name: '', label: 'Any tag', count: null as number | null }, ...(tags.data?.tags ?? []).map((t) => ({ name: t.name, label: t.name, count: t.count as number | null }))].map((option) => (
+            <li key={option.name}>
+              <button
+                type="button"
+                className="tap flex min-h-13 w-full items-center gap-3 border-b border-line py-3 text-left text-[17px]"
+                onClick={() => {
+                  setParam('tag', option.name, '')
+                  setTagOpen(false)
+                }}
+              >
+                <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                {option.count !== null && <span className="text-[15px] text-ink-faint tabular-nums">{option.count}</span>}
+                {(filters.tag ?? '').toLowerCase() === option.name.toLowerCase() && <CheckIcon className="text-accent" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <Link to="/tags" className="flex min-h-13 items-center justify-center pb-3 text-[15px] font-semibold text-accent">
+          Browse collections
+        </Link>
       </Sheet>
 
       <Sheet open={sortOpen} onClose={() => setSortOpen(false)} title="Sort by">

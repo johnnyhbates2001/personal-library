@@ -3,7 +3,7 @@ import { EXPORT_FORMAT, EXPORT_VERSION, type ExportBook, type FolioExportV1 } fr
 import type { Env } from '../env'
 import { getHousehold, type SessionUser } from '../db/users'
 import { EDITION_SELECT, toEditionView, type EditionRow, type OverrideColumns } from '../db/editions'
-import { toSpecial } from '../db/library'
+import { householdSeesBook, toSpecial } from '../db/library'
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
 
@@ -15,7 +15,7 @@ const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOStrin
 export async function buildExport(env: Env, user: SessionUser): Promise<FolioExportV1> {
   const db = env.DB
   const household = await getHousehold(db, user.householdId)
-  const [copies, reading, upNext, wishlist, loans] = await db.batch<Record<string, unknown>>([
+  const [copies, reading, upNext, wishlist, loans, tags] = await db.batch<Record<string, unknown>>([
       db
         .prepare('SELECT edition_id, owner_user_id, added_at, location, special_tags, special_note FROM library_items WHERE household_id = ? AND (owner_user_id = ? OR owner_user_id IS NULL) ORDER BY added_at')
         .bind(user.householdId, user.id),
@@ -33,10 +33,18 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
            WHERE l.household_id = ? AND l.returned_at IS NULL AND (li.owner_user_id = ? OR li.owner_user_id IS NULL) ORDER BY l.lent_at`,
         )
         .bind(user.householdId, user.id),
+      db.prepare(`SELECT t.edition_id, t.tag FROM book_tags t WHERE t.household_id = ?1 AND ${householdSeesBook('t', '?1')} ORDER BY t.tag COLLATE NOCASE`).bind(user.householdId),
   ])
 
   const editionIds = new Set<string>()
   for (const result of [copies, reading, upNext, wishlist, loans]) for (const row of result.results) editionIds.add(row.edition_id as string)
+
+  // Tags are the household's, so only those on books already in this export.
+  const bookTags = new Map<string, string[]>()
+  for (const r of tags.results) {
+    const book = r.edition_id as string
+    if (editionIds.has(book)) bookTags.set(book, [...(bookTags.get(book) ?? []), r.tag as string])
+  }
 
   const books: ExportBook[] = []
   const ids = [...editionIds]
@@ -99,6 +107,7 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
     })),
     upNext: upNext.results.map((r, index) => ({ book: r.edition_id as string, position: index + 1, addedAt: iso(r.added_at as number)! })),
     wishlist: wishlist.results.map((r) => ({ book: r.edition_id as string, addedAt: iso(r.added_at as number)!, anyEdition: r.any_edition === 1 })),
+    tags: [...bookTags].map(([book, names]) => ({ book, tags: names })),
     loans: loans.results.map((r) => ({ book: r.edition_id as string, borrower: r.borrower as string, lentAt: iso(r.lent_at as number)!, note: (r.note as string | null) ?? null })),
   }
 }

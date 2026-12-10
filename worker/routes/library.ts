@@ -38,6 +38,7 @@ export const handleListLibrary = withAuth(async ({ env, ctx, url, user }) => {
     sort: oneOf<LibrarySort>(p.get('sort') ?? 'added', 'sort', ['added', 'title', 'author', 'series', 'rating', 'year']),
     location: p.get('location')?.trim().slice(0, 80) || null,
     special: p.get('special') === '1',
+    tag: p.get('tag')?.replace(/\s+/g, ' ').trim().slice(0, 40) || null,
     offset,
     limit,
   })

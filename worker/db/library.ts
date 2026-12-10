@@ -87,6 +87,26 @@ export async function listReaders(db: D1Database, householdId: string, editionId
   }))
 }
 
+/** The household's tags on a book, A to Z. */
+export async function listBookTags(db: D1Database, householdId: string, editionId: string): Promise<string[]> {
+  const { results } = await db
+    .prepare('SELECT tag FROM book_tags WHERE household_id = ? AND edition_id = ? ORDER BY tag COLLATE NOCASE')
+    .bind(householdId, editionId)
+    .all<{ tag: string }>()
+  return results.map((r) => r.tag)
+}
+
+/**
+ * SQL that is true when the household can still see book `t.edition_id`: someone
+ * owns a copy, has it on their wishlist, or has it in their reading history. Tags
+ * stay on a book that drops out of sight, and come back with it.
+ */
+export function householdSeesBook(t: string, householdParam: string): string {
+  return `(EXISTS (SELECT 1 FROM library_items vli WHERE vli.household_id = ${householdParam} AND vli.edition_id = ${t}.edition_id)
+    OR EXISTS (SELECT 1 FROM reading_states vr JOIN users vu ON vu.id = vr.user_id WHERE vu.household_id = ${householdParam} AND vr.edition_id = ${t}.edition_id)
+    OR EXISTS (SELECT 1 FROM wishlist_items vw JOIN users vu ON vu.id = vw.user_id WHERE vu.household_id = ${householdParam} AND vw.edition_id = ${t}.edition_id))`
+}
+
 /** Household members who have the edition in a per-user list. */
 export async function householdUserIdsWith(db: D1Database, table: 'up_next_entries' | 'wishlist_items', householdId: string, editionId: string) {
   const { results } = await db
@@ -115,6 +135,8 @@ export interface LibraryQuery {
   location?: string | null
   /** Only books with a special copy. */
   special?: boolean
+  /** Only books with this tag (any case). */
+  tag?: string | null
   sort: LibrarySort
   offset: number
   limit: number
@@ -155,11 +177,13 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
     conditions.push(
       `(${title} LIKE ${like} ESCAPE '\\' OR ${authors} LIKE ${like} ESCAPE '\\'` +
         ` OR EXISTS (SELECT 1 FROM library_items sl WHERE sl.household_id = ?1 AND sl.edition_id = he.edition_id AND sl.location LIKE ${like} ESCAPE '\\')` +
+        ` OR EXISTS (SELECT 1 FROM book_tags st WHERE st.household_id = ?1 AND st.edition_id = he.edition_id AND st.tag LIKE ${like} ESCAPE '\\')` +
         (/^\d{10,13}X?$/i.test(digits) ? ` OR e.isbn_13 = ${param(digits)} OR e.isbn_10 = ${param(digits.toUpperCase())}` : '') +
         ')',
     )
   }
   if (query.status !== 'all') conditions.push(`COALESCE(rs.status, 'unread') = ${param(query.status)}`)
+  if (query.tag) conditions.push(`EXISTS (SELECT 1 FROM book_tags ft WHERE ft.household_id = ?1 AND ft.edition_id = he.edition_id AND ft.tag = ${param(query.tag)})`)
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
 
   // Titles sort without a leading article: "The Hobbit" files under H.
