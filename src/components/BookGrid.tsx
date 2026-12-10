@@ -11,7 +11,7 @@ export function BookGrid({ children }: { children: React.ReactNode }) {
   return <ul className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] gap-x-4 gap-y-6 px-5 sm:grid-cols-[repeat(auto-fill,minmax(130px,1fr))]">{children}</ul>
 }
 
-export const BookTile = memo(function BookTile({ book, showOwners }: { book: LibraryBook; showOwners: boolean }) {
+export const BookTile = memo(function BookTile({ book, showOwners, showSeriesNumber = false }: { book: LibraryBook; showOwners: boolean; showSeriesNumber?: boolean }) {
   const { me, household } = useMe()
   const myStatus = book.readers.find((r) => r.userId === me.id)?.status ?? 'unread'
   const owners = book.copies.map((c) => c.ownerUserId)
@@ -49,7 +49,11 @@ export const BookTile = memo(function BookTile({ book, showOwners }: { book: Lib
           )}
         </div>
         <p className="font-display mt-2 line-clamp-2 text-[15px] leading-tight font-medium">{book.title}</p>
-        {book.authors && <p className="mt-0.5 truncate text-[13px] text-ink-muted">{book.authors}</p>}
+        {showSeriesNumber && book.seriesNumber ? (
+          <p className="mt-0.5 truncate text-[13px] text-ink-muted">Book {book.seriesNumber}</p>
+        ) : (
+          book.authors && <p className="mt-0.5 truncate text-[13px] text-ink-muted">{book.authors}</p>
+        )}
       </Link>
     </li>
   )

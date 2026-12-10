@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { MAX_RATING, type BookDetail, type Copy, type EditableEditionFields, type OwnerChoice, type ReadingStatus } from '../../shared/api'
 import {
   useAddToLibrary,
@@ -10,6 +10,8 @@ import {
   useMoveToLibrary,
   useRemoveCopy,
   useReturnLoan,
+  useSeries,
+  useSetProgress,
   useSetRating,
   useSetStatus,
   useToggleUpNext,
@@ -106,6 +108,12 @@ function BookView({ book }: { book: BookDetail }) {
         <h1 className="font-display anim-rise mt-6 text-[28px] leading-[1.12] font-medium tracking-tight text-balance">{edition.title}</h1>
         {edition.subtitle && <p className="font-display mt-1.5 text-[18px] text-ink-muted italic text-balance">{edition.subtitle}</p>}
         {edition.authors && <p className="mt-2.5 text-[16px] font-medium">{edition.authors}</p>}
+        {edition.series && (
+          <p className="mt-1.5 text-[15px] text-ink-muted">
+            {edition.seriesNumber ? `Book ${edition.seriesNumber} of ` : 'Part of '}
+            <span className="font-display italic">{edition.series}</span>
+          </p>
+        )}
       </section>
 
       <section className="space-y-3 px-5">
@@ -135,6 +143,7 @@ function BookView({ book }: { book: BookDetail }) {
               </p>
             </div>
           )}
+          {myStatus === 'reading' && <ProgressPanel book={book} page={mine?.progressPage ?? null} />}
           {owned && (
           <Button
             variant={inMyUpNext ? 'secondary' : 'primary'}
@@ -197,6 +206,8 @@ function BookView({ book }: { book: BookDetail }) {
         </section>
       )}
 
+      {edition.series && <SeriesStrip editionId={edition.id} />}
+
       <Details book={book} />
 
       {removable.length > 0 && (
@@ -227,6 +238,147 @@ function BookView({ book }: { book: BookDetail }) {
       />
       {editing && <EditSheet book={book} onClose={() => setEditing(false)} />}
     </main>
+  )
+}
+
+// ─── Reading progress ────────────────────────────────────────────────────────────
+
+/** Optional: the page you're on. A quiet link until you use it. */
+function ProgressPanel({ book, page }: { book: BookDetail; page: number | null }) {
+  const { me } = useMe()
+  const toast = useToast()
+  const setProgress = useSetProgress(book.edition.id, me.id)
+  const [editing, setEditing] = useState(false)
+  const total = book.edition.pageCount
+  const share = page !== null && total ? Math.min(1, page / total) : null
+
+  return (
+    <>
+      {page === null ? (
+        <button type="button" className="min-h-11 w-full text-center text-[15px] font-semibold text-accent" onClick={() => setEditing(true)}>
+          Track your page (optional)
+        </button>
+      ) : (
+        <button type="button" onClick={() => setEditing(true)} className="tap block w-full rounded-2xl bg-surface px-4 py-3 text-left shadow-card" aria-label={`On page ${page}${total ? ` of ${total}` : ''}. Change`}>
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="text-[15px] font-medium">
+              Page {page.toLocaleString()}
+              {total ? <span className="text-ink-muted"> of {total.toLocaleString()}</span> : null}
+            </span>
+            {share !== null && <span className="text-[14px] text-ink-muted">{Math.round(share * 100)}%</span>}
+          </span>
+          {share !== null && (
+            <span className="mt-2 block h-2 overflow-hidden rounded-full bg-accent-tint" aria-hidden="true">
+              <span className="block h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${share * 100}%` }} />
+            </span>
+          )}
+        </button>
+      )}
+      {editing && (
+        <PageSheet
+          initial={page}
+          total={total}
+          busy={setProgress.isPending}
+          onClose={() => setEditing(false)}
+          onSave={(next) =>
+            setProgress.mutate(next, {
+              onSuccess: () => setEditing(false),
+              onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+            })
+          }
+        />
+      )}
+    </>
+  )
+}
+
+function PageSheet({ initial, total, busy, onClose, onSave }: { initial: number | null; total: number | null; busy: boolean; onClose: () => void; onSave: (page: number | null) => void }) {
+  const [value, setValue] = useState(initial === null ? '' : String(initial))
+  const page = Number(value)
+  const valid = value !== '' && Number.isInteger(page) && page >= 0 && page <= 50_000
+  return (
+    <Sheet open onClose={onClose} title="What page are you on?">
+      <form
+        className="space-y-4 pt-1 pb-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (valid) onSave(page)
+        }}
+      >
+        <TextField label={total ? `Page (of ${total.toLocaleString()})` : 'Page'} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))} autoFocus />
+        {initial !== null && (
+          <div className="flex flex-wrap gap-2">
+            {[10, 25, 50].map((n) => (
+              <button key={n} type="button" className="tap min-h-9 rounded-full bg-sunken px-3.5 text-[14px] font-medium" onClick={() => setValue(String((Number(value) || 0) + n))}>
+                +{n}
+              </button>
+            ))}
+          </div>
+        )}
+        <Button type="submit" size="lg" className="w-full" disabled={!valid} busy={busy}>
+          Save
+        </Button>
+        {initial !== null && (
+          <Button variant="ghost" className="w-full" onClick={() => onSave(null)} disabled={busy}>
+            Stop tracking pages
+          </Button>
+        )}
+      </form>
+    </Sheet>
+  )
+}
+
+// ─── Series ──────────────────────────────────────────────────────────────────────
+
+/** The rest of the series: covers in order, with what you have and have read. */
+function SeriesStrip({ editionId }: { editionId: string }) {
+  const series = useSeries(editionId, true)
+  const books = series.data?.books ?? []
+  if (books.length < 2) return null
+  return (
+    <section className="mt-7">
+      <h2 className="px-5 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">In this series</h2>
+      <ul className="scroll-x mt-2 flex gap-3.5 px-5 pt-1 pb-2">
+        {books.map((b, i) => {
+          const here = b.editionId === editionId
+          const to = b.editionId ? `/book/${b.editionId}` : b.workId ? `/add/work/${b.workId}` : `/add?q=${encodeURIComponent(b.title)}`
+          const label = [
+            b.position && `Book ${b.position}`,
+            b.title,
+            here ? 'this book' : b.myStatus === 'read' ? 'read' : b.myStatus === 'reading' ? 'reading' : b.owned ? 'on your shelf' : b.editionId ? 'in your household' : 'not in Folio',
+          ]
+            .filter(Boolean)
+            .join(', ')
+          const inner = (
+            <>
+              <div className={`relative ${here ? 'rounded-[6px] ring-2 ring-accent ring-offset-2 ring-offset-paper' : ''} ${!b.owned && !b.editionId ? 'opacity-60' : ''}`}>
+                <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
+                {b.myStatus === 'read' && (
+                  <span className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent shadow-card">
+                    <CheckIcon className="size-3.5" strokeWidth={2.6} />
+                  </span>
+                )}
+              </div>
+              <p className="mt-1.5 text-[12px] font-semibold text-ink-faint">{b.position ? `Book ${b.position}` : '\u00a0'}</p>
+              <p className="font-display line-clamp-2 text-[13px] leading-tight">{b.title}</p>
+            </>
+          )
+          return (
+            <li key={b.editionId ?? b.workId ?? i} className="w-[84px] shrink-0">
+              {to && !here ? (
+                <Link to={to} className="tap block" aria-label={label}>
+                  {inner}
+                </Link>
+              ) : (
+                <div aria-label={label} aria-current={here ? 'true' : undefined}>
+                  {inner}
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 
@@ -617,7 +769,7 @@ function AddAnotherCopy({ book }: { book: BookDetail }) {
 
 // ─── Editing ─────────────────────────────────────────────────────────────────────
 
-const EDIT_FIELDS: { key: keyof EditableEditionFields; label: string; multiline?: boolean; inputMode?: 'numeric' | 'url' }[] = [
+const EDIT_FIELDS: { key: keyof EditableEditionFields; label: string; multiline?: boolean; inputMode?: 'numeric' | 'decimal' | 'url' }[] = [
   { key: 'title', label: 'Title' },
   { key: 'subtitle', label: 'Subtitle' },
   { key: 'authors', label: 'Authors' },
@@ -625,6 +777,8 @@ const EDIT_FIELDS: { key: keyof EditableEditionFields; label: string; multiline?
   { key: 'publishedDate', label: 'Published' },
   { key: 'pageCount', label: 'Pages', inputMode: 'numeric' },
   { key: 'editionName', label: 'Edition' },
+  { key: 'series', label: 'Series' },
+  { key: 'seriesNumber', label: 'Number in series', inputMode: 'decimal' },
   { key: 'language', label: 'Language code (e.g. en)' },
   { key: 'coverUrl', label: 'Cover image URL', inputMode: 'url' },
   { key: 'description', label: 'Description', multiline: true },

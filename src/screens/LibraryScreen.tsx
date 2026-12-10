@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import type { LibrarySort, OwnerFilter, StatusFilter } from '../../shared/api'
+import type { LibraryBook, LibrarySort, OwnerFilter, StatusFilter } from '../../shared/api'
 import { useLibrary, useLoans, type LibraryFilters } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
@@ -9,7 +9,7 @@ import { Shelf } from '../components/Shelf'
 import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
 import { CheckIcon, CloseIcon, GridIcon, LibraryIcon, PlusIcon, ScanIcon, SearchIcon, ShelfIcon, SortIcon, SparkleIcon } from '../components/icons'
 
-const SORT_LABEL: Record<LibrarySort, string> = { added: 'Recently added', title: 'Title', author: 'Author' }
+const SORT_LABEL: Record<LibrarySort, string> = { added: 'Recently added', title: 'Title', author: 'Author', series: 'Series' }
 
 type LibraryView = 'grid' | 'shelf'
 const VIEW_KEY = 'folio-library-view'
@@ -194,6 +194,8 @@ export function LibraryScreen() {
               }
             />
           )
+        ) : filters.sort === 'series' && view === 'grid' ? (
+          <SeriesGroups books={books} showOwners={others.length > 0 && filters.owner === 'all'} />
         ) : view === 'shelf' ? (
           <Shelf books={books} showOwners={others.length > 0 && filters.owner === 'all'} />
         ) : (
@@ -228,5 +230,33 @@ export function LibraryScreen() {
         </ul>
       </Sheet>
     </main>
+  )
+}
+
+/** Sorted by series: one section per series (in order), then everything else. */
+function SeriesGroups({ books, showOwners }: { books: LibraryBook[]; showOwners: boolean }) {
+  const groups: { name: string | null; books: LibraryBook[] }[] = []
+  for (const book of books) {
+    const last = groups[groups.length - 1]
+    const name = book.series
+    if (last && (last.name ?? '').toLowerCase() === (name ?? '').toLowerCase()) last.books.push(book)
+    else groups.push({ name, books: [book] })
+  }
+  return (
+    <div className="space-y-7">
+      {groups.map((g, i) => (
+        <section key={`${g.name ?? ''}-${i}`}>
+          <h2 className="mb-3 flex items-baseline gap-2 px-5">
+            <span className={`font-display text-[20px] font-medium ${g.name ? '' : 'text-ink-muted'}`}>{g.name ?? 'Not in a series'}</span>
+            <span className="text-[13px] text-ink-faint">{g.books.length === 1 ? '1 book' : `${g.books.length} books`}</span>
+          </h2>
+          <BookGrid>
+            {g.books.map((book) => (
+              <BookTile key={book.editionId} book={book} showOwners={showOwners} showSeriesNumber={!!g.name} />
+            ))}
+          </BookGrid>
+        </section>
+      ))}
+    </div>
   )
 }

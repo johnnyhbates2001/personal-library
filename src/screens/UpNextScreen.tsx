@@ -138,7 +138,12 @@ function ReorderableList({ entries, editing }: { entries: UpNextEntry[]; editing
               <div className="min-w-0 flex-1">
                 <p className="font-display truncate text-[17px] leading-tight font-medium">{entry.title}</p>
                 {entry.authors && <p className="truncate text-[14px] text-ink-muted">{entry.authors}</p>}
-                {entry.status === 'reading' && <span className="mt-1 inline-block rounded-full bg-accent-tint px-2 py-0.5 text-[11px] font-bold tracking-wide text-accent uppercase">{STATUS_LABEL.reading}</span>}
+                {entry.status === 'reading' &&
+                  (entry.progressPage !== null ? (
+                    <ProgressLine page={entry.progressPage} of={entry.pageCount} />
+                  ) : (
+                    <span className="mt-1 inline-block rounded-full bg-accent-tint px-2 py-0.5 text-[11px] font-bold tracking-wide text-accent uppercase">{STATUS_LABEL.reading}</span>
+                  ))}
               </div>
             </Link>
             {editing ? (
@@ -175,5 +180,23 @@ function ReorderableList({ entries, editing }: { entries: UpNextEntry[]; editing
         )
       })}
     </ol>
+  )
+}
+
+/** "p. 120 of 300" with a thin meter, for books you're tracking. */
+function ProgressLine({ page, of }: { page: number; of: number | null }) {
+  const share = of ? Math.min(1, page / of) : null
+  return (
+    <span className="mt-1.5 flex items-center gap-2">
+      {share !== null && (
+        <span className="h-1.5 w-16 overflow-hidden rounded-full bg-accent-tint" aria-hidden="true">
+          <span className="block h-full rounded-full bg-accent" style={{ width: `${share * 100}%` }} />
+        </span>
+      )}
+      <span className="text-[12px] text-ink-muted">
+        p. {page.toLocaleString()}
+        {of ? ` of ${of.toLocaleString()}` : ''}
+      </span>
+    </span>
   )
 }

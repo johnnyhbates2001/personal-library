@@ -10,6 +10,7 @@ import type {
   LibrarySort,
   LendRequest,
   LoansResponse,
+  SeriesResponse,
   StatsResponse,
   LookupResponse,
   ManualBookRequest,
@@ -35,6 +36,7 @@ export const keys = {
   workEditions: (workId: string) => ['workEditions', workId] as const,
   recommendations: ['recommendations'] as const,
   loans: ['loans'] as const,
+  series: (editionId: string) => ['series', editionId] as const,
   stats: (year: number | null) => ['stats', year] as const,
 }
 
@@ -73,6 +75,7 @@ function invalidateBooks(qc: QueryClient, editionId?: string) {
   void qc.invalidateQueries({ queryKey: keys.upNext })
   void qc.invalidateQueries({ queryKey: keys.wishlist })
   if (editionId) void qc.invalidateQueries({ queryKey: keys.book(editionId) })
+  void qc.invalidateQueries({ queryKey: ['series'] })
   // Ratings, statuses and lists shape recommendations and stats.
   void qc.invalidateQueries({ queryKey: keys.recommendations })
   void qc.invalidateQueries({ queryKey: ['stats'] })
@@ -92,7 +95,7 @@ export function useSetStatus(editionId: string, myId: string) {
         const mine = previous.readers.find((r) => r.userId === myId)
         qc.setQueryData<BookDetail>(keys.book(editionId), {
           ...previous,
-          readers: [...others, { userId: myId, status, startedAt: mine?.startedAt ?? null, finishedAt: mine?.finishedAt ?? null, rating: mine?.rating ?? null }],
+          readers: [...others, { userId: myId, status, startedAt: mine?.startedAt ?? null, finishedAt: mine?.finishedAt ?? null, rating: mine?.rating ?? null, progressPage: status === 'reading' ? (mine?.progressPage ?? null) : null }],
           upNextUserIds: status === 'read' ? previous.upNextUserIds.filter((id) => id !== myId) : previous.upNextUserIds,
         })
       }
@@ -119,7 +122,7 @@ export function useSetRating(editionId: string, myId: string) {
           ...previous,
           readers: [
             ...previous.readers.filter((r) => r.userId !== myId),
-            { userId: myId, status: mine?.status ?? 'unread', startedAt: mine?.startedAt ?? null, finishedAt: mine?.finishedAt ?? null, rating },
+            { userId: myId, status: mine?.status ?? 'unread', startedAt: mine?.startedAt ?? null, finishedAt: mine?.finishedAt ?? null, rating, progressPage: mine?.progressPage ?? null },
           ],
         })
       }
@@ -133,6 +136,53 @@ export function useSetRating(editionId: string, myId: string) {
       void qc.invalidateQueries({ queryKey: keys.recommendations })
       void qc.invalidateQueries({ queryKey: ['stats'] })
     },
+  })
+}
+
+export function useSetProgress(editionId: string, myId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (page: number | null) => api.put<BookDetail>(`/library/books/${editionId}/progress`, { page }),
+    onMutate: async (page) => {
+      await qc.cancelQueries({ queryKey: keys.book(editionId) })
+      const previous = qc.getQueryData<BookDetail>(keys.book(editionId))
+      if (previous) {
+        const mine = previous.readers.find((r) => r.userId === myId)
+        qc.setQueryData<BookDetail>(keys.book(editionId), {
+          ...previous,
+          readers: [
+            ...previous.readers.filter((r) => r.userId !== myId),
+            {
+              userId: myId,
+              status: mine?.status === 'unread' || !mine ? (page === null ? 'unread' : 'reading') : mine.status,
+              startedAt: mine?.startedAt ?? null,
+              finishedAt: mine?.finishedAt ?? null,
+              rating: mine?.rating ?? null,
+              progressPage: page,
+            },
+          ],
+        })
+      }
+      return { previous }
+    },
+    onError: (_e, _page, context) => {
+      if (context?.previous) qc.setQueryData(keys.book(editionId), context.previous)
+    },
+    onSuccess: (book) => {
+      qc.setQueryData(keys.book(editionId), book)
+      void qc.invalidateQueries({ queryKey: keys.upNext })
+      void qc.invalidateQueries({ queryKey: keys.library })
+    },
+  })
+}
+
+/** The rest of a book's series. Only asked for when the book has one. */
+export function useSeries(editionId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.series(editionId),
+    queryFn: () => api.get<SeriesResponse>(`/library/books/${editionId}/series`),
+    enabled,
+    staleTime: 5 * 60_000,
   })
 }
 

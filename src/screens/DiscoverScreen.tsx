@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import type { HouseholdPick, RecommendedBook } from '../../shared/api'
+import type { HouseholdPick, RecommendedBook, SeriesBook } from '../../shared/api'
 import { useDismissRecommendation, useRecommendations, useRefreshRecommendations, useWantRecommendation } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
@@ -53,6 +53,7 @@ export function DiscoverScreen() {
         <ErrorNotice message={errorMessage(recs.error)} onRetry={() => void recs.refetch()} />
       ) : data ? (
         <>
+          <NextInSeries books={data.nextInSeries ?? []} />
           <HouseholdSection picks={data.fromHousehold} />
 
           <section className="mt-6">
@@ -86,6 +87,31 @@ export function DiscoverScreen() {
         </>
       ) : null}
     </main>
+  )
+}
+
+function NextInSeries({ books }: { books: SeriesBook[] }) {
+  if (!books.length) return null
+  return (
+    <section className="mt-4">
+      <h2 className="font-display px-5 text-[22px] font-medium">Next in your series</h2>
+      <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
+        {books.map((b) => {
+          const to = b.editionId ? `/book/${b.editionId}` : b.workId ? `/add/work/${b.workId}` : `/add?q=${encodeURIComponent(b.title)}`
+          const where = b.owned ? 'On your shelf' : b.onMyWishlist ? 'On your wishlist' : b.editionId ? 'In your household' : null
+          return (
+            <li key={b.editionId ?? b.workId ?? b.title} className="w-[100px] shrink-0">
+              <Link to={to} className="tap block" aria-label={`${b.title}, book ${b.position} of ${b.series}${where ? `. ${where}` : ''}`}>
+                <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
+                <p className="mt-1.5 text-[12px] font-semibold text-accent">Book {b.position}</p>
+                <p className="font-display line-clamp-2 text-[14px] leading-tight">{b.title}</p>
+                <p className="mt-0.5 truncate text-[12px] text-ink-muted">{where ?? b.series}</p>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 
