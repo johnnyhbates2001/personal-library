@@ -1,0 +1,336 @@
+import { env } from 'cloudflare:test'
+import { describe, expect, it } from 'vitest'
+import type { BookDetail, LibraryPage } from '../shared/api'
+import { api, createWorld, seedEdition, type TestUser } from './helpers'
+
+async function add(user: TestUser, editionId: string, owner = 'me', allowAnotherCopy = false) {
+  return api(user, 'POST', '/api/library', { editionId, owner, allowAnotherCopy })
+}
+
+async function list(user: TestUser, query = '') {
+  return (await api<LibraryPage>(user, 'GET', `/api/library${query}`)).body
+}
+
+describe('adding books', () => {
+  it('adds an edition to the household shelf as unread', async () => {
+    const { alex, sam } = await createWorld()
+    const editionId = await seedEdition({ title: 'The Hobbit' })
+    const res = await add(alex, editionId)
+    expect(res.status).toBe(201)
+    expect(res.body.copy.ownerUserId).toBe(alex.id)
+
+    // Both people in the household see it.
+    for (const user of [alex, sam]) {
+      const page = await list(user)
+      expect(page.total).toBe(1)
+      expect(page.books[0].title).toBe('The Hobbit')
+      expect(page.books[0].readers).toEqual([])
+    }
+  })
+
+  it('refuses a duplicate copy for the same owner', async () => {
+    const { alex } = await createWorld()
+    const editionId = await seedEdition()
+    await add(alex, editionId)
+    const again = await add(alex, editionId, 'me', true)
+    expect(again.status).toBe(409)
+    expect(again.body.error.code).toBe('already_owned')
+    expect((await list(alex)).total).toBe(1)
+  })
+
+  it('asks before adding a second copy someone else in the household owns', async () => {
+    const { alex, sam } = await createWorld()
+    const editionId = await seedEdition()
+    await add(alex, editionId)
+
+    const asked = await add(sam, editionId)
+    expect(asked.status).toBe(409)
+    expect(asked.body.error.details.copies).toHaveLength(1)
+
+    const confirmed = await add(sam, editionId, 'me', true)
+    expect(confirmed.status).toBe(201)
+
+    // Still one tile, with both copies on it.
+    const page = await list(alex)
+    expect(page.total).toBe(1)
+    expect(page.books[0].copies.map((c) => c.ownerUserId).sort()).toEqual([alex.id, sam.id].sort())
+  })
+
+  it('allows only one shared ("Ours") copy', async () => {
+    const { alex, sam } = await createWorld()
+    const editionId = await seedEdition()
+    expect((await add(alex, editionId, 'ours')).status).toBe(201)
+    expect((await add(sam, editionId, 'ours', true)).status).toBe(409)
+  })
+
+  it('can add a book for a housemate, but not for a stranger', async () => {
+    const { alex, sam, eve } = await createWorld()
+    const editionId = await seedEdition()
+    const forSam = await add(alex, editionId, `member:${sam.id}`)
+    expect(forSam.status).toBe(201)
+    expect(forSam.body.copy.ownerUserId).toBe(sam.id)
+    const forEve = await add(alex, await seedEdition(), `member:${eve.id}`)
+    expect(forEve.status).toBe(400)
+  })
+
+  it('treats different editions of the same work as different books', async () => {
+    const { alex } = await createWorld()
+    const paperback = await seedEdition({ title: 'The Hobbit', isbn13: '9780261102217', openLibraryWorkId: 'OL262758W', physicalFormat: 'Paperback' })
+    const hardback = await seedEdition({ title: 'The Hobbit', isbn13: '9780547928227', openLibraryWorkId: 'OL262758W', physicalFormat: 'Hardcover' })
+    expect(paperback).not.toBe(hardback)
+    expect((await add(alex, paperback)).status).toBe(201)
+    expect((await add(alex, hardback)).status).toBe(201)
+    expect((await list(alex)).total).toBe(2)
+
+    // Both editions point at the one work.
+    const works = await env.DB.prepare('SELECT COUNT(DISTINCT work_id) AS n FROM editions WHERE work_id IS NOT NULL').first<{ n: number }>()
+    expect(works!.n).toBe(1)
+  })
+})
+
+describe('ownership filters', () => {
+  it('filters by mine, a housemate, and ours', async () => {
+    const { alex, sam } = await createWorld()
+    const mine = await seedEdition({ title: 'Mine' })
+    const hers = await seedEdition({ title: 'Hers' })
+    const ours = await seedEdition({ title: 'Ours' })
+    await add(alex, mine)
+    await add(sam, hers)
+    await add(alex, ours, 'ours')
+
+    const titles = async (q: string) => (await list(alex, q)).books.map((b) => b.title).sort()
+    expect(await titles('')).toEqual(['Hers', 'Mine', 'Ours'])
+    expect(await titles('?owner=mine')).toEqual(['Mine'])
+    expect(await titles(`?owner=member:${sam.id}`)).toEqual(['Hers'])
+    expect(await titles('?owner=ours')).toEqual(['Ours'])
+  })
+})
+
+describe('privacy between households', () => {
+  it('keeps each household’s library private', async () => {
+    const { alex, eve } = await createWorld()
+    const editionId = await seedEdition()
+    const { body } = await add(alex, editionId)
+
+    expect((await list(eve)).total).toBe(0)
+    expect((await api(eve, 'GET', `/api/library/books/${editionId}`)).status).toBe(404)
+    expect((await api(eve, 'DELETE', `/api/library/copies/${body.copy.id}`)).status).toBe(404)
+    expect((await api(eve, 'PUT', `/api/library/books/${editionId}/status`, { status: 'read' })).status).toBe(404)
+    expect((await api(eve, 'PATCH', `/api/library/books/${editionId}`, { title: 'Hacked' })).status).toBe(404)
+    expect((await api(eve, 'PATCH', `/api/library/copies/${body.copy.id}`, { owner: 'me' })).status).toBe(404)
+  })
+
+  it('lets two households own the same edition independently', async () => {
+    const { alex, eve } = await createWorld()
+    const editionId = await seedEdition()
+    expect((await add(alex, editionId)).status).toBe(201)
+    expect((await add(eve, editionId)).status).toBe(201)
+
+    // Removing it from one household leaves the other, and the shared edition, alone.
+    const alexCopy = (await api<BookDetail>(alex, 'GET', `/api/library/books/${editionId}`)).body.copies[0]
+    expect((await api(alex, 'DELETE', `/api/library/copies/${alexCopy.id}`)).status).toBe(200)
+    expect((await list(alex)).total).toBe(0)
+    expect((await list(eve)).total).toBe(1)
+    const edition = await env.DB.prepare('SELECT id FROM editions WHERE id = ?').bind(editionId).first()
+    expect(edition).not.toBeNull()
+  })
+})
+
+describe('changing and removing copies', () => {
+  it('lets you remove your own or a shared copy, not a housemate’s', async () => {
+    const { alex, sam } = await createWorld()
+    const samsBook = await seedEdition()
+    const sharedBook = await seedEdition()
+    const samCopy = (await add(sam, samsBook)).body.copy
+    const sharedCopy = (await add(sam, sharedBook, 'ours')).body.copy
+
+    expect((await api(alex, 'DELETE', `/api/library/copies/${samCopy.id}`)).status).toBe(403)
+    expect((await api(alex, 'DELETE', `/api/library/copies/${sharedCopy.id}`)).status).toBe(200)
+    expect((await api(sam, 'DELETE', `/api/library/copies/${samCopy.id}`)).status).toBe(200)
+  })
+
+  it('changes who owns a copy', async () => {
+    const { alex, sam } = await createWorld()
+    const editionId = await seedEdition()
+    const copy = (await add(alex, editionId)).body.copy
+    const res = await api<BookDetail>(alex, 'PATCH', `/api/library/copies/${copy.id}`, { owner: 'ours' })
+    expect(res.status).toBe(200)
+    expect(res.body.copies[0].ownerUserId).toBeNull()
+    // Now shared, Sam can claim it.
+    const claimed = await api<BookDetail>(sam, 'PATCH', `/api/library/copies/${copy.id}`, { owner: 'me' })
+    expect(claimed.body.copies[0].ownerUserId).toBe(sam.id)
+    // And it's no longer Alex's to change.
+    expect((await api(alex, 'PATCH', `/api/library/copies/${copy.id}`, { owner: 'me' })).status).toBe(403)
+  })
+
+  it('cleans up Up Next, reading states and corrections when the last copy goes', async () => {
+    const { alex, sam } = await createWorld()
+    const editionId = await seedEdition({ title: 'Original' })
+    const alexCopy = (await add(alex, editionId)).body.copy
+    const samCopy = (await add(sam, editionId, 'me', true)).body.copy
+
+    await api(alex, 'POST', '/api/up-next', { editionId })
+    await api(sam, 'POST', '/api/up-next', { editionId })
+    await api(alex, 'PUT', `/api/library/books/${editionId}/status`, { status: 'reading' })
+    await api(alex, 'PATCH', `/api/library/books/${editionId}`, { title: 'Corrected' })
+
+    const count = async (sql: string) => (await env.DB.prepare(sql).bind(editionId).first<{ n: number }>())!.n
+
+    // One copy left: nothing personal is removed.
+    await api(alex, 'DELETE', `/api/library/copies/${alexCopy.id}`)
+    expect(await count('SELECT COUNT(*) AS n FROM up_next_entries WHERE edition_id = ?')).toBe(2)
+    expect(await count('SELECT COUNT(*) AS n FROM reading_states WHERE edition_id = ?')).toBe(1)
+
+    // Last copy gone: Up Next, statuses and corrections go with it.
+    await api(sam, 'DELETE', `/api/library/copies/${samCopy.id}`)
+    expect(await count('SELECT COUNT(*) AS n FROM up_next_entries WHERE edition_id = ?')).toBe(0)
+    expect(await count('SELECT COUNT(*) AS n FROM reading_states WHERE edition_id = ?')).toBe(0)
+    expect(await count('SELECT COUNT(*) AS n FROM household_edition_overrides WHERE edition_id = ?')).toBe(0)
+    expect(await count('SELECT COUNT(*) AS n FROM editions WHERE id = ?')).toBe(1)
+  })
+})
+
+describe('reading status', () => {
+  it('is tracked separately for each person', async () => {
+    const { alex, sam } = await createWorld()
+    const editionId = await seedEdition()
+    await add(alex, editionId)
+
+    // Sam can read Alex's book.
+    const res = await api<BookDetail>(sam, 'PUT', `/api/library/books/${editionId}/status`, { status: 'reading' })
+    expect(res.status).toBe(200)
+    expect(res.body.readers).toEqual([expect.objectContaining({ userId: sam.id, status: 'reading' })])
+
+    expect((await list(alex, '?status=unread')).total).toBe(1)
+    expect((await list(sam, '?status=reading')).total).toBe(1)
+    expect((await list(sam, '?status=unread')).total).toBe(0)
+  })
+
+  it('records when a book was started and finished', async () => {
+    const { alex } = await createWorld()
+    const editionId = await seedEdition()
+    await add(alex, editionId)
+    const reading = (await api<BookDetail>(alex, 'PUT', `/api/library/books/${editionId}/status`, { status: 'reading' })).body.readers[0]
+    expect(reading.startedAt).not.toBeNull()
+    expect(reading.finishedAt).toBeNull()
+    const read = (await api<BookDetail>(alex, 'PUT', `/api/library/books/${editionId}/status`, { status: 'read' })).body.readers[0]
+    expect(read.startedAt).toBe(reading.startedAt)
+    expect(read.finishedAt).not.toBeNull()
+    const unread = (await api<BookDetail>(alex, 'PUT', `/api/library/books/${editionId}/status`, { status: 'unread' })).body.readers[0]
+    expect(unread).toMatchObject({ status: 'unread', startedAt: null, finishedAt: null })
+  })
+
+  it('rejects unknown statuses', async () => {
+    const { alex } = await createWorld()
+    const editionId = await seedEdition()
+    await add(alex, editionId)
+    expect((await api(alex, 'PUT', `/api/library/books/${editionId}/status`, { status: 'abandoned' })).status).toBe(400)
+  })
+
+  it('takes a finished book off your Up Next, but not your housemate’s', async () => {
+    const { alex, sam } = await createWorld()
+    const editionId = await seedEdition()
+    await add(alex, editionId)
+    await api(alex, 'POST', '/api/up-next', { editionId })
+    await api(sam, 'POST', '/api/up-next', { editionId })
+
+    await api(alex, 'PUT', `/api/library/books/${editionId}/status`, { status: 'read' })
+    expect((await api(alex, 'GET', '/api/up-next')).body.mine).toEqual([])
+    expect((await api(sam, 'GET', '/api/up-next')).body.mine).toHaveLength(1)
+  })
+})
+
+describe('household corrections', () => {
+  it('are shared within the household and invisible elsewhere', async () => {
+    const { alex, sam, eve } = await createWorld()
+    const editionId = await seedEdition({ title: 'Teh Hobbit', publisher: 'Allen & Unwin' })
+    await add(alex, editionId)
+    await add(eve, editionId)
+
+    const res = await api<BookDetail>(alex, 'PATCH', `/api/library/books/${editionId}`, { title: 'The Hobbit', publisher: null })
+    expect(res.status).toBe(200)
+    expect(res.body.edition.title).toBe('The Hobbit')
+    expect(res.body.edition.publisher).toBeNull()
+    expect(res.body.correctedFields.sort()).toEqual(['publisher', 'title'])
+    expect(res.body.original.title).toBe('Teh Hobbit')
+
+    expect((await api<BookDetail>(sam, 'GET', `/api/library/books/${editionId}`)).body.edition.title).toBe('The Hobbit')
+    expect((await list(sam)).books[0].title).toBe('The Hobbit')
+
+    // The other household and the shared record are untouched.
+    expect((await api<BookDetail>(eve, 'GET', `/api/library/books/${editionId}`)).body.edition.title).toBe('Teh Hobbit')
+    const shared = await env.DB.prepare('SELECT title, publisher FROM editions WHERE id = ?').bind(editionId).first()
+    expect(shared).toEqual({ title: 'Teh Hobbit', publisher: 'Allen & Unwin' })
+  })
+
+  it('setting a field back to the original removes the correction', async () => {
+    const { alex } = await createWorld()
+    const editionId = await seedEdition({ title: 'Original' })
+    await add(alex, editionId)
+    await api(alex, 'PATCH', `/api/library/books/${editionId}`, { title: 'Changed' })
+    const res = await api<BookDetail>(alex, 'PATCH', `/api/library/books/${editionId}`, { title: 'Original' })
+    expect(res.body.correctedFields).toEqual([])
+    const rows = await env.DB.prepare('SELECT COUNT(*) AS n FROM household_edition_overrides').first<{ n: number }>()
+    expect(rows!.n).toBe(0)
+  })
+
+  it('validates corrections', async () => {
+    const { alex } = await createWorld()
+    const editionId = await seedEdition()
+    await add(alex, editionId)
+    const patch = (body: unknown) => api(alex, 'PATCH', `/api/library/books/${editionId}`, body)
+    expect((await patch({ title: '' })).status).toBe(400)
+    expect((await patch({ pageCount: -3 })).status).toBe(400)
+    expect((await patch({ coverUrl: 'javascript:alert(1)' })).status).toBe(400)
+    expect((await patch({ isAdmin: true })).status).toBe(400)
+    expect((await patch({ pageCount: 320, coverUrl: 'https://example.com/c.jpg' })).status).toBe(200)
+  })
+})
+
+describe('search and sort', () => {
+  it('searches titles, authors and ISBNs', async () => {
+    const { alex } = await createWorld()
+    for (const book of [
+      { title: 'The Hobbit', authors: [{ name: 'J. R. R. Tolkien', openLibraryId: null }], isbn13: '9780261102217' },
+      { title: 'A Wizard of Earthsea', authors: [{ name: 'Ursula K. Le Guin', openLibraryId: null }] },
+      { title: '100% Literal_Match', authors: [{ name: 'Someone', openLibraryId: null }] },
+    ]) {
+      await add(alex, await seedEdition(book))
+    }
+    const titles = async (q: string) => (await list(alex, `?q=${encodeURIComponent(q)}`)).books.map((b) => b.title)
+    expect(await titles('hobbit')).toEqual(['The Hobbit'])
+    expect(await titles('le guin')).toEqual(['A Wizard of Earthsea'])
+    expect(await titles('978-0-261-10221-7')).toEqual(['The Hobbit'])
+    // LIKE wildcards in the query are matched literally.
+    expect(await titles('%')).toEqual(['100% Literal_Match'])
+    expect(await titles('_')).toEqual(['100% Literal_Match'])
+  })
+
+  it('sorts titles ignoring leading articles, and authors by surname', async () => {
+    const { alex } = await createWorld()
+    for (const [title, author] of [
+      ['The Hobbit', 'J. R. R. Tolkien'],
+      ['A Wizard of Earthsea', 'Ursula K. Le Guin'],
+      ['Beloved', 'Toni Morrison'],
+      ['Middlemarch', 'George Eliot'],
+    ]) {
+      await add(alex, await seedEdition({ title, authors: [{ name: author, openLibraryId: null }] }))
+    }
+    const byTitle = (await list(alex, '?sort=title')).books.map((b) => b.title)
+    expect(byTitle).toEqual(['Beloved', 'The Hobbit', 'Middlemarch', 'A Wizard of Earthsea'])
+    const byAuthor = (await list(alex, '?sort=author')).books.map((b) => b.authors)
+    expect(byAuthor).toEqual(['George Eliot', 'Ursula K. Le Guin', 'Toni Morrison', 'J. R. R. Tolkien'])
+  })
+
+  it('pages through large libraries', async () => {
+    const { alex } = await createWorld()
+    for (let i = 0; i < 25; i++) await add(alex, await seedEdition())
+    const first = await list(alex, '?limit=10')
+    expect(first.books).toHaveLength(10)
+    expect(first.total).toBe(25)
+    expect(first.nextOffset).toBe(10)
+    const last = await list(alex, '?limit=10&offset=20')
+    expect(last.books).toHaveLength(5)
+    expect(last.nextOffset).toBeNull()
+  })
+})
