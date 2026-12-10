@@ -1,120 +1,156 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/newsreader/opsz.css';
+@import '@fontsource-variable/fraunces/opsz.css';
+@import '@fontsource-variable/fraunces/opsz-italic.css';
+@import '@fontsource-variable/inter/opsz.css';
 
 /*
- * Folio design tokens. Every colour in the app comes from these variables, so light
- * and dark mode are defined once here. Warm paper and ink, with a forest-green
- * accent and a little brass.
+ * Folio design tokens: "Lamplight". A dark, warm room where the shelf is the hero:
+ * near-black walnut, cream type, and a single lamp-amber accent. Light mode is the
+ * same room by day: parchment paper, the same serif, a deeper amber. Every colour in
+ * the app comes from these variables, so both modes are defined once here.
  */
 @theme {
   --color-paper: var(--paper);
   --color-surface: var(--surface);
+  --color-raised: var(--raised);
   --color-sunken: var(--sunken);
   --color-thumb: var(--thumb);
   --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
   --color-ink-muted: var(--ink-muted);
   --color-ink-faint: var(--ink-faint);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-tint: var(--accent-tint);
   --color-brass: var(--brass);
+  --color-good: var(--good);
+  --color-mate: var(--mate);
+  --color-mate-ink: var(--mate-ink);
+  --color-sky: var(--sky);
   --color-danger: var(--danger);
   --color-danger-tint: var(--danger-tint);
   --color-plank: var(--plank);
   --color-plank-edge: var(--plank-edge);
 
-  --font-serif: 'Newsreader Variable', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  --font-serif: 'Fraunces Variable', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-sans: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
 
-  --shadow-card: 0 1px 2px rgb(40 30 15 / 0.05), 0 6px 20px rgb(40 30 15 / 0.06);
-  --shadow-cover: 0 1px 1px rgb(30 20 10 / 0.08), 0 4px 10px -2px rgb(30 20 10 / 0.18), 0 14px 28px -12px rgb(30 20 10 / 0.28);
-  --shadow-float: 0 2px 6px rgb(30 20 10 / 0.08), 0 18px 40px -8px rgb(30 20 10 / 0.22);
+  --shadow-card: 0 1px 2px rgb(20 12 6 / 0.08), 0 8px 22px -6px rgb(20 12 6 / 0.18);
+  --shadow-cover: inset 3px 0 0 rgb(0 0 0 / 0.18), 0 12px 24px -10px rgb(0 0 0 / 0.55);
+  --shadow-float: 0 20px 40px rgb(0 0 0 / 0.35);
 
-  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.3, 1.4, 0.5, 1);
 }
 
+/* Light: the room by day. */
 :root {
   color-scheme: light;
-  --paper: oklch(96.4% 0.011 85);
-  --surface: oklch(99.2% 0.005 85);
-  --sunken: oklch(93% 0.013 82);
-  --thumb: var(--surface); /* selected segment */
-  --ink: oklch(23% 0.014 60);
-  --ink-muted: oklch(47% 0.014 62);
-  --ink-faint: oklch(63% 0.012 65);
-  --line: oklch(89% 0.012 80);
-  --accent: oklch(41% 0.068 158);
-  --accent-ink: oklch(98% 0.01 90);
-  --accent-tint: oklch(92.5% 0.028 150);
-  --brass: oklch(64% 0.095 75);
-  --danger: oklch(50% 0.16 28);
-  --danger-tint: oklch(94% 0.03 28);
-  --plank: oklch(66% 0.07 62);
-  --plank-edge: oklch(52% 0.065 55);
-  /* Map: one hue (the accent's green), light to dark = fewer to more books. */
-  --map-empty: oklch(91.5% 0.01 80);
-  --map-1: oklch(85% 0.048 158);
-  --map-2: oklch(77% 0.062 158);
-  --map-3: oklch(65% 0.08 158);
-  --map-4: oklch(53% 0.085 158);
-  --map-5: oklch(41% 0.075 158);
+  --paper: #f2ebe0;
+  --surface: #fdf9f3;
+  --raised: #ebe3d6;
+  --sunken: #e8dfd1;
+  --thumb: #fffaf2;
+  --ink: #221c17;
+  --ink-soft: #463d35;
+  --ink-muted: #6b6055;
+  --ink-faint: #706559;
+  --line: #e0d6c7;
+  --line-strong: #cbbfad;
+  --accent: #94551a;
+  --accent-ink: #fff8ee;
+  --accent-tint: #f1e1cc;
+  --brass: #85601f;
+  --good: #286a43;
+  --mate: #50657a;
+  --mate-ink: #f2f6fa;
+  --sky: #3f5f7e;
+  --danger: #b2412c;
+  --danger-tint: #f6e0d9;
+  --plank: #8a6a4e;
+  --plank-edge: #6e523b;
+  --glow: rgb(224 168 106 / 0.22);
+  /* Map: one hue (the lamp's amber), light to dark = fewer to more books. */
+  --map-empty: #e6ddcf;
+  --map-1: #f0d6b4;
+  --map-2: #e4b885;
+  --map-3: #cf9152;
+  --map-4: #a86a2c;
+  --map-5: #7a4a1b;
 }
 
+/* Dark: Lamplight proper. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --paper: oklch(18.5% 0.008 65);
-    --surface: oklch(23% 0.009 65);
-    --sunken: oklch(26.5% 0.01 65);
-    --thumb: oklch(39% 0.01 65);
-    --ink: oklch(93% 0.012 85);
-    --ink-muted: oklch(73% 0.012 80);
-    --ink-faint: oklch(57% 0.01 75);
-    --line: oklch(31% 0.01 65);
-    --accent: oklch(74% 0.085 155);
-    --accent-ink: oklch(19% 0.03 155);
-    --accent-tint: oklch(30% 0.035 155);
-    --brass: oklch(76% 0.09 78);
-    --danger: oklch(70% 0.15 28);
-    --danger-tint: oklch(30% 0.05 28);
-  --plank: oklch(38% 0.045 58);
-  --plank-edge: oklch(29% 0.035 55);
-  /* Map, dark: the ramp flips, so more books = brighter against the dark paper. */
-  --map-empty: oklch(29% 0.01 65);
-  --map-1: oklch(37% 0.045 158);
-  --map-2: oklch(47% 0.065 158);
-  --map-3: oklch(57% 0.08 158);
-  --map-4: oklch(68% 0.088 157);
-  --map-5: oklch(80% 0.085 155);
+    --paper: #14110f;
+    --surface: #1e1a17;
+    --raised: #221d19;
+    --sunken: #1e1a17;
+    --thumb: #3a322b;
+    --ink: #f2ebe1;
+    --ink-soft: #cfc5b8;
+    --ink-muted: #a89e92;
+    --ink-faint: #8e8478;
+    --line: #2c2621;
+    --line-strong: #3a322b;
+    --accent: #e0a86a;
+    --accent-ink: #14110f;
+    --accent-tint: #2e2419;
+    --brass: #e9c27f;
+    --good: #7fbf95;
+    --mate: #3d4a57;
+    --mate-ink: #e6eef5;
+    --sky: #9db7d0;
+    --danger: #f2a08e;
+    --danger-tint: #3a1e1a;
+    --plank: #3b2d23;
+    --plank-edge: #2a2019;
+    --glow: rgb(224 168 106 / 0.16);
+    /* Map, dark: more books = brighter amber against the dark room. */
+    --map-empty: #2a241f;
+    --map-1: #4a3626;
+    --map-2: #6e4c2f;
+    --map-3: #9a6a3c;
+    --map-4: #c48a4e;
+    --map-5: #e9b675;
   }
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --paper: oklch(18.5% 0.008 65);
-  --surface: oklch(23% 0.009 65);
-  --sunken: oklch(26.5% 0.01 65);
-  --thumb: oklch(39% 0.01 65);
-  --ink: oklch(93% 0.012 85);
-  --ink-muted: oklch(73% 0.012 80);
-  --ink-faint: oklch(57% 0.01 75);
-  --line: oklch(31% 0.01 65);
-  --accent: oklch(74% 0.085 155);
-  --accent-ink: oklch(19% 0.03 155);
-  --accent-tint: oklch(30% 0.035 155);
-  --brass: oklch(76% 0.09 78);
-  --danger: oklch(70% 0.15 28);
-  --danger-tint: oklch(30% 0.05 28);
-  --plank: oklch(38% 0.045 58);
-  --plank-edge: oklch(29% 0.035 55);
-  /* Map, dark: the ramp flips, so more books = brighter against the dark paper. */
-  --map-empty: oklch(29% 0.01 65);
-  --map-1: oklch(37% 0.045 158);
-  --map-2: oklch(47% 0.065 158);
-  --map-3: oklch(57% 0.08 158);
-  --map-4: oklch(68% 0.088 157);
-  --map-5: oklch(80% 0.085 155);
+  --paper: #14110f;
+  --surface: #1e1a17;
+  --raised: #221d19;
+  --sunken: #1e1a17;
+  --thumb: #3a322b;
+  --ink: #f2ebe1;
+  --ink-soft: #cfc5b8;
+  --ink-muted: #a89e92;
+  --ink-faint: #8e8478;
+  --line: #2c2621;
+  --line-strong: #3a322b;
+  --accent: #e0a86a;
+  --accent-ink: #14110f;
+  --accent-tint: #2e2419;
+  --brass: #e9c27f;
+  --good: #7fbf95;
+  --mate: #3d4a57;
+  --mate-ink: #e6eef5;
+  --sky: #9db7d0;
+  --danger: #f2a08e;
+  --danger-tint: #3a1e1a;
+  --plank: #3b2d23;
+  --plank-edge: #2a2019;
+  --glow: rgb(224 168 106 / 0.16);
+  --map-empty: #2a241f;
+  --map-1: #4a3626;
+  --map-2: #6e4c2f;
+  --map-3: #9a6a3c;
+  --map-4: #c48a4e;
+  --map-5: #e9b675;
 }
 
 /* Safe areas: notch / Dynamic Island at the top, home indicator at the bottom. */
@@ -189,16 +225,48 @@
   .font-display {
     font-family: var(--font-serif);
     font-optical-sizing: auto;
+    letter-spacing: -0.005em;
+  }
+
+  /* Large page title: light Fraunces, set tight. */
+  .page-title {
+    font-family: var(--font-serif);
+    font-optical-sizing: auto;
+    font-size: 2.625rem;
+    line-height: 1;
+    font-weight: 350;
     letter-spacing: -0.01em;
   }
 
-  /* Large iOS-style page title. */
-  .page-title {
+  /* Title of a pushed screen (Add a book, Pick our next read...). */
+  .screen-title {
     font-family: var(--font-serif);
-    font-size: 2.125rem;
-    line-height: 1.1;
-    font-weight: 560;
-    letter-spacing: -0.02em;
+    font-optical-sizing: auto;
+    font-size: 2.25rem;
+    line-height: 1.02;
+    font-weight: 350;
+    letter-spacing: -0.01em;
+  }
+
+  /* Small spaced capitals over a section. */
+  .eyebrow {
+    font-size: 11px;
+    line-height: 1.3;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+  }
+
+  /* The lamp: a soft pool of amber light behind the top of a screen. */
+  .lamp {
+    pointer-events: none;
+    position: absolute;
+    z-index: -1;
+    width: 420px;
+    height: 420px;
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--glow), transparent 70%);
   }
 
   .safe-top {
@@ -233,9 +301,16 @@
 
   /* Glassy bars over scrolling content. */
   .glass {
-    background: color-mix(in oklch, var(--paper) 82%, transparent);
-    -webkit-backdrop-filter: saturate(1.6) blur(18px);
-    backdrop-filter: saturate(1.6) blur(18px);
+    background: color-mix(in srgb, var(--paper) 82%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(20px);
+    backdrop-filter: saturate(1.4) blur(20px);
+  }
+
+  /* The floating tab bar and pills over content. */
+  .glass-raised {
+    background: color-mix(in srgb, var(--raised) 88%, transparent);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
   }
 }
 
@@ -283,18 +358,70 @@
     transform: rotate(360deg);
   }
 }
-@keyframes scan-line {
+@keyframes spine-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+@keyframes lift-in {
+  from {
+    opacity: 0;
+    transform: translateY(30px) rotate(-2deg);
+  }
+}
+@keyframes pulse-dot {
   0%,
   100% {
-    transform: translateY(-38px);
-    opacity: 0.35;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
   }
   50% {
-    transform: translateY(38px);
-    opacity: 1;
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+@keyframes scan-sweep {
+  from {
+    top: 12%;
+  }
+  to {
+    top: 84%;
+  }
+}
+@keyframes toast-in {
+  from {
+    transform: translateY(-16px) scale(0.96);
+    opacity: 0;
+  }
+}
+@keyframes tick {
+  from {
+    transform: scale(1.5);
+    color: var(--accent);
   }
 }
 
+@keyframes shake {
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+.anim-shake {
+  animation: shake 400ms;
+}
+.scan-sweep {
+  animation: scan-sweep 2.2s ease-in-out infinite alternate;
+}
+.anim-toast {
+  animation: toast-in 500ms cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+.anim-tick {
+  animation: tick 500ms cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
 .anim-fade {
   animation: fade-in 240ms var(--ease-out-soft) both;
 }
@@ -303,6 +430,15 @@
 }
 .anim-sheet {
   animation: sheet-in 380ms var(--ease-out-soft) both;
+}
+.anim-spine {
+  animation: spine-rise 600ms var(--ease-out-soft) both;
+}
+.anim-lift {
+  animation: lift-in 800ms var(--ease-out-soft) both;
+}
+.anim-pulse {
+  animation: pulse-dot 2.4s ease-in-out infinite;
 }
 .anim-pop {
   animation: pop-in 420ms var(--ease-out-soft) both;

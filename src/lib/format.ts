@@ -51,3 +51,8 @@ export function timeSince(ms: number, now = Date.now()): string {
   if (months < 24) return `${months} months`
   return `${Math.floor(days / 365.25)} years`
 }
+
+/** 9780441478125 → 978 0 441 47812 5: grouped loosely, so it is easy to check against the book. */
+export function formatIsbn(isbn: string): string {
+  return /^\d{13}$/.test(isbn) ? `${isbn.slice(0, 3)} ${isbn.slice(3, 4)} ${isbn.slice(4, 7)} ${isbn.slice(7, 12)} ${isbn.slice(12)}` : isbn
+}

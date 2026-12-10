@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { useLoans } from '../api/queries'
+import { useCountries, useLoans, useStats, useTags } from '../api/queries'
 import { useAuth, useMe } from '../auth/AuthProvider'
-import { Button, ConfirmSheet, PageHeader, Segmented } from '../components/ui'
-import { ChartIcon, ChevronRightIcon, GlobeIcon, HandoffIcon, ShareIcon, TagIcon, UploadIcon } from '../components/icons'
+import { ConfirmSheet, Spinner } from '../components/ui'
+import { ChevronRightIcon, ShareIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { OFFLINE_MESSAGE } from '../api/client'
 import { useTheme, type ThemePreference } from '../lib/theme'
@@ -20,6 +20,10 @@ export function SettingsScreen() {
   const [exporting, setExporting] = useState(false)
   const loans = useLoans()
   const lent = loans.data?.active.length ?? 0
+  const tags = useTags()
+  const tagCount = tags.data?.tags.length ?? null
+  const world = useCountries('me')
+  const countries = world.data?.countries.length ?? null
 
   async function exportData() {
     setExporting(true)
@@ -50,90 +54,99 @@ export function SettingsScreen() {
 
   return (
     <main className="pb-tabbar">
-      <PageHeader title="You" />
+      <header className="flex items-center gap-4 px-5" style={{ paddingTop: 'max(calc(var(--safe-top) + 0.75rem), 1.5rem)' }}>
+        <span className="font-display flex size-16 shrink-0 items-center justify-center rounded-full bg-accent text-[30px] text-accent-ink">{initials(me.displayName)}</span>
+        <div className="min-w-0">
+          <h1 className="font-display truncate text-[34px] leading-none font-[350]">{me.displayName}</h1>
+          <p className="mt-1 truncate text-[14px] text-ink-muted">
+            @{me.username} · {household.name}
+            {others.length ? `, shared with ${others.map((m) => m.displayName).join(' and ')}` : ''}
+          </p>
+        </div>
+      </header>
 
-      <div className="space-y-7 px-5">
-        <section className="flex items-center gap-4 rounded-2xl bg-surface p-4 shadow-card">
-          <span className="flex size-14 items-center justify-center rounded-full bg-accent text-[22px] font-bold text-accent-ink">{initials(me.displayName)}</span>
-          <div className="min-w-0">
-            <p className="font-display truncate text-[22px] leading-tight font-medium">{me.displayName}</p>
-            <p className="truncate text-[15px] text-ink-muted">@{me.username}</p>
+      <YearCard />
+
+      <Group title="Reading tools">
+        <LinkRow to="/world" label="Around the world" detail={countries === null ? null : plural(countries, 'country', 'countries')} />
+        <LinkRow to="/tags" label="Collections" detail={tagCount === null ? null : plural(tagCount, 'tag')} />
+        <LinkRow
+          to="/?owner=lent"
+          label="Lent out"
+          detail={lent ? null : 'Nothing right now'}
+          badge={lent ? <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-accent px-[7px] text-[12px] font-semibold text-accent-ink">{lent}</span> : null}
+        />
+        <LinkRow to="/import" label="Import" detail="Goodreads or StoryGraph" />
+      </Group>
+
+      <Group title="Settings">
+        <div className="px-4 py-3.5">
+          <p id="appearance" className="mb-2.5 text-[15px]">
+            Appearance
+          </p>
+          <div role="radiogroup" aria-labelledby="appearance" className="grid grid-cols-3 gap-1 rounded-[14px] bg-paper p-1">
+            {(
+              [
+                ['system', 'Automatic'],
+                ['light', 'Light'],
+                ['dark', 'Dark'],
+              ] as [ThemePreference, string][]
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={theme === value}
+                onClick={() => setTheme(value)}
+                className={`h-10 rounded-[10px] text-[14px] transition-colors duration-200 ${theme === value ? 'bg-thumb font-semibold text-ink' : 'text-ink-muted'}`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-        </section>
-
-        <Group title="Reading">
-          <LinkRow to="/stats" icon={<ChartIcon />} label="Year in Books" detail="Stats and goals" />
-          <LinkRow to="/world" icon={<GlobeIcon />} label="Around the world" detail="Where your authors are from" />
-          <LinkRow to="/tags" icon={<TagIcon />} label="Collections" detail="Your tags as themed shelves" />
-          <LinkRow to="/?owner=lent" icon={<HandoffIcon />} label="Lent out" detail={lent ? plural(lent, 'book') : 'Nothing right now'} />
-          <LinkRow to="/import" icon={<UploadIcon />} label="Import" detail="Goodreads or StoryGraph" />
-        </Group>
-
-        <Group title="Household">
-          <Row label={household.name} detail={others.length ? `Shared with ${others.map((m) => m.displayName).join(', ')}` : 'Just you for now'} />
-        </Group>
-
-        <Group title="Appearance">
-          <div className="p-3">
-            <Segmented<ThemePreference>
-              label="Appearance"
-              value={theme}
-              onChange={setTheme}
-              options={[
-                { value: 'system', label: 'Automatic' },
-                { value: 'light', label: 'Light' },
-                { value: 'dark', label: 'Dark' },
-              ]}
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={sound}
+          onClick={() => {
+            setSound(!sound)
+            setSoundEnabled(!sound)
+          }}
+          className="flex min-h-[54px] w-full items-center gap-3.5 px-4 py-3 text-left"
+        >
+          <span className="flex-1">
+            <span className="block text-[15px]">Sound when a book is found</span>
+            <span className="block text-[12px] text-ink-muted">A soft chime. Visual confirmation always shows.</span>
+          </span>
+          <span aria-hidden="true" className={`relative h-[30px] w-[50px] shrink-0 rounded-full transition-colors duration-300 ${sound ? 'bg-accent' : 'bg-line-strong'}`}>
+            <span
+              className={`absolute top-[3px] left-[3px] size-6 rounded-full bg-paper transition-transform duration-300 ease-[var(--ease-spring)] ${sound ? 'translate-x-5' : ''}`}
             />
-          </div>
-        </Group>
+          </span>
+        </button>
+        <button type="button" onClick={() => void exportData()} disabled={exporting} className="tap flex min-h-[54px] w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-60">
+          <span className="flex-1">
+            <span className="block text-[15px]">Export library</span>
+            <span className="block text-[12px] text-ink-muted">Your books, reading, lists and your shared copies, as a JSON file</span>
+          </span>
+          {exporting ? <Spinner className="size-[18px] text-ink-muted" /> : <ShareIcon className="size-[18px] shrink-0 text-ink-muted" strokeWidth={2} />}
+        </button>
+      </Group>
 
-        <Group title="Scanning">
-          <label className="flex min-h-13 items-center justify-between gap-4 px-4 py-3">
-            <span>
-              <span className="block text-[16px]">Sound when a book is found</span>
-              <span className="block text-[13px] text-ink-faint">A soft chime. Visual confirmation always shows.</span>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              checked={sound}
-              onChange={(e) => {
-                setSound(e.target.checked)
-                setSoundEnabled(e.target.checked)
-              }}
-              className="peer relative h-[31px] w-[51px] shrink-0 cursor-pointer appearance-none rounded-full bg-sunken ring-1 ring-line transition-colors checked:bg-accent before:absolute before:top-[2px] before:left-[2px] before:size-[27px] before:rounded-full before:bg-white before:shadow before:transition-transform checked:before:translate-x-[20px]"
-            />
-          </label>
-        </Group>
-
-        <Group title="Your data">
-          <div className="space-y-3 p-4">
-            <p className="text-[14px] text-ink-muted">
-              Download your books, reading history, ratings, Up Next, wishlist and loans as a JSON file. It includes your own and shared books, but not your housemate’s.
-            </p>
-            <Button variant="secondary" className="w-full" icon={<ShareIcon />} busy={exporting} onClick={() => void exportData()}>
-              Export library
-            </Button>
-          </div>
-        </Group>
-
-        <Group title="About">
-          <Row label="Version" detail={appVersion} />
-          <Row label="Book details" detail="Open Library, with Google Books" />
-        </Group>
-
-        <Button variant="secondary" size="lg" className="w-full !text-danger" onClick={() => setConfirmSignOut(true)}>
-          Sign out
-        </Button>
-        <p className="font-display pb-2 text-center text-[15px] text-ink-faint italic">Folio · Your books. Your stories.</p>
-      </div>
+      <button type="button" onClick={() => setConfirmSignOut(true)} className="tap mx-5 mt-[22px] h-[54px] w-[calc(100%-2.5rem)] rounded-[18px] bg-surface text-[15px] font-medium text-danger">
+        Sign out
+      </button>
+      <p className="mx-5 mt-[18px] text-center text-[12px] leading-relaxed text-ink-faint">
+        Folio {appVersion} · Book details: Open Library, with Google Books
+      </p>
 
       <ConfirmSheet
         open={confirmSignOut}
         title="Sign out?"
         message="Books saved on this phone for offline use will be removed. Everything is still safe in your account."
         confirmLabel="Sign out"
+        cancelLabel="Stay signed in"
         onCancel={() => setConfirmSignOut(false)}
         onConfirm={() => void logout()}
       />
@@ -141,33 +154,70 @@ export function SettingsScreen() {
   )
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+/** This year's reading against the goal, as a ring: opens Year in Books. */
+function YearCard() {
+  const stats = useStats(null)
+  const data = stats.data
+  const goal = data?.goal ?? null
+  const read = data?.booksRead ?? 0
+  const share = goal ? Math.min(1, read / goal) : 0
+  const R = 24
+  const C = 2 * Math.PI * R
+  let line = 'Year in Books'
+  if (goal && data) {
+    const now = new Date()
+    const start = new Date(now.getFullYear(), 0, 1).getTime()
+    const end = new Date(now.getFullYear() + 1, 0, 1).getTime()
+    const due = Math.floor((goal * (now.getTime() - start)) / (end - start))
+    const ahead = read - due
+    line += read >= goal ? ' · goal reached' : ahead > 0 ? ` · ${ahead} ahead of schedule` : ahead < 0 ? ` · ${-ahead} behind schedule` : ' · on schedule'
+  } else {
+    line += ' · stats and goals'
+  }
   return (
-    <section>
-      <h2 className="mb-2 px-1 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">{title}</h2>
-      <div className="divide-y divide-line overflow-hidden rounded-2xl bg-surface shadow-card">{children}</div>
-    </section>
-  )
-}
-
-const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
-
-function LinkRow({ to, icon, label, detail }: { to: string; icon: ReactNode; label: string; detail: string }) {
-  return (
-    <Link to={to} className="tap flex min-h-13 items-center gap-3 px-4 py-3">
-      <span className="text-accent [&_svg]:size-5.5">{icon}</span>
-      <span className="flex-1 text-[16px]">{label}</span>
-      <span className="truncate text-right text-[15px] text-ink-muted">{detail}</span>
-      <ChevronRightIcon className="size-5 shrink-0 text-ink-faint" />
+    <Link to="/stats" className="tap mx-5 mt-[22px] flex items-center gap-4 rounded-[22px] bg-surface p-[18px]">
+      <svg width="58" height="58" viewBox="0 0 58 58" role="img" aria-label={goal ? `${read} of ${goal} books, ${Math.round(share * 100)}%` : `${read} books this year`} className="shrink-0">
+        <circle cx="29" cy="29" r={R} fill="none" stroke="var(--line)" strokeWidth="6" />
+        <circle
+          cx="29"
+          cy="29"
+          r={R}
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeDasharray={C}
+          strokeDashoffset={C * (1 - (goal ? share : read ? 1 : 0))}
+          transform="rotate(-90 29 29)"
+          className="transition-[stroke-dashoffset] duration-700"
+        />
+      </svg>
+      <span className="min-w-0 flex-1">
+        <span className="font-display block text-[22px]">{goal ? `${read} of ${goal} books` : plural(read, 'book') + ' this year'}</span>
+        <span className="block text-[13px] text-ink-muted">{line}</span>
+      </span>
+      <ChevronRightIcon className="size-[18px] shrink-0 text-ink-muted" strokeWidth={2} />
     </Link>
   )
 }
 
-function Row({ label, detail }: { label: string; detail: string }) {
+function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-13 items-center justify-between gap-4 px-4 py-3">
-      <span className="text-[16px]">{label}</span>
-      <span className="truncate text-right text-[15px] text-ink-muted">{detail}</span>
-    </div>
+    <section className="mt-[26px]">
+      <h2 className="eyebrow mx-9 mb-2">{title}</h2>
+      <div className="mx-5 divide-y divide-line overflow-hidden rounded-[20px] bg-surface">{children}</div>
+    </section>
+  )
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+function LinkRow({ to, label, detail, badge }: { to: string; label: string; detail: string | null; badge?: ReactNode }) {
+  return (
+    <Link to={to} className="tap flex min-h-[54px] items-center gap-3.5 px-4">
+      <span className="flex-1 text-[15px]">{label}</span>
+      {detail && <span className="truncate text-right text-[13px] text-ink-muted">{detail}</span>}
+      {badge}
+    </Link>
   )
 }

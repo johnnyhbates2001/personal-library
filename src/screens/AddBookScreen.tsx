@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { LookupResponse } from '../../shared/api'
 import { parseIsbn } from '../../shared/isbn'
@@ -7,7 +7,7 @@ import { errorMessage } from '../api/client'
 import { BookCover } from '../components/BookCover'
 import { BookResult } from '../components/BookResult'
 import { Button, EmptyState, ErrorNotice, NavBar, Segmented, Sheet, Spinner } from '../components/ui'
-import { ChevronRightIcon, KeyboardIcon, ScanIcon, SearchIcon } from '../components/icons'
+import { CloseIcon, PencilIcon, ScanIcon, SearchIcon } from '../components/icons'
 import { useResultHandler } from '../lib/useResultHandler'
 
 export default function AddBookScreen() {
@@ -19,6 +19,14 @@ export default function AddBookScreen() {
   const [submitted, setSubmitted] = useState(params.get('q') ?? '')
   const [by, setBy] = useState<SearchBy>('any')
   const [lookup, setLookup] = useState<{ busy: boolean; error: string | null; result: LookupResponse | null }>({ busy: false, error: null, result: null })
+
+  // Words search as you type, after a pause.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (input.trim().length >= 3 && !/^[\d\s-]{10,17}[xX]?$/.test(input.trim())) setSubmitted(input)
+    }, 600)
+    return () => clearTimeout(t)
+  }, [input])
 
   const isbn = parseIsbn(input)
   const looksLikeIsbn = /^[\d\s-]{10,17}[xX]?$/.test(input.trim())
@@ -45,14 +53,15 @@ export default function AddBookScreen() {
   return (
     <main className="pb-16">
       <NavBar title={forWishlist ? 'Add to wishlist' : 'Add a book'} />
-      <form onSubmit={submit} className="space-y-3 px-5 pt-2" role="search">
-        <div className="relative">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-ink-faint" />
+      <form onSubmit={submit} className="px-5 pt-2" role="search">
+        <label className="flex h-[52px] items-center gap-2.5 rounded-2xl border border-line bg-surface pr-1.5 pl-4 transition-colors focus-within:border-accent">
+          <SearchIcon className="size-[18px] shrink-0 text-accent" strokeWidth={1.8} />
           <input
             type="search"
             enterKeyHint="search"
             autoFocus
             autoCorrect="off"
+            autoCapitalize="off"
             placeholder="Title, author or ISBN"
             aria-label="Title, author or ISBN"
             value={input}
@@ -60,27 +69,52 @@ export default function AddBookScreen() {
               setInput(e.target.value)
               setLookup({ busy: false, error: null, result: null })
             }}
-            className="min-h-12 w-full rounded-xl bg-surface py-3 pr-4 pl-11 text-[17px] shadow-card ring-1 ring-line outline-none placeholder:text-ink-faint focus:ring-2 focus:ring-accent"
+            className="min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-ink-faint [&::-webkit-search-cancel-button]:hidden"
           />
-        </div>
-        {!looksLikeIsbn && (
-          <Segmented<SearchBy>
-            label="Search by"
-            value={by}
-            onChange={(v) => {
-              setBy(v)
-              if (input.trim()) setSubmitted(input)
-            }}
-            options={[
-              { value: 'any', label: 'Anything' },
-              { value: 'title', label: 'Title' },
-              { value: 'author', label: 'Author' },
-            ]}
-          />
+          {input && (
+            <button
+              type="button"
+              aria-label="Clear"
+              onClick={() => {
+                setInput('')
+                setSubmitted('')
+              }}
+              className="flex size-10 shrink-0 items-center justify-center"
+            >
+              <span className="flex size-[18px] items-center justify-center rounded-full bg-line-strong text-paper">
+                <CloseIcon className="size-3" strokeWidth={2.6} />
+              </span>
+            </button>
+          )}
+        </label>
+        {looksLikeIsbn ? (
+          <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
+            <p className="text-[14px] text-ink-soft">That looks like an ISBN.</p>
+            <Button type="submit" size="lg" className="mt-3 w-full" busy={lookup.busy}>
+              Look up ISBN
+            </Button>
+          </div>
+        ) : (
+          input.trim().length >= 2 && (
+            <Segmented<SearchBy>
+              className="mt-3"
+              label="Search in"
+              value={by}
+              onChange={(v) => {
+                setBy(v)
+                if (input.trim()) setSubmitted(input)
+              }}
+              options={[
+                { value: 'any', label: 'Anything' },
+                { value: 'title', label: 'Title' },
+                { value: 'author', label: 'Author' },
+              ]}
+            />
+          )
         )}
-        <Button type="submit" className="w-full" size="lg" busy={lookup.busy} disabled={input.trim().length < 2}>
-          {looksLikeIsbn ? 'Look up ISBN' : 'Search'}
-        </Button>
+        <button type="submit" className="sr-only">
+          Search
+        </button>
       </form>
 
       {lookup.error && <ErrorNotice message={lookup.error} />}
@@ -92,9 +126,10 @@ export default function AddBookScreen() {
         </div>
       )}
 
-      <section className="mt-6">
+      <section className="mt-4">
         {!looksLikeIsbn && submitted.trim().length >= 2 && (
           <>
+            <p className="eyebrow mx-5 mb-1.5">From Open Library</p>
             {search.isFetching && !search.data ? (
               <div className="flex justify-center py-10 text-ink-faint">
                 <Spinner />
@@ -104,9 +139,9 @@ export default function AddBookScreen() {
             ) : search.data && search.data.length === 0 ? (
               <EmptyState icon={<SearchIcon />} title="No books found" message="Try another spelling, or add the book by hand." />
             ) : (
-              <ul className={`divide-y divide-line px-5 transition-opacity ${search.isFetching ? 'opacity-60' : ''}`}>
-                {search.data?.map((work) => (
-                  <li key={work.openLibraryWorkId}>
+              <ul className={`mx-5 transition-opacity ${search.isFetching ? 'opacity-60' : ''}`}>
+                {search.data?.map((work, i) => (
+                  <li key={work.openLibraryWorkId} className="anim-rise border-t border-line" style={{ animationDelay: `${Math.min(i, 8) * 50}ms` }}>
                     <button
                       type="button"
                       className="tap flex w-full items-center gap-3.5 py-3 text-left"
@@ -114,17 +149,16 @@ export default function AddBookScreen() {
                         navigate(`/add/work/${work.openLibraryWorkId}${suffix}`, { state: { title: work.title, authors: work.authors, firstPublishYear: work.firstPublishYear, coverUrl: work.coverUrl } })
                       }
                     >
-                      <div className="w-[52px] shrink-0">
+                      <div className="w-[46px] shrink-0">
                         <BookCover title={work.title} authors={work.authors} coverUrl={work.coverUrl} />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="font-display line-clamp-2 text-[17px] leading-tight font-medium">{work.title}</p>
-                        {work.authors && <p className="truncate text-[14px] text-ink-muted">{work.authors}</p>}
-                        <p className="mt-0.5 text-[12.5px] text-ink-faint">
+                        <p className="font-display line-clamp-2 text-[17px] leading-[1.2]">{work.title}</p>
+                        {work.authors && <p className="mt-0.5 truncate text-[13px] text-ink-soft">{work.authors}</p>}
+                        <p className="mt-1 text-[12px] text-ink-faint">
                           {[work.firstPublishYear && `First published ${work.firstPublishYear}`, work.editionCount > 1 && `${work.editionCount} editions`].filter(Boolean).join(' · ')}
                         </p>
                       </div>
-                      <ChevronRightIcon className="size-5 shrink-0 text-ink-faint" />
                     </button>
                   </li>
                 ))}
@@ -134,18 +168,16 @@ export default function AddBookScreen() {
         )}
       </section>
 
-      <div className="mt-8 space-y-2 px-5">
+      <div className="mt-[22px] flex flex-col gap-2 px-5">
         {!forWishlist && (
-          <Link to="/scan" className="tap flex min-h-14 items-center gap-3 rounded-2xl bg-surface px-4 shadow-card">
-            <ScanIcon className="text-accent" />
-            <span className="flex-1 text-[16px] font-medium">Scan a barcode instead</span>
-            <ChevronRightIcon className="size-5 text-ink-faint" />
+          <Link to="/scan" className="tap flex h-[52px] items-center gap-3 rounded-2xl bg-surface px-4 text-[15px]">
+            <ScanIcon className="size-5 text-accent" strokeWidth={1.8} />
+            Scan a barcode instead
           </Link>
         )}
-        <Link to={`/add/manual${suffix}`} className="tap flex min-h-14 items-center gap-3 rounded-2xl bg-surface px-4 shadow-card">
-          <KeyboardIcon className="text-accent" />
-          <span className="flex-1 text-[16px] font-medium">Enter details by hand</span>
-          <ChevronRightIcon className="size-5 text-ink-faint" />
+        <Link to={`/add/manual${suffix}`} className="tap flex h-[52px] items-center gap-3 rounded-2xl bg-surface px-4 text-[15px]">
+          <PencilIcon className="size-5 text-accent" strokeWidth={1.8} />
+          Enter details by hand
         </Link>
       </div>
 

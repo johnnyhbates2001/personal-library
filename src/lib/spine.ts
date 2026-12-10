@@ -18,7 +18,7 @@ export function spineWidth(pages: number | null): number {
 
 /** Heights vary a little, as real books do; the same book is always the same height. */
 export function spineHeight(seed: number): number {
-  return 168 + (seed % 5) * 9
+  return 156 + (seed % 6) * 6
 }
 
 /**

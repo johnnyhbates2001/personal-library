@@ -8,7 +8,7 @@ import { useMe } from '../auth/AuthProvider'
 
 /** Responsive shelf: three covers across on any iPhone, more on wider screens. */
 export function BookGrid({ children }: { children: React.ReactNode }) {
-  return <ul className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] gap-x-4 gap-y-6 px-5 sm:grid-cols-[repeat(auto-fill,minmax(130px,1fr))]">{children}</ul>
+  return <ul className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] gap-x-3.5 gap-y-5 px-5 sm:grid-cols-[repeat(auto-fill,minmax(130px,1fr))]">{children}</ul>
 }
 
 export const BookTile = memo(function BookTile({
@@ -16,12 +16,15 @@ export const BookTile = memo(function BookTile({
   showOwners,
   showSeriesNumber = false,
   note,
+  delay = 0,
 }: {
   book: LibraryBook
   showOwners: boolean
   showSeriesNumber?: boolean
   /** An extra line under the author, e.g. the year when sorted by year. */
   note?: string | null
+  /** Covers rise in turn on first load. */
+  delay?: number
 }) {
   const { me, household } = useMe()
   const myStatus = book.readers.find((r) => r.userId === me.id)?.status ?? 'unread'
@@ -33,30 +36,30 @@ export const BookTile = memo(function BookTile({
     .join(' and ')
 
   return (
-    <li className="anim-fade [content-visibility:auto] [contain-intrinsic-size:auto_220px]">
-      <Link to={`/book/${book.editionId}`} className="tap group block" aria-label={`${book.title}${book.authors ? ` by ${book.authors}` : ''}`}>
+    <li className="anim-spine [content-visibility:auto] [contain-intrinsic-size:auto_220px]" style={delay ? { animationDelay: `${delay}ms` } : undefined}>
+      <Link to={`/book/${book.editionId}`} className="group block transition-transform duration-300 active:scale-[0.96]" aria-label={`${book.title}${book.authors ? ` by ${book.authors}` : ''}`}>
         <div className="relative">
           <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
           {myStatus === 'reading' && (
-            <span className="absolute top-1.5 left-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-accent-ink uppercase shadow-card">
+            <span className="absolute top-1.5 left-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-accent-ink uppercase">
               Reading
             </span>
           )}
           {special && (
             <span
-              className={`absolute left-1.5 flex size-5 items-center justify-center rounded-full bg-brass text-white shadow-card ${myStatus === 'reading' ? 'top-7' : 'top-1.5'}`}
+              className={`absolute left-1.5 flex size-5 items-center justify-center rounded-full bg-brass text-paper ${myStatus === 'reading' ? 'top-7' : 'top-1.5'}`}
               title="A special copy"
             >
               <RosetteIcon className="size-3.5" strokeWidth={2.2} />
             </span>
           )}
           {myStatus === 'read' && (
-            <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent shadow-card" title="Read">
+            <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent" title="Read">
               <CheckIcon className="size-3.5" strokeWidth={2.6} />
             </span>
           )}
           {lentTo && (
-            <span className="absolute bottom-1.5 left-1.5 max-w-[70%] truncate rounded-full bg-paper/90 px-1.5 py-0.5 text-[10px] font-bold text-ink shadow-card" title={`Lent to ${lentTo}`}>
+            <span className="absolute bottom-1.5 left-1.5 max-w-[70%] truncate rounded-full bg-paper/90 px-1.5 py-0.5 text-[10px] font-semibold text-ink" title={`Lent to ${lentTo}`}>
               Lent
             </span>
           )}
@@ -68,13 +71,13 @@ export const BookTile = memo(function BookTile({
             </span>
           )}
         </div>
-        <p className="font-display mt-2 line-clamp-2 text-[15px] leading-tight font-medium">{book.title}</p>
+        <p className="mt-2 truncate text-[13px] leading-snug">{book.title}</p>
         {showSeriesNumber && book.seriesNumber ? (
-          <p className="mt-0.5 truncate text-[13px] text-ink-muted">Book {book.seriesNumber}</p>
+          <p className="truncate text-[12px] text-ink-muted">Book {book.seriesNumber}</p>
         ) : (
-          book.authors && <p className="mt-0.5 truncate text-[13px] text-ink-muted">{book.authors}</p>
+          book.authors && <p className="truncate text-[12px] text-ink-muted">{book.authors}</p>
         )}
-        {note && <p className="mt-0.5 truncate text-[13px] text-ink-faint tabular-nums">{note}</p>}
+        {note && <p className="truncate text-[12px] text-ink-faint tabular-nums">{note}</p>}
       </Link>
     </li>
   )
@@ -88,8 +91,8 @@ export function OwnerDot({ userId, size = 'sm' }: { userId: string | null; size?
   const cls = size === 'md' ? 'size-7 text-[13px]' : 'size-[18px] text-[10px]'
   return (
     <span
-      className={`flex ${cls} items-center justify-center rounded-full font-bold ring-2 ring-paper ${
-        userId === null ? 'bg-brass text-white' : isMe ? 'bg-accent text-accent-ink' : 'bg-ink text-paper'
+      className={`flex ${cls} items-center justify-center rounded-full font-semibold ring-2 ring-paper ${
+        userId === null ? 'bg-brass text-paper' : isMe ? 'bg-accent text-accent-ink' : 'bg-mate text-mate-ink'
       }`}
     >
       {userId === null ? '&' : initials(member?.displayName ?? '?')}
@@ -102,7 +105,7 @@ export function GridSkeleton({ count = 9 }: { count?: number }) {
     <BookGrid>
       {Array.from({ length: count }, (_, i) => (
         <li key={i} aria-hidden="true">
-          <div className="skeleton aspect-[2/3] rounded-[4px]" />
+          <div className="skeleton aspect-[2/3] rounded-[4px_8px_8px_4px]" />
           <div className="skeleton mt-2 h-3.5 w-4/5 rounded" />
           <div className="skeleton mt-1.5 h-3 w-1/2 rounded" />
         </li>

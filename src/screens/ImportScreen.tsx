@@ -122,14 +122,14 @@ export function ImportScreen() {
 function Choose({ error, onFile }: { error?: string; onFile: (file: File) => void }) {
   return (
     <>
-      <section className="rounded-2xl bg-surface p-4 shadow-card">
+      <section className="rounded-[20px] bg-surface p-4">
         <h2 className="text-[17px] font-semibold">From Goodreads</h2>
         <p className="mt-1 text-[15px] text-ink-muted">
           On the Goodreads website, go to <b className="font-semibold text-ink">My Books</b>, then <b className="font-semibold text-ink">Import and export</b> and{' '}
           <b className="font-semibold text-ink">Export Library</b>. When the link appears, download the file.
         </p>
       </section>
-      <section className="rounded-2xl bg-surface p-4 shadow-card">
+      <section className="rounded-[20px] bg-surface p-4">
         <h2 className="text-[17px] font-semibold">From StoryGraph</h2>
         <p className="mt-1 text-[15px] text-ink-muted">
           In StoryGraph, open <b className="font-semibold text-ink">Manage Account</b>, then <b className="font-semibold text-ink">Export StoryGraph Library</b>. They’ll email you
@@ -140,7 +140,7 @@ function Choose({ error, onFile }: { error?: string; onFile: (file: File) => voi
         Books you’ve read join your reading history (so they count in Year in Books and shape Discover). Your to-read list goes on your wishlist. Nothing already in Folio is
         changed, and it’s safe to import the same file twice.
       </section>
-      <label className="tap flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-accent px-5 text-[17px] font-semibold text-accent-ink shadow-card">
+      <label className="tap flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-accent px-5 text-[17px] font-semibold text-accent-ink">
         <UploadIcon />
         Choose the .csv file
         <input
@@ -190,8 +190,8 @@ function Preview({
 
   return (
     <>
-      <section className="rounded-2xl bg-surface p-4 shadow-card">
-        <p className="text-[13px] font-semibold tracking-wide text-ink-faint uppercase">From {SOURCE_NAME[parsed.source]}</p>
+      <section className="rounded-[20px] bg-surface p-4">
+        <p className="eyebrow">From {SOURCE_NAME[parsed.source]}</p>
         <p className="mt-1 text-[28px] leading-tight font-semibold">{plural(parsed.books.length, 'book')}</p>
         <dl className="mt-3 divide-y divide-line">
           {rows.map(([label, n]) => (
@@ -207,7 +207,7 @@ function Preview({
       </section>
 
       {owned > 0 && (
-        <label className="flex items-center justify-between gap-4 rounded-2xl bg-surface px-4 py-3 shadow-card">
+        <label className="flex items-center justify-between gap-4 rounded-[20px] bg-surface px-4 py-3">
           <span>
             <span className="block text-[16px]">Put owned books on the shelf</span>
             <span className="block text-[13px] text-ink-faint">
@@ -238,7 +238,7 @@ function Preview({
 function Progress({ done, total, onStop }: { done: number; total: number; onStop: () => void }) {
   const share = total ? done / total : 0
   return (
-    <section className="rounded-2xl bg-surface p-5 shadow-card">
+    <section className="rounded-[20px] bg-surface p-5">
       <p className="text-[17px] font-semibold">Importing…</p>
       <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-accent-tint" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Import progress">
         <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${Math.max(3, share * 100)}%` }} />
@@ -283,7 +283,7 @@ function Summary({
 
   return (
     <>
-      <section className="rounded-2xl bg-surface p-4 shadow-card">
+      <section className="rounded-[20px] bg-surface p-4">
         <p className="text-[28px] leading-tight font-semibold">{remaining > 0 ? 'Partly imported' : 'Import finished'}</p>
         {stopped && <p className="mt-1 text-[15px] text-ink-muted">{stopped}</p>}
         <dl className="mt-3 divide-y divide-line">
@@ -311,7 +311,7 @@ function Summary({
       )}
       {failed.length > 0 && remaining === 0 && (
         <>
-          <details className="rounded-2xl bg-surface px-4 py-3 shadow-card">
+          <details className="rounded-[20px] bg-surface px-4 py-3">
             <summary className="min-h-8 cursor-pointer text-[15px] font-medium">Which ones didn’t import?</summary>
             <ul className="mt-2 space-y-1 text-[14px] text-ink-muted">
               {failed.map((r, i) => (
@@ -325,10 +325,10 @@ function Summary({
         </>
       )}
       <div className="flex gap-3">
-        <Link to="/stats" className="tap flex min-h-12 flex-1 items-center justify-center rounded-2xl bg-surface text-[16px] font-semibold text-accent shadow-card">
+        <Link to="/stats" className="tap flex min-h-12 flex-1 items-center justify-center rounded-[20px] bg-surface text-[16px] font-semibold text-accent">
           Year in Books
         </Link>
-        <Link to="/" className="tap flex min-h-12 flex-1 items-center justify-center rounded-2xl bg-surface text-[16px] font-semibold text-accent shadow-card">
+        <Link to="/" className="tap flex min-h-12 flex-1 items-center justify-center rounded-[20px] bg-surface text-[16px] font-semibold text-accent">
           Library
         </Link>
       </div>

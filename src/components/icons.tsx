@@ -9,17 +9,17 @@ function Icon({ children, ...props }: SVGProps<SVGSVGElement>) {
   )
 }
 
+/** Spines standing on a shelf, one leaning. */
 export const LibraryIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
-    <rect x="3.5" y="4" width="4" height="16" rx="1" />
-    <rect x="8.5" y="6" width="4" height="14" rx="1" />
-    <path d="m14.2 7.3 3.7-1 3.6 13.4-3.7 1z" />
+    <path d="M3 20h18M5.5 19V6M9.5 19V4M13.5 19V8M16 19l3.5-12" />
   </Icon>
 )
 
+/** A numbered queue. */
 export const UpNextIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
-    <path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4-6.5 4v-16a1 1 0 0 1 1-1Z" />
+    <path d="M8 6h12M8 12h12M8 18h8M4 6h.01M4 12h.01M4 18h.01" />
   </Icon>
 )
 
@@ -79,9 +79,15 @@ export const CheckIcon = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 )
 
+/** Six dots: hold to drag. */
 export const GripIcon = (p: SVGProps<SVGSVGElement>) => (
-  <Icon {...p}>
-    <path d="M5 9h14M5 15h14" />
+  <Icon stroke="none" fill="currentColor" {...p}>
+    <circle cx="9" cy="6" r="1.6" />
+    <circle cx="15" cy="6" r="1.6" />
+    <circle cx="9" cy="12" r="1.6" />
+    <circle cx="15" cy="12" r="1.6" />
+    <circle cx="9" cy="18" r="1.6" />
+    <circle cx="15" cy="18" r="1.6" />
   </Icon>
 )
 
@@ -227,5 +233,42 @@ export const TagIcon = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <path d="M3.8 12.6V4.8a1 1 0 0 1 1-1h7.8l7.6 7.6a1.4 1.4 0 0 1 0 2l-6.2 6.2a1.4 1.4 0 0 1-2 0Z" />
     <circle cx="8.4" cy="8.4" r="1.4" />
+  </Icon>
+)
+
+/** Two people: who a copy belongs to. */
+export const PeopleIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <circle cx="9" cy="9" r="3.5" />
+    <circle cx="16" cy="10" r="3" />
+    <path d="M3 19c.8-3 3.2-4.5 6-4.5s5.2 1.5 6 4.5M15 14.6c2.4 0 4.6 1.4 5.3 4.4" />
+  </Icon>
+)
+
+/** Three dots: more actions. */
+export const MoreIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <circle cx="5" cy="12" r="1.2" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+    <circle cx="19" cy="12" r="1.2" fill="currentColor" />
+  </Icon>
+)
+
+export const ChevronUpIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M6 15l6-6 6 6" />
+  </Icon>
+)
+
+export const MinusIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M6 12h12" />
+  </Icon>
+)
+
+/** An arrow out of the app: opens another website. */
+export const ExternalIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M7 17 17 7M9 7h8v8" />
   </Icon>
 )

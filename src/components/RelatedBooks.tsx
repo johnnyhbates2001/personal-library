@@ -28,7 +28,7 @@ export function RelatedBooks({ editionId }: { editionId: string }) {
   if (!books.length) return <section ref={ref} aria-hidden="true" className="h-px" />
   return (
     <section ref={ref} className="mt-7">
-      <h2 className="px-5 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">More like this</h2>
+      <h2 className="px-5 eyebrow">More like this</h2>
       <ul className="scroll-x mt-2 flex gap-3.5 px-5 pt-1 pb-2">
         {books.map((b) => (
           <RelatedTile key={b.editionId ?? b.workId} book={b} />
@@ -50,7 +50,7 @@ function RelatedTile({ book: b }: { book: RelatedBook }) {
         <div className="relative w-[84px]">
           <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
           {b.myStatus === 'read' && (
-            <span className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent shadow-card">
+            <span className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent">
               <CheckIcon className="size-3.5" strokeWidth={2.6} />
             </span>
           )}

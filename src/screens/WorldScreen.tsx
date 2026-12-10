@@ -76,7 +76,7 @@ function WorldView({ data, scope, loading }: { data: CountriesResponse; scope: s
   return (
     <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
       <section className="px-5 pt-5">
-        <p className="font-display text-[44px] leading-none font-medium tabular-nums">{data.countries.length}</p>
+        <p className="font-display text-[44px] leading-none tabular-nums">{data.countries.length}</p>
         <p className="mt-1.5 text-[15px] text-ink-muted">
           {data.countries.length === 1 ? 'country' : 'countries'} in the {plural(data.total, 'book')} {who}
         </p>
@@ -102,7 +102,7 @@ function WorldView({ data, scope, loading }: { data: CountriesResponse; scope: s
 
       {data.countries.length > 0 && (
         <section className="mt-8 px-5">
-          <h2 className="font-display text-[22px] font-medium">By country</h2>
+          <h2 className="font-display text-[22px]">By country</h2>
           <ol ref={listRef} className="mt-2">
             {data.countries.map((c) => (
               <CountryRow key={c.code} country={c} max={max} open={selected === c.code} onToggle={() => setSelected(selected === c.code ? null : c.code)} />

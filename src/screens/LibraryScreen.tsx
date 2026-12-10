@@ -5,9 +5,9 @@ import { useLibrary, useLoans, useLocations, useNewReleaseCount, useTags, type L
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
-import { Shelf } from '../components/Shelf'
+import { Shelf, type ShelfGroup } from '../components/Shelf'
 import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
-import { CheckIcon, CloseIcon, GridIcon, LibraryIcon, PinIcon, PlusIcon, RosetteIcon, ScanIcon, SearchIcon, ShelfIcon, SortIcon, SparkleIcon, TagIcon } from '../components/icons'
+import { CheckIcon, ChevronDownIcon, CloseIcon, GridIcon, PinIcon, PlusIcon, RosetteIcon, ScanIcon, SearchIcon, ShelfIcon, SparkleIcon, TagIcon } from '../components/icons'
 
 const SORT_LABEL: Record<LibrarySort, string> = {
   added: 'Recently added',
@@ -28,13 +28,13 @@ function sortNote(sort: LibrarySort, book: LibraryBook): string | null {
 type LibraryView = 'grid' | 'shelf'
 const VIEW_KEY = 'folio-library-view'
 
-/** Covers or spines: remembered on this phone. */
+/** Spines or covers: remembered on this phone. The shelf comes first. */
 function useLibraryView(): [LibraryView, (view: LibraryView) => void] {
   const [view, setView] = useState<LibraryView>(() => {
     try {
-      return localStorage.getItem(VIEW_KEY) === 'shelf' ? 'shelf' : 'grid'
+      return localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'shelf'
     } catch {
-      return 'grid'
+      return 'shelf'
     }
   })
   return [
@@ -50,8 +50,35 @@ function useLibraryView(): [LibraryView, (view: LibraryView) => void] {
   ]
 }
 
+const MONTH = new Intl.DateTimeFormat(undefined, { month: 'long' })
+const MONTH_YEAR = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
+
+/** Recently added, shelved by when: this week, earlier this month, then month by month. */
+export function groupByAdded(books: LibraryBook[], now = new Date()): ShelfGroup[] {
+  const weekAgo = now.getTime() - 7 * 86_400_000
+  const labelFor = (at: number) => {
+    const d = new Date(at)
+    if (at >= weekAgo) return 'Added this week'
+    if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) return `Earlier in ${MONTH.format(d)}`
+    return d.getFullYear() === now.getFullYear() ? MONTH.format(d) : MONTH_YEAR.format(d)
+  }
+  return groupBy(books, (b) => labelFor(b.addedAt))
+}
+
+/** Consecutive books with the same label share a shelf. */
+function groupBy(books: LibraryBook[], labelOf: (book: LibraryBook) => string | null): ShelfGroup[] {
+  const groups: ShelfGroup[] = []
+  for (const book of books) {
+    const label = labelOf(book)
+    const last = groups[groups.length - 1]
+    if (last && (last.label ?? '').toLowerCase() === (label ?? '').toLowerCase()) last.books.push(book)
+    else groups.push({ label, books: [book] })
+  }
+  return groups
+}
+
 export function LibraryScreen() {
-  const { others } = useMe()
+  const { others, household } = useMe()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [search, setSearch] = useState(params.get('q') ?? '')
@@ -108,50 +135,48 @@ export function LibraryScreen() {
     return () => observer.disconnect()
   }, [query])
 
-  const subtitle = query.isPending ? ' ' : total === 1 ? '1 book' : `${total.toLocaleString()} books`
+  const count = query.isPending ? '' : total === 1 ? '1 book' : `${total.toLocaleString()} books`
+  const showOwners = others.length > 0 && filters.owner === 'all'
+  const groups: ShelfGroup[] =
+    filters.sort === 'added' ? groupByAdded(books) : filters.sort === 'series' ? groupBy(books, (b) => b.series ?? 'Not in a series') : [{ label: null, books }]
+  const eyebrow = others.length ? `${household.name} · ${household.members.map((m) => m.displayName).join(' & ')}` : household.name
 
   return (
     <main className="pb-tabbar">
       <PageHeader
         title="Library"
-        subtitle={subtitle}
+        eyebrow={eyebrow}
         actions={
           <>
             <IconButton
-              label={view === 'shelf' ? 'Show covers' : 'Show as a bookshelf'}
-              onClick={() => setView(view === 'shelf' ? 'grid' : 'shelf')}
-              className="text-accent"
-            >
-              {view === 'shelf' ? <GridIcon /> : <ShelfIcon />}
-            </IconButton>
-            <IconButton
+              raised
               label={newReleases ? `Discover books: ${newReleases === 1 ? 'a new release' : `${newReleases} new releases`} by authors you like` : 'Discover books'}
               onClick={() => navigate('/discover')}
-              className="relative text-accent"
+              className="relative"
             >
-              <SparkleIcon />
-              {newReleases > 0 && <span className="absolute top-2 right-2 size-2.5 rounded-full bg-brass ring-2 ring-paper" aria-hidden="true" />}
+              <SparkleIcon strokeWidth={1.6} />
+              {newReleases > 0 && <span className="anim-pulse absolute top-[9px] right-[9px] size-2 rounded-full bg-accent" aria-hidden="true" />}
             </IconButton>
-            <IconButton label="Add a book" onClick={() => navigate('/add')} className="text-accent">
-              <PlusIcon />
+            <IconButton raised label="Add a book" onClick={() => navigate('/add')}>
+              <PlusIcon strokeWidth={1.6} />
             </IconButton>
           </>
         }
       />
 
-      <div className="glass sticky top-[var(--safe-top)] z-20 space-y-3 px-5 pt-2 pb-3">
+      <div className="glass sticky top-[var(--safe-top)] z-20 space-y-3 px-5 pt-3 pb-2">
         <div className="relative">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-ink-faint" />
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-ink-muted" strokeWidth={1.8} />
           <input
             type="search"
             inputMode="search"
             enterKeyHint="search"
-            placeholder="Search titles, authors, ISBNs"
-            aria-label="Search your library"
+            placeholder="Title, author, ISBN, place or tag"
+            aria-label="Search the library"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            className="min-h-11 w-full rounded-xl bg-sunken py-2.5 pr-10 pl-10 text-[16px] outline-none placeholder:text-ink-faint focus:ring-2 focus:ring-accent [&::-webkit-search-cancel-button]:hidden"
+            className="min-h-11 w-full rounded-[14px] border border-line bg-surface py-2.5 pr-10 pl-10 text-[15px] outline-none placeholder:text-ink-faint focus:border-accent [&::-webkit-search-cancel-button]:hidden"
           />
           {search && (
             <button type="button" aria-label="Clear search" onClick={() => setSearch('')} className="absolute top-0 right-0 flex size-11 items-center justify-center text-ink-faint">
@@ -176,7 +201,7 @@ export function LibraryScreen() {
               <Chip active={filters.owner === 'ours'} onClick={() => setParam('owner', 'ours', 'all')}>
                 Ours
               </Chip>
-              <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden="true" />
+              <span className="mx-1 h-5 w-px shrink-0 bg-line-strong" aria-hidden="true" />
             </>
           )}
           {(['unread', 'reading', 'read'] as const).map((status) => (
@@ -211,14 +236,38 @@ export function LibraryScreen() {
               </span>
             </Chip>
           )}
-          <button type="button" onClick={() => setSortOpen(true)} className="tap ml-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2 text-[14px] font-semibold text-accent">
-            <SortIcon className="size-4.5" />
-            {SORT_LABEL[filters.sort]}
-          </button>
         </div>
       </div>
 
-      <div className="pt-3">
+      <div className="flex items-center justify-between gap-3 px-5 pt-2 pb-1">
+        <button type="button" onClick={() => setSortOpen(true)} className="tap flex min-h-11 min-w-0 items-center gap-1 text-[13px] text-ink-muted" aria-label={`Sorted by ${SORT_LABEL[filters.sort]}. Change sort`}>
+          {count && <span className="font-semibold text-ink">{count}</span>}
+          {count && <span aria-hidden="true">·</span>}
+          <span className="truncate">{SORT_LABEL[filters.sort]}</span>
+          <ChevronDownIcon className="size-4 shrink-0" />
+        </button>
+        <div role="group" aria-label="Show books as" className="flex shrink-0 rounded-xl bg-surface p-[3px]">
+          {(
+            [
+              ['grid', 'Covers', <GridIcon key="g" />],
+              ['shelf', 'Shelf', <ShelfIcon key="s" />],
+            ] as const
+          ).map(([value, label, icon]) => (
+            <button
+              key={value}
+              type="button"
+              aria-label={label}
+              aria-pressed={view === value}
+              onClick={() => setView(value)}
+              className={`flex h-[34px] w-10 items-center justify-center rounded-[9px] transition-colors [&_svg]:size-[18px] ${view === value ? 'bg-thumb text-ink' : 'text-ink-faint'}`}
+            >
+              {icon}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="pt-2">
         {query.isPending ? (
           <GridSkeleton />
         ) : query.isError && books.length === 0 ? (
@@ -227,30 +276,16 @@ export function LibraryScreen() {
           filtered ? (
             <EmptyState icon={<SearchIcon />} title="No matching books" message="Try a different search, or clear the filters." />
           ) : (
-            <EmptyState
-              icon={<LibraryIcon />}
-              title="Your library starts here"
-              message="Scan your first book to begin."
-              action={
-                <div className="flex flex-col items-center gap-3">
-                  <Button size="lg" icon={<ScanIcon />} onClick={() => navigate('/scan')}>
-                    Scan a book
-                  </Button>
-                  <Link to="/add" className="min-h-11 content-center text-[15px] font-semibold text-accent">
-                    Search or add by hand
-                  </Link>
-                </div>
-              }
-            />
+            <EmptyShelf />
           )
         ) : filters.sort === 'series' && view === 'grid' ? (
-          <SeriesGroups books={books} showOwners={others.length > 0 && filters.owner === 'all'} />
+          <SeriesGroups books={books} showOwners={showOwners} />
         ) : view === 'shelf' ? (
-          <Shelf books={books} showOwners={others.length > 0 && filters.owner === 'all'} />
+          <Shelf groups={groups} showOwners={showOwners} />
         ) : (
           <BookGrid>
-            {books.map((book) => (
-              <BookTile key={book.editionId} book={book} showOwners={others.length > 0 && filters.owner === 'all'} note={sortNote(filters.sort, book)} />
+            {books.map((book, i) => (
+              <BookTile key={book.editionId} book={book} showOwners={showOwners} note={sortNote(filters.sort, book)} delay={i < 30 ? i * 35 : 0} />
             ))}
           </BookGrid>
         )}
@@ -269,7 +304,7 @@ export function LibraryScreen() {
             <li key={option.value}>
               <button
                 type="button"
-                className="tap flex min-h-13 w-full items-center gap-3 border-b border-line py-3 text-left text-[17px]"
+                className="tap flex min-h-13 w-full items-center gap-3 border-b border-line py-3 text-left text-[16px]"
                 onClick={() => {
                   setParam('where', option.value, '')
                   setWhereOpen(false)
@@ -290,7 +325,7 @@ export function LibraryScreen() {
             <li key={option.name}>
               <button
                 type="button"
-                className="tap flex min-h-13 w-full items-center gap-3 border-b border-line py-3 text-left text-[17px]"
+                className="tap flex min-h-13 w-full items-center gap-3 border-b border-line py-3 text-left text-[16px]"
                 onClick={() => {
                   setParam('tag', option.name, '')
                   setTagOpen(false)
@@ -314,7 +349,7 @@ export function LibraryScreen() {
             <li key={sort}>
               <button
                 type="button"
-                className="tap flex min-h-13 w-full items-center justify-between border-b border-line py-3 text-left text-[17px] last:border-0"
+                className="tap flex min-h-13 w-full items-center justify-between border-b border-line py-3 text-left text-[16px] last:border-0"
                 onClick={() => {
                   setParam('sort', sort, 'added')
                   setSortOpen(false)
@@ -345,7 +380,7 @@ function SeriesGroups({ books, showOwners }: { books: LibraryBook[]; showOwners:
       {groups.map((g, i) => (
         <section key={`${g.name ?? ''}-${i}`}>
           <h2 className="mb-3 flex items-baseline gap-2 px-5">
-            <span className={`font-display text-[20px] font-medium ${g.name ? '' : 'text-ink-muted'}`}>{g.name ?? 'Not in a series'}</span>
+            <span className={`font-display text-[20px] ${g.name ? '' : 'text-ink-muted'}`}>{g.name ?? 'Not in a series'}</span>
             <span className="text-[13px] text-ink-faint">{g.books.length === 1 ? '1 book' : `${g.books.length} books`}</span>
           </h2>
           <BookGrid>
@@ -355,6 +390,40 @@ function SeriesGroups({ books, showOwners }: { books: LibraryBook[]; showOwners:
           </BookGrid>
         </section>
       ))}
+    </div>
+  )
+}
+
+/** First run: one bookend on an empty shelf, and the ways in. */
+function EmptyShelf() {
+  const navigate = useNavigate()
+  return (
+    <div className="relative isolate px-5 pb-8">
+      <div className="pointer-events-none absolute top-[-60px] left-1/2 -z-10 size-[520px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,var(--glow),transparent_62%)]" aria-hidden="true" />
+      <div aria-hidden="true" className="mx-5 mt-6">
+        <div className="relative h-[110px]">
+          <span className="anim-spine absolute bottom-0 left-6 h-24 w-[22px] rounded-[2px] bg-[#6B2E2A] shadow-[inset_2px_0_0_rgb(255_255_255/0.1),inset_-3px_0_0_rgb(0_0_0/0.25)]" />
+          <span className="absolute bottom-0 left-0 h-[58px] w-[18px] rounded-t-[2px] bg-plank" />
+        </div>
+        <div className="h-2.5 rounded-[2px] bg-plank shadow-[0_14px_22px_-8px_rgb(0_0_0/0.6)]" />
+        <div className="h-[60px]" />
+        <div className="h-2.5 rounded-[2px] bg-plank opacity-60" />
+      </div>
+      <div className="mx-2 mt-8 text-center">
+        <h2 className="font-display text-[30px] leading-[1.1] font-[350]">Your shelf is waiting</h2>
+        <p className="mt-3 text-[15px] leading-[1.55] text-ink-soft">Scan the barcode on the back of a book and it lands here. One scan, one tap, next book.</p>
+      </div>
+      <div className="mt-8 flex flex-col gap-2">
+        <Button size="lg" icon={<ScanIcon />} onClick={() => navigate('/scan')}>
+          Scan a book
+        </Button>
+        <Button variant="secondary" size="lg" className="!font-normal" onClick={() => navigate('/add')}>
+          Search or add by hand
+        </Button>
+        <Link to="/import" className="flex min-h-11 items-center justify-center text-[14px] text-accent">
+          Bring in your Goodreads or StoryGraph history
+        </Link>
+      </div>
     </div>
   )
 }

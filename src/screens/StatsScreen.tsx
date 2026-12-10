@@ -100,7 +100,7 @@ function Hero({ stats, isThisYear }: { stats: StatsResponse; isThisYear: boolean
   const expected = goal && isThisYear ? Math.floor((goal * dayOfYear) / 365) : null
 
   return (
-    <section className="mx-5 mt-5 rounded-2xl bg-surface p-5 shadow-card">
+    <section className="mx-5 mt-5 rounded-[20px] bg-surface p-5">
       <p className="text-[56px] leading-none font-semibold tracking-tight">{stats.booksRead.toLocaleString()}</p>
       <p className="mt-1.5 text-[16px] text-ink-muted">
         {stats.booksRead === 1 ? 'book' : 'books'} read in {stats.year}
@@ -215,7 +215,7 @@ function Tiles({ stats }: { stats: StatsResponse }) {
 
 function Tile({ label, value, note, star }: { label: string; value: string; note?: string; star?: boolean }) {
   return (
-    <div className="rounded-2xl bg-surface p-4 shadow-card">
+    <div className="rounded-[20px] bg-surface p-4">
       <p className="text-[13px] text-ink-muted">{label}</p>
       <p className="mt-1 flex items-center gap-1 text-[26px] leading-tight font-semibold">
         {value}
@@ -242,8 +242,8 @@ function MonthChart({ stats }: { stats: StatsResponse }) {
       : `${MONTHS[active]}: ${plural(stats.byMonth[active], 'book')}`
 
   return (
-    <section className="mx-5 mt-6 rounded-2xl bg-surface p-4 shadow-card">
-      <h2 className="text-[13px] font-semibold tracking-wide text-ink-faint uppercase">Books each month</h2>
+    <section className="mx-5 mt-6 rounded-[20px] bg-surface p-4">
+      <h2 className="eyebrow">Books each month</h2>
       <p className="mt-1 min-h-5 text-[15px] font-medium" aria-live="polite">
         {caption}
       </p>
@@ -318,8 +318,8 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
       : 'No start or finish dates this year yet'
 
   return (
-    <section className="mx-5 mt-6 rounded-2xl bg-surface p-4 shadow-card">
-      <h2 className="text-[13px] font-semibold tracking-wide text-ink-faint uppercase">Reading days</h2>
+    <section className="mx-5 mt-6 rounded-[20px] bg-surface p-4">
+      <h2 className="eyebrow">Reading days</h2>
       <p className="mt-1 min-h-10 text-[15px] font-medium" aria-live="polite">
         {caption}
       </p>
@@ -414,12 +414,12 @@ function Highlights({ stats }: { stats: StatsResponse }) {
 
   return (
     <section className="mt-7">
-      <h2 className="font-display px-5 text-[22px] font-medium">Highlights</h2>
+      <h2 className="font-display px-5 text-[22px]">Highlights</h2>
       <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
         {items.map(({ label, book, detail }) => (
           <li key={label} className="w-[112px] shrink-0">
             <Link to={`/book/${book.editionId}`} className="tap block">
-              <p className="mb-1.5 text-[12px] font-semibold tracking-wide text-ink-faint uppercase">{label}</p>
+              <p className="mb-1.5 eyebrow">{label}</p>
               <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
               <p className="font-display mt-1.5 line-clamp-2 text-[14px] leading-tight">{book.title}</p>
               <p className="mt-0.5 text-[12px] text-ink-muted">{detail}</p>
@@ -438,8 +438,8 @@ function RatingBars({ stats }: { stats: StatsResponse }) {
   if (!total) return null
   const max = Math.max(...stats.ratings)
   return (
-    <section className="mx-5 mt-6 rounded-2xl bg-surface p-4 shadow-card">
-      <h2 className="text-[13px] font-semibold tracking-wide text-ink-faint uppercase">How you rated them</h2>
+    <section className="mx-5 mt-6 rounded-[20px] bg-surface p-4">
+      <h2 className="eyebrow">How you rated them</h2>
       <ul className="mt-3 space-y-2">
         {Array.from({ length: MAX_RATING }, (_, i) => MAX_RATING - i).map((stars) => {
           const count = stats.ratings[stars - 1]
@@ -469,8 +469,8 @@ function TopLists({ stats }: { stats: StatsResponse }) {
     <>
       {stats.topAuthors.length > 0 && stats.topAuthors[0].count > 1 && (
         <section className="mx-5 mt-6">
-          <h2 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">Authors you read most</h2>
-          <ol className="divide-y divide-line rounded-2xl bg-surface px-4 shadow-card">
+          <h2 className="mb-2 eyebrow">Authors you read most</h2>
+          <ol className="divide-y divide-line rounded-[20px] bg-surface px-4">
             {stats.topAuthors
               .filter((a) => a.count > 1)
               .map((a, i) => (
@@ -485,10 +485,10 @@ function TopLists({ stats }: { stats: StatsResponse }) {
       )}
       {stats.topSubjects.length > 0 && (
         <section className="mx-5 mt-6">
-          <h2 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">What you read about</h2>
+          <h2 className="mb-2 eyebrow">What you read about</h2>
           <ul className="flex flex-wrap gap-2">
             {stats.topSubjects.map((s) => (
-              <li key={s.name} className="rounded-full bg-surface px-3.5 py-1.5 text-[14px] capitalize shadow-card">
+              <li key={s.name} className="rounded-full bg-surface px-3.5 py-1.5 text-[14px] capitalize">
                 {s.name} <span className="text-ink-faint">· {s.count}</span>
               </li>
             ))}
@@ -507,8 +507,8 @@ function LibraryAtAGlance({ library, year }: { library: LibraryGlance; year: num
   const unread = Math.max(0, library.books - you!.read - you!.reading)
   return (
     <section className="mt-8">
-      <h2 className="font-display px-5 text-[22px] font-medium">Your library</h2>
-      <div className="mx-5 mt-3 rounded-2xl bg-surface p-5 shadow-card">
+      <h2 className="font-display px-5 text-[22px]">Your library</h2>
+      <div className="mx-5 mt-3 rounded-[20px] bg-surface p-5">
         <p className="text-[40px] leading-none font-semibold tracking-tight">{library.books.toLocaleString()}</p>
         <p className="mt-1.5 text-[15px] text-ink-muted">
           {library.books === 1 ? 'book' : 'books'} on the shelf
@@ -559,7 +559,7 @@ function ShareRead({ who, read, total }: { who: string; read: number; total: num
 function CoverWall({ books, year }: { books: StatsBook[]; year: number }) {
   return (
     <section className="mt-8">
-      <h2 className="font-display px-5 text-[22px] font-medium">Your {year} in covers</h2>
+      <h2 className="font-display px-5 text-[22px]">Your {year} in covers</h2>
       <ul className="mt-3 grid grid-cols-4 gap-2.5 px-5 sm:grid-cols-6">
         {books.map((b) => (
           <li key={b.editionId}>

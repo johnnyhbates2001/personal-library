@@ -26,7 +26,7 @@ export function LoginScreen() {
       <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">
         <div className="anim-rise mb-10 flex flex-col items-center text-center">
           <LogoMark className="mb-6 size-[72px] drop-shadow-sm" />
-          <h1 className="font-display text-[44px] leading-none font-medium tracking-tight">Folio</h1>
+          <h1 className="font-display text-[44px] leading-none tracking-tight">Folio</h1>
           <p className="font-display mt-3 text-[19px] text-ink-muted italic">Your books. Your stories.</p>
         </div>
 

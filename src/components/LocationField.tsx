@@ -12,7 +12,7 @@ export function LocationField({ value, onChange, autoFocus }: { value: string; o
   const suggestions = (places.data?.locations ?? []).filter((p) => p.name.toLowerCase() !== typed && (!typed || p.name.toLowerCase().includes(typed))).slice(0, 8)
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 block text-[13px] font-semibold tracking-wide text-ink-muted uppercase">
+      <label htmlFor={id} className="mb-1.5 block eyebrow">
         Where it’s kept
       </label>
       <input

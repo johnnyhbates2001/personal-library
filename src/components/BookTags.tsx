@@ -5,26 +5,28 @@ import { useSetBookTags, useTags } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { tagPath } from '../lib/tags'
 import { Button, Sheet } from './ui'
-import { CloseIcon, PlusIcon, TagIcon } from './icons'
+import { CloseIcon, TagIcon } from './icons'
 
 /** The household's tags on a book, each opening its collection, and a way to change them. */
 export function BookTags({ book }: { book: BookDetail }) {
   const [editing, setEditing] = useState(false)
   return (
-    <section className="mx-5 mt-6">
+    <section aria-label="Tags" className="mx-5 mt-6">
       <div className="flex flex-wrap items-center gap-2">
         {book.tags.map((tag) => (
-          <Link key={tag} to={tagPath(tag)} className="tap flex min-h-9 items-center gap-1.5 rounded-full bg-surface px-3.5 text-[14px] font-semibold text-ink ring-1 ring-line">
-            <TagIcon className="-ml-1 size-4 text-ink-faint" />
+          <Link key={tag} to={tagPath(tag)} className="tap flex min-h-[34px] items-center rounded-full bg-raised px-3.5 text-[13px] text-ink">
+            <span className="mr-1 text-ink-faint" aria-hidden="true">
+              #
+            </span>
             {tag}
           </Link>
         ))}
-        <button type="button" onClick={() => setEditing(true)} className="tap flex min-h-9 items-center gap-1.5 rounded-full px-2 text-[14px] font-semibold text-accent">
+        <button type="button" onClick={() => setEditing(true)} className="tap flex min-h-[34px] items-center gap-1.5 rounded-full border border-dashed border-line-strong px-3.5 text-[13px] text-ink-muted">
           {book.tags.length ? (
             'Edit tags'
           ) : (
             <>
-              <TagIcon className="size-4.5" />
+              <TagIcon className="-ml-0.5 size-4" />
               Add a tag
             </>
           )}
@@ -67,7 +69,7 @@ function TagsSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
                   type="button"
                   onClick={() => setChosen(chosen.filter((t) => t !== tag))}
                   aria-label={`Remove ${tag}`}
-                  className="tap flex min-h-9 items-center gap-1 rounded-full bg-ink pr-2 pl-3.5 text-[14px] font-semibold text-paper"
+                  className="tap flex min-h-10 items-center gap-1 rounded-full bg-accent pr-2.5 pl-3.5 text-[14px] font-medium text-accent-ink"
                 >
                   {tag}
                   <CloseIcon className="size-4 opacity-70" />
@@ -93,16 +95,16 @@ function TagsSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
             aria-label="New tag"
             enterKeyHint="done"
             autoCapitalize="sentences"
-            className="min-h-12 min-w-0 flex-1 rounded-xl bg-surface px-4 py-3 text-[17px] ring-1 ring-line outline-none placeholder:text-ink-faint focus:ring-2 focus:ring-accent disabled:opacity-60"
+            className="min-h-[52px] min-w-0 flex-1 rounded-[14px] border border-line bg-raised px-4 py-3 text-[16px] outline-none placeholder:text-ink-faint focus:border-accent disabled:opacity-60"
           />
-          <Button type="submit" variant="secondary" icon={<PlusIcon />} disabled={!draft.trim() || full}>
+          <Button type="submit" variant="solid" disabled={!draft.trim() || full}>
             Add
           </Button>
         </form>
 
         {suggestions.length > 0 && (
           <div>
-            <h3 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">{typed ? 'Matching tags' : 'Your tags'}</h3>
+            <h3 className="mb-2 eyebrow">{typed ? 'Matching tags' : 'Your tags'}</h3>
             <div className="flex flex-wrap gap-2">
               {suggestions.map((t) => (
                 <button
@@ -110,9 +112,8 @@ function TagsSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
                   type="button"
                   onClick={() => add(t.name)}
                   disabled={full}
-                  className="tap flex min-h-9 items-center gap-1 rounded-full bg-surface pr-3.5 pl-2.5 text-[14px] font-semibold text-ink-muted ring-1 ring-line disabled:opacity-50"
+                  className="tap flex min-h-10 items-center rounded-full border border-line-strong px-3.5 text-[14px] text-ink disabled:opacity-50"
                 >
-                  <PlusIcon className="size-4" />
                   {t.name}
                 </button>
               ))}

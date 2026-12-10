@@ -67,7 +67,7 @@ function CollectionCard({ tag }: { tag: TagSummary }) {
             </div>
           ))}
         </div>
-        <p className="font-display mt-2 truncate text-[17px] leading-tight font-medium">{tag.name}</p>
+        <p className="font-display mt-2 truncate text-[17px] leading-tight">{tag.name}</p>
         <p className="mt-0.5 text-[13px] text-ink-muted">{plural(tag.count, 'book')}</p>
       </Link>
     </li>
@@ -107,7 +107,7 @@ export function TagScreen() {
         }
       />
       <header className="px-5 pb-1">
-        <p className="flex items-center gap-1.5 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">
+        <p className="flex items-center gap-1.5 eyebrow">
           <TagIcon className="size-4" />
           Collection
         </p>
@@ -144,15 +144,15 @@ function TaggedTile({ book }: { book: TaggedBook }) {
         <div className={`relative ${book.owned ? '' : 'opacity-75'}`}>
           <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
           {book.myStatus === 'reading' && (
-            <span className="absolute top-1.5 left-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-accent-ink uppercase shadow-card">Reading</span>
+            <span className="absolute top-1.5 left-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-accent-ink uppercase">Reading</span>
           )}
           {book.myStatus === 'read' && (
-            <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent shadow-card" title="Read">
+            <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent" title="Read">
               <CheckIcon className="size-3.5" strokeWidth={2.6} />
             </span>
           )}
         </div>
-        <p className="font-display mt-2 line-clamp-2 text-[15px] leading-tight font-medium">{book.title}</p>
+        <p className="font-display mt-2 line-clamp-2 text-[15px] leading-tight">{book.title}</p>
         {book.authors && <p className="mt-0.5 truncate text-[13px] text-ink-muted">{book.authors}</p>}
         {!book.owned && <p className="mt-0.5 truncate text-[13px] text-ink-faint">Not on the shelf</p>}
       </Link>

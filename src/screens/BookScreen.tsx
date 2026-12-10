@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { MAX_RATING, SPECIAL_TAG_LABEL, SPECIAL_TAGS, type BookDetail, type Copy, type ReadingPace, type SpecialCopy, type SpecialTag, type EditableEditionFields, type OwnerChoice, type ReadingStatus } from '../../shared/api'
 import {
@@ -28,7 +28,9 @@ import { BookTags } from '../components/BookTags'
 import { RelatedBooks } from '../components/RelatedBooks'
 import { OwnerDot } from '../components/BookGrid'
 import { Button, Chip, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
-import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PinIcon, RosetteIcon, PlusIcon, StarIcon, TrashIcon, UpNextIcon } from '../components/icons'
+import { useSpineColour } from '../lib/useSpineColour'
+import { CLOTH, hash } from '../lib/cloth'
+import { BagIcon, CheckIcon, HandoffIcon, PencilIcon, PeopleIcon, PinIcon, RosetteIcon, PlusIcon, StarIcon, TrashIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { formatDate, languageName, STATUS_LABEL, timeSince } from '../lib/format'
 import { OwnerPicker } from '../components/OwnerPicker'
@@ -100,64 +102,76 @@ function BookView({ book }: { book: BookDetail }) {
       <NavBar
         right={
           owned && (
-            <IconButton label="Edit details" onClick={() => setEditing(true)} className="text-accent">
+            <IconButton raised label="Edit details" onClick={() => setEditing(true)} className="glass-raised">
               <PencilIcon />
             </IconButton>
           )
         }
       />
 
-      {/* Hero */}
-      <section className="relative overflow-hidden px-6 pt-2 pb-6 text-center">
-        <div className="anim-rise mx-auto w-[46%] max-w-[210px] min-w-[150px]">
+      {/* Hero: the cover, lit from behind in its own colour. */}
+      <section className="relative isolate -mt-14 flex flex-col items-center overflow-x-clip px-6 pt-16 text-center">
+        <CoverGlow coverUrl={edition.coverUrl} title={edition.title} />
+        <div className="anim-lift w-[172px] [&>div]:shadow-[inset_6px_0_0_rgb(0_0_0/0.2),0_40px_60px_-20px_rgb(0_0_0/0.9)]">
           <BookCover title={edition.title} authors={edition.authors} coverUrl={edition.coverUrl} size="L" eager />
         </div>
-        <h1 className="font-display anim-rise mt-6 text-[28px] leading-[1.12] font-medium tracking-tight text-balance">{edition.title}</h1>
-        {edition.subtitle && <p className="font-display mt-1.5 text-[18px] text-ink-muted italic text-balance">{edition.subtitle}</p>}
-        {edition.authors && <p className="mt-2.5 text-[16px] font-medium">{edition.authors}</p>}
+        <h1 className="font-display anim-rise mt-7 text-[32px] leading-[1.08] font-[350] tracking-[-0.01em] text-balance">{edition.title}</h1>
+        {edition.subtitle && <p className="font-display mt-1.5 text-[17px] text-ink-muted italic text-balance">{edition.subtitle}</p>}
+        {edition.authors && <p className="mt-2 text-[15px] text-ink-soft">{edition.authors}</p>}
         {edition.series && (
-          <p className="mt-1.5 text-[15px] text-ink-muted">
+          <a href="#series" className="font-display mt-1.5 min-h-6 text-[15px] text-accent italic">
             {edition.seriesNumber ? `Book ${edition.seriesNumber} of ` : 'Part of '}
-            <span className="font-display italic">{edition.series}</span>
-          </p>
+            {edition.series}
+          </a>
         )}
       </section>
 
-      <section className="space-y-3 px-5">
-          {!owned && (
-            <p className="text-center text-[14px] text-ink-muted">
-              {myStatus === 'unread' && myRating === null ? 'Not on your shelf. Read it somewhere else?' : 'Not on your shelf · in your reading history'}
-            </p>
-          )}
-          <Segmented<ReadingStatus>
-            label="Your reading status"
-            value={myStatus}
-            onChange={changeStatus}
-            options={(['unread', 'reading', 'read'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
-          />
-          {(myStatus === 'read' || myRating !== null) && (
-            <div className="anim-fade flex flex-col items-center pt-1">
-              <StarRating
-                value={myRating}
-                // Tapping your current rating again clears it.
-                onChange={(rating) =>
-                  setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
-                }
-              />
-              <p className="text-[13px] text-ink-faint">
-                {myRating ? RATING_WORDS[myRating] : 'How did you like it?'}
-              </p>
-            </div>
-          )}
-          {mine && myStatus !== 'unread' && <ReadingDates book={book} startedAt={mine.startedAt} finishedAt={mine.finishedAt} read={myStatus === 'read'} />}
-          {myStatus === 'reading' && <ProgressPanel book={book} page={mine?.progressPage ?? null} startedAt={mine?.startedAt ?? null} />}
-          {owned && (
-          <Button
-            variant={inMyUpNext ? 'secondary' : 'primary'}
-            size="lg"
-            className="w-full"
-            busy={toggleUpNext.isPending}
-            icon={inMyUpNext ? <CheckIcon /> : <UpNextIcon />}
+      <section aria-label="Your reading" className="mx-5 mt-7">
+        {!owned && (
+          <p className="mb-3 text-center text-[13px] text-ink-muted">
+            {myStatus === 'unread' && myRating === null ? 'Not on your shelf. Read it somewhere else?' : 'Not on your shelf · in your reading history'}
+          </p>
+        )}
+        <Segmented<ReadingStatus>
+          label="Your status"
+          tone="accent"
+          value={myStatus}
+          onChange={changeStatus}
+          options={(['unread', 'reading', 'read'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
+        />
+
+        {myStatus === 'reading' && (
+          <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
+            <ProgressPanel book={book} page={mine?.progressPage ?? null} startedAt={mine?.startedAt ?? null} />
+            <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={null} read={false} />
+          </div>
+        )}
+        {myStatus === 'read' && (
+          <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px] text-center">
+            <StarRating
+              value={myRating}
+              // Tapping your current rating again clears it.
+              onChange={(rating) => setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })}
+            />
+            <p className="font-display mt-1.5 text-[17px] text-accent italic">{myRating ? RATING_WORDS[myRating] : 'How did you like it?'}</p>
+            <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={mine?.finishedAt ?? null} read />
+          </div>
+        )}
+        {myStatus === 'unread' && myRating !== null && (
+          <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px]">
+            <StarRating value={myRating} onChange={(rating) => setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })} />
+            <p className="font-display mt-1.5 text-[17px] text-accent italic">{RATING_WORDS[myRating]}</p>
+          </div>
+        )}
+        {myStatus === 'unread' && myRating === null && owned && (
+          <p className="anim-fade mx-1 mt-3.5 text-[13px] text-ink-muted">Not started. Choose Reading when you open it and Folio will note the date.</p>
+        )}
+
+        {owned && (
+          <button
+            type="button"
+            aria-pressed={inMyUpNext}
+            disabled={toggleUpNext.isPending}
             onClick={() =>
               toggleUpNext.mutate(
                 { editionId: edition.id, add: !inMyUpNext },
@@ -167,52 +181,64 @@ function BookView({ book }: { book: BookDetail }) {
                 },
               )
             }
+            className="tap mt-3 flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-line px-4 text-left disabled:opacity-60"
           >
-            {inMyUpNext ? 'In your Up Next' : 'Add to Up Next'}
-          </Button>
-          )}
-          {housemateReaders.length > 0 && (
-            <p className="pt-1 text-center text-[14px] text-ink-muted">
-              {housemateReaders.map((r, i) => (
-                <span key={r.userId}>
-                  {i > 0 && ' · '}
-                  {nameOf(r.userId)} {r.status === 'read' ? 'has read this' : r.status === 'reading' ? 'is reading this' : ''}
-                  {r.rating ? (
-                    <>
-                      {r.status !== 'unread' && ' and '}rated it <Stars value={r.rating} />
-                    </>
-                  ) : null}
-                </span>
-              ))}
+            <span className={`flex size-[26px] shrink-0 items-center justify-center rounded-full transition-colors ${inMyUpNext ? 'bg-accent text-accent-ink' : 'border border-line-strong text-ink-muted'}`}>
+              {inMyUpNext ? <CheckIcon className="size-3.5" strokeWidth={3} /> : <PlusIcon className="size-3.5" strokeWidth={2.4} />}
+            </span>
+            <span className="flex-1 text-[15px]">{inMyUpNext ? 'In your Up Next' : 'Add to your Up Next'}</span>
+            {inMyUpNext && <span className="text-[13px] text-ink-muted">Remove</span>}
+          </button>
+        )}
+
+        {housemateReaders.map((r) => (
+          <div key={r.userId} className="mt-3 flex items-center gap-3 px-1">
+            <OwnerDot userId={r.userId} size="md" />
+            <p className="text-[14px] text-ink-soft">
+              {nameOf(r.userId)} {r.status === 'read' ? 'has read this' : r.status === 'reading' ? 'is reading this' : ''}
+              {r.rating ? (
+                <>
+                  {r.status !== 'unread' && ' and '}rated it <Stars value={r.rating} />
+                </>
+              ) : null}
             </p>
-          )}
-        </section>
+          </div>
+        ))}
+      </section>
       {!owned && <NotOwnedPanel book={book} />}
       {!owned && <BuyLinks book={{ title: edition.title, authors: edition.authors, isbn13: edition.isbn13 }} />}
 
       {owned && (
-        <section className="mx-5 mt-6">
-          <button type="button" onClick={() => setManagingCopies(true)} className="tap flex min-h-14 w-full items-center gap-3 rounded-2xl bg-surface px-4 py-3 text-left shadow-card">
-            <span className="flex -space-x-1.5">
-              {book.copies.map((c) => (
-                <OwnerDot key={c.id} userId={c.ownerUserId} size="md" />
+        <section aria-labelledby="copy-h" className="mx-5 mt-[30px] rounded-[20px] bg-surface p-[18px]">
+          <div className="flex items-center justify-between">
+            <h2 id="copy-h" className="eyebrow">
+              {others.length ? 'On our shelf' : 'On your shelf'}
+            </h2>
+            <button type="button" onClick={() => setManagingCopies(true)} className="tap -my-2 min-h-11 text-[13px] text-accent">
+              {book.copies.length > 1 ? 'Manage copies' : 'Manage copy'}
+            </button>
+          </div>
+          <dl className="mt-3 grid grid-cols-[24px_1fr] items-start gap-x-2.5 gap-y-3 text-[15px]">
+            <dt aria-label="Owner" className="pt-px text-ink-muted">
+              <PeopleIcon className="size-5" strokeWidth={1.6} />
+            </dt>
+            <dd>{ownershipSummary(book.copies, nameOf)}</dd>
+            {book.copies
+              .filter((c) => c.loan)
+              .map((c) => (
+                <Fragment key={c.id}>
+                  <dt aria-label="Lent out" className="pt-px text-accent">
+                    <HandoffIcon className="size-5" strokeWidth={1.6} />
+                  </dt>
+                  <dd className="text-accent">
+                    Lent to {c.loan!.borrower}
+                    <span className="text-ink-muted"> · {timeSince(c.loan!.lentAt) === 'today' ? 'today' : `${timeSince(c.loan!.lentAt)} ago`}</span>
+                  </dd>
+                </Fragment>
               ))}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-semibold tracking-wide text-ink-faint uppercase">{others.length ? 'Belongs to' : 'Your copy'}</span>
-              <span className="block truncate text-[16px] font-medium">{ownershipSummary(book.copies, nameOf)}</span>
-              {book.copies
-                .filter((c) => c.loan)
-                .map((c) => (
-                  <span key={c.id} className="block truncate text-[14px] font-medium text-accent">
-                    Lent to {c.loan!.borrower} · {timeSince(c.loan!.lentAt) === 'today' ? 'today' : `${timeSince(c.loan!.lentAt)} ago`}
-                  </span>
-                ))}
-              <CopyPlaces copies={book.copies} nameOf={nameOf} />
-              <CopySpecials copies={book.copies} nameOf={nameOf} />
-            </span>
-            <ChevronRightIcon className="size-5 text-ink-faint" />
-          </button>
+            <CopyPlaces copies={book.copies} nameOf={nameOf} />
+            <CopySpecials copies={book.copies} nameOf={nameOf} />
+          </dl>
         </section>
       )}
 
@@ -226,9 +252,9 @@ function BookView({ book }: { book: BookDetail }) {
       {removable.length > 0 && (
         <section className="mx-5 mt-8">
           <Button
-            variant="secondary"
+            variant="ghost"
             size="lg"
-            className="w-full !text-danger"
+            className="w-full bg-danger-tint !font-normal !text-danger"
             icon={<TrashIcon />}
             // One copy you can remove: straight to the confirmation. Several: choose which.
             onClick={() => (removable.length === 1 ? setRemoving(removable[0]) : setManagingCopies(true))}
@@ -268,16 +294,18 @@ const fromDateInput = (value: string) => {
   return value ? new Date(y!, m! - 1, d!, 12).getTime() : null
 }
 
-/** "Started 3 Dec · Finished 9 Dec", with a way to fix them (e.g. for a book read years ago). */
+/** "Started 3 Dec · Finished 9 Dec · Edit", with a way to fix them (e.g. for a book read years ago). */
 function ReadingDates({ book, startedAt, finishedAt, read }: { book: BookDetail; startedAt: number | null; finishedAt: number | null; read: boolean }) {
   const [editing, setEditing] = useState(false)
   const parts = [startedAt && `Started ${formatDate(startedAt)}`, read && finishedAt && `Finished ${formatDate(finishedAt)}`].filter(Boolean)
   return (
     <>
-      <button type="button" onClick={() => setEditing(true)} className="tap -mt-1 flex min-h-11 w-full items-center justify-center gap-1.5 text-[14px] text-ink-muted">
-        {parts.length ? parts.join(' · ') : 'When did you start?'}
-        <PencilIcon className="size-4 text-accent" aria-label="Change dates" />
-      </button>
+      <p className="mt-2.5 text-[12px] text-ink-faint">
+        {parts.length ? `${parts.join(' · ')} · ` : ''}
+        <button type="button" onClick={() => setEditing(true)} className="-my-3 min-h-11 text-accent">
+          {parts.length ? (read ? 'Edit' : 'Edit dates') : 'When did you start?'}
+        </button>
+      </p>
       {editing && <DatesSheet book={book} startedAt={startedAt} finishedAt={finishedAt} read={read} onClose={() => setEditing(false)} />}
     </>
   )
@@ -330,7 +358,7 @@ function finishEstimate(pace: ReadingPace | null, total: number | null, page: nu
   return `At your usual ${Math.round(pace.pagesPerDay)} pages a day, you’ll finish ${when}.`
 }
 
-/** Optional: the page you're on. A quiet link until you use it. */
+/** The page you're on, with quick nudges forward, and when you'll likely finish. */
 function ProgressPanel({ book, page, startedAt }: { book: BookDetail; page: number | null; startedAt: number | null }) {
   const { me } = useMe()
   const toast = useToast()
@@ -339,44 +367,53 @@ function ProgressPanel({ book, page, startedAt }: { book: BookDetail; page: numb
   const total = book.edition.pageCount
   const share = page !== null && total ? Math.min(1, page / total) : null
   const estimate = finishEstimate(book.myPace, total, page, startedAt)
+  const save = (next: number | null) =>
+    setProgress.mutate(next, { onSuccess: () => setEditing(false), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
 
   return (
     <>
-      {estimate && <p className="text-center text-[14px] text-ink-muted">{estimate}</p>}
       {page === null ? (
-        <button type="button" className="min-h-11 w-full text-center text-[15px] font-semibold text-accent" onClick={() => setEditing(true)}>
-          Track your page (optional)
-        </button>
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-display text-[22px]">Reading</p>
+          <Button variant="solid" size="sm" onClick={() => setEditing(true)}>
+            Track your page
+          </Button>
+        </div>
       ) : (
-        <button type="button" onClick={() => setEditing(true)} className="tap block w-full rounded-2xl bg-surface px-4 py-3 text-left shadow-card" aria-label={`On page ${page}${total ? ` of ${total}` : ''}. Change`}>
-          <span className="flex items-baseline justify-between gap-3">
-            <span className="text-[15px] font-medium">
+        <>
+          <div className="flex items-baseline justify-between">
+            <p className="font-display text-[22px]">
               Page {page.toLocaleString()}
-              {total ? <span className="text-ink-muted"> of {total.toLocaleString()}</span> : null}
-            </span>
-            {share !== null && <span className="text-[14px] text-ink-muted">{Math.round(share * 100)}%</span>}
-          </span>
+              {total ? <span className="text-[15px] text-ink-muted"> of {total.toLocaleString()}</span> : null}
+            </p>
+            {share !== null && <p className="text-[13px] font-semibold text-accent">{Math.round(share * 100)}%</p>}
+          </div>
           {share !== null && (
-            <span className="mt-2 block h-2 overflow-hidden rounded-full bg-accent-tint" aria-hidden="true">
-              <span className="block h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${share * 100}%` }} />
-            </span>
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
+              <div className="h-full rounded-full bg-accent transition-[width] duration-[600ms] ease-[var(--ease-out-soft)]" style={{ width: `${share * 100}%` }} />
+            </div>
           )}
-        </button>
+          <div className="mt-3.5 flex gap-2">
+            {[10, 25, 50].map((n) => (
+              <button
+                key={n}
+                type="button"
+                disabled={setProgress.isPending}
+                aria-label={`Add ${n} pages`}
+                onClick={() => save(total ? Math.min(total, page + n) : page + n)}
+                className="tap h-11 flex-1 rounded-xl border border-line-strong text-[14px] font-medium"
+              >
+                +{n}
+              </button>
+            ))}
+            <button type="button" onClick={() => setEditing(true)} className="tap h-11 flex-[1.3] rounded-xl bg-ink text-[14px] font-semibold text-paper">
+              Set page
+            </button>
+          </div>
+        </>
       )}
-      {editing && (
-        <PageSheet
-          initial={page}
-          total={total}
-          busy={setProgress.isPending}
-          onClose={() => setEditing(false)}
-          onSave={(next) =>
-            setProgress.mutate(next, {
-              onSuccess: () => setEditing(false),
-              onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-            })
-          }
-        />
-      )}
+      {estimate && <p className="mt-3.5 text-[13px] leading-[1.45] text-ink-soft">{estimate}</p>}
+      {editing && <PageSheet initial={page} total={total} busy={setProgress.isPending} onClose={() => setEditing(false)} onSave={save} />}
     </>
   )
 }
@@ -385,30 +422,48 @@ function PageSheet({ initial, total, busy, onClose, onSave }: { initial: number 
   const [value, setValue] = useState(initial === null ? '' : String(initial))
   const page = Number(value)
   const valid = value !== '' && Number.isInteger(page) && page >= 0 && page <= 50_000
+  const share = valid && total ? Math.min(1, page / total) : 0
+  const left = valid && total ? Math.max(0, total - page) : null
   return (
-    <Sheet open onClose={onClose} title="What page are you on?">
+    <Sheet open onClose={onClose} title="Which page are you on?">
       <form
-        className="space-y-4 pt-1 pb-4"
+        className="pt-3 pb-2"
         onSubmit={(e) => {
           e.preventDefault()
           if (valid) onSave(page)
         }}
       >
-        <TextField label={total ? `Page (of ${total.toLocaleString()})` : 'Page'} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))} autoFocus />
-        {initial !== null && (
-          <div className="flex flex-wrap gap-2">
-            {[10, 25, 50].map((n) => (
-              <button key={n} type="button" className="tap min-h-9 rounded-full bg-sunken px-3.5 text-[14px] font-medium" onClick={() => setValue(String((Number(value) || 0) + n))}>
-                +{n}
-              </button>
-            ))}
-          </div>
-        )}
-        <Button type="submit" size="lg" className="w-full" disabled={!valid} busy={busy}>
-          Save
+        <label className="flex items-baseline justify-center gap-2.5">
+          <span className="sr-only">Page number</span>
+          <input
+            inputMode="numeric"
+            value={value}
+            onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))}
+            autoFocus
+            className="font-display w-[170px] border-b-2 border-accent bg-transparent pb-1 text-center !text-[72px] leading-none font-light outline-none"
+          />
+          {total ? <span className="text-[17px] text-ink-muted">of {total.toLocaleString()}</span> : null}
+        </label>
+        {total ? (
+          <>
+            <div className="mt-5 h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
+              <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${share * 100}%` }} />
+            </div>
+            <p className="mt-2.5 text-center text-[14px] text-ink-soft">{left === null ? '\u00a0' : left === 0 ? 'The last page!' : `${left.toLocaleString()} pages to go`}</p>
+          </>
+        ) : null}
+        <div className="mt-[18px] flex gap-2">
+          {[10, 25, 50].map((n) => (
+            <button key={n} type="button" className="tap h-[52px] flex-1 rounded-2xl border border-line-strong text-[16px] font-medium" onClick={() => setValue(String((Number(value) || 0) + n))}>
+              +{n}
+            </button>
+          ))}
+        </div>
+        <Button type="submit" size="lg" className="mt-3 w-full" disabled={!valid} busy={busy}>
+          {valid ? `Save page ${page.toLocaleString()}` : 'Save'}
         </Button>
         {initial !== null && (
-          <Button variant="ghost" className="w-full" onClick={() => onSave(null)} disabled={busy}>
+          <Button variant="ghost" className="mt-1.5 w-full !font-normal !text-ink-muted" onClick={() => onSave(null)} disabled={busy}>
             Stop tracking pages
           </Button>
         )}
@@ -425,31 +480,27 @@ function SeriesStrip({ editionId }: { editionId: string }) {
   const books = series.data?.books ?? []
   if (books.length < 2) return null
   return (
-    <section className="mt-7">
-      <h2 className="px-5 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">In this series</h2>
-      <ul className="scroll-x mt-2 flex gap-3.5 px-5 pt-1 pb-2">
+    <section id="series" aria-labelledby="series-h" className="mt-[30px] scroll-mt-20">
+      <h2 id="series-h" className="font-display px-5 text-[20px]">
+        In this series
+      </h2>
+      <ul className="scroll-x mt-1 flex gap-3 px-5 pt-3.5 pb-1">
         {books.map((b, i) => {
           const here = b.editionId === editionId
+          const inFolio = b.owned || !!b.editionId
           const to = b.editionId ? `/book/${b.editionId}` : b.workId ? `/add/work/${b.workId}` : `/add?q=${encodeURIComponent(b.title)}`
-          const label = [
-            b.position && `Book ${b.position}`,
-            b.title,
-            here ? 'this book' : b.myStatus === 'read' ? 'read' : b.myStatus === 'reading' ? 'reading' : b.owned ? 'on your shelf' : b.editionId ? 'in your household' : 'not in Folio',
-          ]
-            .filter(Boolean)
-            .join(', ')
+          const mark = here ? 'This book' : b.myStatus === 'read' ? 'Read' : b.myStatus === 'reading' ? 'Reading' : b.owned ? 'On your shelf' : b.editionId ? 'In your household' : 'Not in Folio'
+          const label = [b.position && `Book ${b.position}`, b.title, mark].filter(Boolean).join(', ')
           const inner = (
             <>
-              <div className={`relative ${here ? 'rounded-[6px] ring-2 ring-accent ring-offset-2 ring-offset-paper' : ''} ${!b.owned && !b.editionId ? 'opacity-60' : ''}`}>
+              <div className={`relative ${here ? 'rounded-[4px_8px_8px_4px] outline-2 outline-offset-[3px] outline-accent' : ''} ${inFolio ? '' : 'opacity-50'}`}>
                 <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
-                {b.myStatus === 'read' && (
-                  <span className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent shadow-card">
-                    <CheckIcon className="size-3.5" strokeWidth={2.6} />
-                  </span>
-                )}
               </div>
-              <p className="mt-1.5 text-[12px] font-semibold text-ink-faint">{b.position ? `Book ${b.position}` : '\u00a0'}</p>
-              <p className="font-display line-clamp-2 text-[13px] leading-tight">{b.title}</p>
+              <p className={`mt-1.5 line-clamp-2 text-[12px] leading-tight ${inFolio ? '' : 'opacity-50'}`}>{b.title}</p>
+              <p className={`mt-0.5 text-[11px] ${here ? 'text-accent' : 'text-ink-muted'} ${inFolio ? '' : 'opacity-60'}`}>
+                {b.position && !here ? `${b.position} · ` : ''}
+                {mark}
+              </p>
             </>
           )
           return (
@@ -475,7 +526,7 @@ const RATING_WORDS: Record<number, string> = { 1: 'Didn’t like it', 2: 'It was
 
 function StarRating({ value, onChange }: { value: number | null; onChange: (rating: number) => void }) {
   return (
-    <div role="group" aria-label="Your rating" className="flex">
+    <div role="group" aria-label="Your rating" className="flex gap-1.5">
       {Array.from({ length: MAX_RATING }, (_, i) => i + 1).map((n) => {
         const filled = value !== null && n <= value
         return (
@@ -485,9 +536,9 @@ function StarRating({ value, onChange }: { value: number | null; onChange: (rati
             aria-label={`${n} star${n === 1 ? '' : 's'}${n === value ? ' (tap to clear)' : ''}`}
             aria-pressed={n === value}
             onClick={() => onChange(n)}
-            className={`tap flex size-11 items-center justify-center ${filled ? 'text-brass' : 'text-ink-faint'}`}
+            className="tap flex size-11 items-center justify-center text-accent"
           >
-            <StarIcon filled={filled} className="size-7" />
+            <StarIcon filled={filled} className="size-[30px]" strokeWidth={1.4} />
           </button>
         )
       })}
@@ -498,7 +549,7 @@ function StarRating({ value, onChange }: { value: number | null; onChange: (rati
 /** A small read-only row of stars, e.g. for a housemate's rating. */
 function Stars({ value }: { value: number }) {
   return (
-    <span className="inline-flex translate-y-[2px] text-brass" role="img" aria-label={`${value} out of ${MAX_RATING} stars`}>
+    <span className="inline-flex translate-y-[2px] text-accent" role="img" aria-label={`${value} out of ${MAX_RATING} stars`}>
       {Array.from({ length: MAX_RATING }, (_, i) => (
         <StarIcon key={i} filled={i < value} className={`size-3.5 ${i < value ? '' : 'text-ink-faint'}`} />
       ))}
@@ -506,10 +557,18 @@ function Stars({ value }: { value: number }) {
   )
 }
 
-function ownershipSummary(copies: Copy[], nameOf: (id: string | null) => string): string {
+function ownershipSummary(copies: Copy[], nameOf: (id: string | null) => string): ReactNode {
   if (copies.length === 1) {
     const owner = copies[0].ownerUserId
-    return owner === null ? 'Both of you (Ours)' : nameOf(owner)
+    return owner === null ? (
+      <>
+        Ours <span className="text-ink-muted">· both of you</span>
+      </>
+    ) : nameOf(owner) === 'You' ? (
+      'Yours'
+    ) : (
+      `${nameOf(owner)}’s`
+    )
   }
   return `${copies.length} copies: ${copies.map((c) => (c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId))).join(', ')}`
 }
@@ -526,7 +585,7 @@ function NotOwnedPanel({ book }: { book: BookDetail }) {
   if (!myItem && !wishers.length) return <AddOwnedCopy book={book} />
 
   return (
-    <section className="mx-5 mt-5 space-y-3 rounded-2xl bg-surface p-4 shadow-card">
+    <section className="mx-5 mt-5 space-y-3 rounded-[20px] bg-surface p-4">
       <p className="text-center text-[15px] text-ink-muted">
         {myItem ? 'On your wishlist' : ''}
         {myItem && wishers.length ? ' · ' : ''}
@@ -574,7 +633,7 @@ function AddOwnedCopy({ book }: { book: BookDetail }) {
     )
   }
   return (
-    <section className="mx-5 mt-4 space-y-3 rounded-2xl bg-surface p-4 shadow-card">
+    <section className="mx-5 mt-4 space-y-3 rounded-[20px] bg-surface p-4">
       <p className="text-[15px] font-medium">Whose copy is it?</p>
       <OwnerPicker value={owner} onChange={setOwner} />
       <Button
@@ -614,7 +673,7 @@ function Details({ book }: { book: BookDetail }) {
     <>
       {edition.description && (
         <section className="mx-5 mt-8">
-          <h2 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">About this book</h2>
+          <h2 className="mb-2 eyebrow">About this book</h2>
           <p className={`font-display text-[17px] leading-relaxed whitespace-pre-line ${long && !expanded ? 'line-clamp-6' : ''}`}>{edition.description}</p>
           {long && (
             <button type="button" className="mt-1 min-h-11 text-[15px] font-semibold text-accent" onClick={() => setExpanded((v) => !v)}>
@@ -626,8 +685,8 @@ function Details({ book }: { book: BookDetail }) {
 
       {visible.length > 0 && (
         <section className="mx-5 mt-7">
-          <h2 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">This edition</h2>
-          <dl className="divide-y divide-line rounded-2xl bg-surface px-4 shadow-card">
+          <h2 className="mb-2 eyebrow">This edition</h2>
+          <dl className="divide-y divide-line rounded-[20px] bg-surface px-4">
             {visible.map(([label, value, field]) => (
               <div key={label} className="flex min-h-12 items-center justify-between gap-4 py-3">
                 <dt className="text-[15px] text-ink-muted">{label}</dt>
@@ -662,7 +721,7 @@ function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open
     <Sheet open={open} onClose={onClose} title={book.copies.length > 1 ? 'Your copies' : 'Who owns this book?'}>
       <div className="space-y-4 pt-1 pb-4">
         {book.copies.map((copy) => (
-          <div key={copy.id} className="rounded-2xl bg-surface p-4 shadow-card">
+          <div key={copy.id} className="rounded-[20px] bg-raised p-4">
             {canEdit(copy) && others.length > 0 ? (
               <OwnerPicker
                 value={copy.ownerUserId === null ? 'ours' : copy.ownerUserId === me.id ? 'me' : `member:${copy.ownerUserId}`}
@@ -694,41 +753,51 @@ function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open
   )
 }
 
-/** Where the copies at home are, on the ownership row: one place, or each copy's. */
+/** Where the copies at home are, in the shelf card: one place, or each copy's. */
 function CopyPlaces({ copies, nameOf }: { copies: Copy[]; nameOf: (id: string | null) => string }) {
   const home = copies.filter((c) => !c.loan)
   if (!home.length) return null
   const places = new Set(home.map((c) => c.location ?? ''))
-  const line = (text: string, key: string, faint = false) => (
-    <span key={key} className={`mt-0.5 flex items-center gap-1 text-[14px] ${faint ? 'text-ink-faint' : 'text-ink-muted'}`}>
-      <PinIcon className="size-4 shrink-0" />
-      <span className="truncate">{text}</span>
-    </span>
-  )
-  if (places.size === 1) {
-    const [only] = places
-    return only ? line(only, 'one') : line('Add where it’s kept', 'none', true)
-  }
-  return <>{home.map((c) => line(`${c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId)}: ${c.location ?? 'not set'}`, c.id, !c.location))}</>
-}
-
-/** Signed, first edition…: shown on the ownership row, with the note. */
-function CopySpecials({ copies, nameOf }: { copies: Copy[]; nameOf: (id: string | null) => string }) {
-  const special = copies.filter((c) => c.special)
+  const lines =
+    places.size === 1
+      ? [[...places][0] || null]
+      : home.map((c) => `${c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId)}: ${c.location ?? 'not set'}`)
   return (
     <>
-      {special.map((c) => (
-        <span key={c.id} className="mt-1 block">
-          <span className="flex items-center gap-1 text-[14px] font-semibold text-brass">
-            <RosetteIcon className="size-4 shrink-0" />
-            <span className="truncate">
+      <dt aria-label="Where it’s kept" className="pt-px text-ink-muted">
+        <PinIcon className="size-5" strokeWidth={1.6} />
+      </dt>
+      <dd>
+        {lines.map((line, i) => (
+          <span key={i} className={`block ${line ? '' : 'text-ink-faint'}`}>
+            {line ?? 'Not sure where it’s kept'}
+          </span>
+        ))}
+      </dd>
+    </>
+  )
+}
+
+/** Signed, first edition…: in the shelf card, with the note. */
+function CopySpecials({ copies, nameOf }: { copies: Copy[]; nameOf: (id: string | null) => string }) {
+  const special = copies.filter((c) => c.special)
+  if (!special.length) return null
+  return (
+    <>
+      <dt aria-label="Special copy" className="pt-px text-brass">
+        <RosetteIcon className="size-5" strokeWidth={1.6} />
+      </dt>
+      <dd>
+        {special.map((c) => (
+          <span key={c.id} className="block">
+            <span className="text-brass">
               {copies.length > 1 ? `${c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId)}: ` : ''}
               {c.special!.tags.map((t) => SPECIAL_TAG_LABEL[t]).join(' · ') || 'Special copy'}
             </span>
+            {c.special!.note && <span className="font-display mt-0.5 line-clamp-2 block text-[14px] text-ink-muted italic">“{c.special!.note}”</span>}
           </span>
-          {c.special!.note && <span className="mt-0.5 line-clamp-2 block text-[14px] text-ink-muted italic">{c.special!.note}</span>}
-        </span>
-      ))}
+        ))}
+      </dd>
     </>
   )
 }
@@ -997,7 +1066,7 @@ function AddAnotherCopy({ book }: { book: BookDetail }) {
     )
   }
   return (
-    <div className="rounded-2xl bg-surface p-4 shadow-card">
+    <div className="rounded-[20px] bg-raised p-4">
       <p className="mb-3 text-[15px] font-medium">Whose is the other copy?</p>
       <OwnerPicker value={owner} onChange={setOwner} />
       <Button
@@ -1087,7 +1156,7 @@ function EditSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
         {EDIT_FIELDS.map(({ key, label, multiline, inputMode }) =>
           multiline ? (
             <label key={key} className="block">
-              <span className="mb-1.5 block text-[13px] font-semibold tracking-wide text-ink-muted uppercase">{label}</span>
+              <span className="mb-1.5 block eyebrow">{label}</span>
               <textarea
                 rows={6}
                 value={values[key]}
@@ -1114,5 +1183,18 @@ function EditSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
         )}
       </form>
     </Sheet>
+  )
+}
+
+/** A pool of light behind the cover, in the cover's own colour. */
+function CoverGlow({ coverUrl, title }: { coverUrl: string | null; title: string }) {
+  const fromCover = useSpineColour(coverUrl)
+  const colour = fromCover?.cloth ?? CLOTH[hash(title) % CLOTH.length]![0]
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute top-0 left-1/2 -z-10 size-[460px] -translate-x-1/2 rounded-full opacity-80 transition-[background] duration-700"
+      style={{ background: `radial-gradient(circle, color-mix(in srgb, ${colour} 60%, transparent), transparent 65%)` }}
+    />
   )
 }

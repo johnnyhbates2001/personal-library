@@ -49,7 +49,7 @@ export function OfflineBanner() {
   if (online) return null
   return (
     <div className="pointer-events-none fixed inset-x-0 z-[55] flex justify-center" style={{ top: 'calc(max(var(--safe-top), 0.5rem) + 0.25rem)' }} role="status">
-      <span className="anim-pop rounded-full bg-ink/85 px-3 py-1 text-[12.5px] font-semibold text-paper shadow-card">Offline · showing saved books</span>
+      <span className="anim-pop rounded-full bg-ink/85 px-3 py-1 text-[12.5px] font-semibold text-paper">Offline · showing saved books</span>
     </div>
   )
 }
