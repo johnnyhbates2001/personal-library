@@ -1,0 +1,57 @@
+{
+  "name": "folio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "npm run build && vite preview",
+    "lint": "oxlint",
+    "test": "node scripts/vitest.mjs run",
+    "test:watch": "node scripts/vitest.mjs",
+    "deploy": "npm run build && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply folio-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply folio-db --remote",
+    "user:create": "node --experimental-strip-types scripts/create-user.ts",
+    "user:reset-password": "node --experimental-strip-types scripts/reset-password.ts",
+    "gen:icons": "node --experimental-strip-types scripts/generate-icons.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/newsreader": "^5.3.1",
+    "@tanstack/query-async-storage-persister": "^5.108.7",
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-query-persist-client": "^5.108.7",
+    "barcode-detector": "^3.2.5",
+    "idb": "^8.0.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "zxing-wasm": "3.1.8"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.1",
+    "@cloudflare/vitest-plugin": "^1.11.1",
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.97.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~6.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "workbox-window": "^7.4.1",
+    "wrangler": "^4.172.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "esbuild@0.28.2": true,
+    "workerd@1.20261207.1": true,
+    "workerd@1.20261201.1": true
+  }
+}

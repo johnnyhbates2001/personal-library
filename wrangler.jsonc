@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "folio",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "assets": {
+    // The Vite plugin fills in the asset directory at build time. Anything that
+    // isn't /api/* is the SPA; unknown paths fall back to index.html.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "folio-db",
+      // Replace with the id printed by `npx wrangler d1 create folio-db` (see README).
+      // Local development (`npm run dev`, tests) uses a local SQLite copy and ignores this.
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "migrations_dir": "worker/migrations"
+    }
+  ],
+  "vars": {
+    "APP_VERSION": "1.0.0"
+  }
+}

@@ -1,0 +1,11 @@
+# Copy to .dev.vars for local development (it is gitignored).
+# Every value here is optional — Folio works with none of them set.
+
+# Google Books, to fill gaps Open Library leaves. Recommended: without a key Google
+# is only tried when Open Library has no record, and its shared anonymous quota is
+# often used up. Open Library alone still works.
+# GOOGLE_BOOKS_API_KEY=
+
+# Contact shown in the User-Agent sent to Open Library (they ask for one so they
+# can reach you about unusual traffic). A URL or email you're happy to share.
+# OPENLIBRARY_CONTACT=
