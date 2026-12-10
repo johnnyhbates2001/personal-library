@@ -84,9 +84,6 @@ want to do myself.
 
 ## Enhancements
 
-- **New UI design (not for Claude)**
-    - Get Claude Design to create a better interface, then implement it
-
 - **Better reading tracking**
     - Start date, current page, mark as finished, series tracking
     - Estimated finish time from your reading speed
@@ -101,6 +98,10 @@ want to do myself.
 ## Done
 
 *Move ideas here when they ship: version, then a line on what was built.*
+
+- **v1.9:** New UI design: Folio restyled in the Lamplight design from Claude Design,
+  across every screen, including a goal shelf in Year in Books, a Lent out screen of
+  library slips, Collections as little shelves, and a stepped Import.
 
 - **v1.8:** Related books explorer: "More like this" on a book's page, from the household
   (same author, shared subjects) then well-rated Open Library books, each with a reason.
