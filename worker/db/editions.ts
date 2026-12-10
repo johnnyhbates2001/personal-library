@@ -68,6 +68,15 @@ export function effective(column: string): string {
   return `(CASE WHEN o.${column} IS NULL THEN e.${column} ELSE NULLIF(o.${column}, ${cleared}) END)`
 }
 
+/** A year (as a number) from a free-text date like "1991", "2020-09-29" or "April 2, 2013". */
+const yearIn = (text: string) => `(CASE WHEN substr(${text}, 1, 4) GLOB '[0-9][0-9][0-9][0-9]' THEN CAST(substr(${text}, 1, 4) AS INTEGER)
+  WHEN substr(${text}, -4) GLOB '[0-9][0-9][0-9][0-9]' THEN CAST(substr(${text}, -4) AS INTEGER) END)`
+
+/** When the book was first published: the household's corrected date if there is
+ *  one, else Open Library's first publication year for the work, else this edition's
+ *  date. Assumes the aliases `e` and `o`. */
+export const YEAR_SQL = `COALESCE(${yearIn("NULLIF(o.published_date, '')")}, (SELECT yw.first_publish_year FROM works yw WHERE yw.id = e.work_id), ${yearIn('e.published_date')})`
+
 /** Page count for stats and progress: the edition's, else Open Library's typical
  *  count for the work. Assumes the alias `e` (and `o`, as for effective()). */
 export const PAGES_SQL = `COALESCE(${effective('page_count')}, (SELECT pw.page_count_median FROM works pw WHERE pw.id = e.work_id))`

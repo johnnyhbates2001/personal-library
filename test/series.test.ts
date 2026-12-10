@@ -50,7 +50,7 @@ function stubProviders(options: { wikidataDown?: boolean } = {}) {
     'https://openlibrary.org/search.json': (url: URL) => {
       const q = url.searchParams.get('q') ?? ''
       const docs = [
-        { key: '/works/OL901W', title: 'Book One', number_of_pages_median: 410, author_name: ['Ann Author'], cover_i: 11, cover_edition_key: 'OL1M' },
+        { key: '/works/OL901W', title: 'Book One', number_of_pages_median: 410, first_publish_year: 1999, author_name: ['Ann Author'], cover_i: 11, cover_edition_key: 'OL1M' },
         { key: '/works/OL902W', title: 'Book Two', number_of_pages_median: 520, author_name: ['Ann Author'], cover_i: 12, cover_edition_key: 'OL2M' },
         { key: '/works/OL903W', title: 'Book Three', author_name: ['Ann Author'], cover_i: 13, cover_edition_key: 'OL3M', first_publish_year: 2020 },
       ].filter((d) => (q.startsWith('key:') ? q.includes(d.key) : q.includes(JSON.stringify(d.title)) && q.includes('"author"')))
@@ -87,6 +87,8 @@ describe('series lookups', () => {
       ['Book One', 'The Trilogy', '1', 410],
       ['Book Two', 'The Trilogy', '2', 520],
     ])
+    // And when each was first published, for sorting by year.
+    expect(page.books.map((b) => b.year)).toEqual([1999, null])
     // Checked works aren't asked about again for a month.
     expect(await enrichWorks(env)).toBe(0)
   })

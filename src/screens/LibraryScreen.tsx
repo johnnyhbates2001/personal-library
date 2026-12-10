@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { NO_LOCATION, type LibraryBook, type LibrarySort, type OwnerFilter, type StatusFilter } from '../../shared/api'
+import { MAX_RATING, NO_LOCATION, type LibraryBook, type LibrarySort, type OwnerFilter, type StatusFilter } from '../../shared/api'
 import { useLibrary, useLoans, useLocations, type LibraryFilters } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
@@ -9,7 +9,21 @@ import { Shelf } from '../components/Shelf'
 import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
 import { CheckIcon, CloseIcon, GridIcon, LibraryIcon, PinIcon, PlusIcon, ScanIcon, SearchIcon, ShelfIcon, SortIcon, SparkleIcon } from '../components/icons'
 
-const SORT_LABEL: Record<LibrarySort, string> = { added: 'Recently added', title: 'Title', author: 'Author', series: 'Series' }
+const SORT_LABEL: Record<LibrarySort, string> = {
+  added: 'Recently added',
+  title: 'Title',
+  author: 'Author',
+  series: 'Series',
+  rating: 'My rating',
+  year: 'Year published',
+}
+
+/** What to show under each cover for the current sort, so the order makes sense. */
+function sortNote(sort: LibrarySort, book: LibraryBook): string | null {
+  if (sort === 'rating') return book.myRating ? `${'★'.repeat(book.myRating)}${'☆'.repeat(MAX_RATING - book.myRating)}` : 'Not rated'
+  if (sort === 'year') return book.year === null ? 'Year unknown' : book.year < 0 ? `${-book.year} BC` : String(book.year)
+  return null
+}
 
 type LibraryView = 'grid' | 'shelf'
 const VIEW_KEY = 'folio-library-view'
@@ -212,7 +226,7 @@ export function LibraryScreen() {
         ) : (
           <BookGrid>
             {books.map((book) => (
-              <BookTile key={book.editionId} book={book} showOwners={others.length > 0 && filters.owner === 'all'} />
+              <BookTile key={book.editionId} book={book} showOwners={others.length > 0 && filters.owner === 'all'} note={sortNote(filters.sort, book)} />
             ))}
           </BookGrid>
         )}

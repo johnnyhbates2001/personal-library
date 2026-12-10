@@ -398,6 +398,41 @@ describe('search and sort', () => {
     expect(byAuthor).toEqual(['George Eliot', 'Ursula K. Le Guin', 'Toni Morrison', 'J. R. R. Tolkien'])
   })
 
+  it('sorts by your own rating, then by year first published', async () => {
+    const { alex, sam } = await createWorld()
+    const pride = await seedEdition({ title: 'Pride and Prejudice', publishedDate: '1991', openLibraryWorkId: 'OL66554W' })
+    const dune = await seedEdition({ title: 'Dune', publishedDate: 'August 1, 1990' })
+    const modern = await seedEdition({ title: 'Modern', publishedDate: '2020-09-29' })
+    const undated = await seedEdition({ title: 'Undated', publishedDate: null })
+    for (const id of [pride, dune, modern, undated]) await add(alex, id)
+    // Open Library says the work was first published in 1813.
+    await env.DB.prepare("UPDATE works SET first_publish_year = 1813 WHERE ol_work_id = 'OL66554W'").run()
+
+    const byYear = (await list(alex, '?sort=year')).books
+    expect(byYear.map((b) => [b.title, b.year])).toEqual([
+      ['Pride and Prejudice', 1813],
+      ['Dune', 1990],
+      ['Modern', 2020],
+      ['Undated', null],
+    ])
+    // A household's corrected date wins.
+    expect((await api(alex, 'PATCH', `/api/library/books/${modern}`, { publishedDate: 'c. 1700' })).status).toBe(200)
+    expect((await list(alex, '?sort=year')).books.map((b) => b.title)).toEqual(['Modern', 'Pride and Prejudice', 'Dune', 'Undated'])
+
+    const rate = (user: TestUser, id: string, rating: number) => api(user, 'PUT', `/api/library/books/${id}/rating`, { rating })
+    await rate(alex, dune, 3)
+    await rate(alex, modern, 5)
+    await rate(sam, undated, 5) // Sam's ratings don't change Alex's order
+    const byRating = (await list(alex, '?sort=rating')).books
+    expect(byRating.map((b) => [b.title, b.myRating])).toEqual([
+      ['Modern', 5],
+      ['Dune', 3],
+      ['Pride and Prejudice', null],
+      ['Undated', null],
+    ])
+    expect((await api(alex, 'GET', '/api/library?sort=random')).status).toBe(400)
+  })
+
   it('pages through large libraries', async () => {
     const { alex } = await createWorld()
     for (let i = 0; i < 25; i++) await add(alex, await seedEdition())

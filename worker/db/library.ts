@@ -9,7 +9,7 @@ import type {
   StatusFilter,
 } from '../../shared/api'
 import type { SessionUser } from './users'
-import { effective, PAGES_SQL } from './editions'
+import { effective, PAGES_SQL, YEAR_SQL } from './editions'
 
 interface CopyRow {
   id: string
@@ -162,6 +162,10 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
     title: `${titleSort}, he.edition_id`,
     author: `${authorSort} COLLATE NOCASE, ${titleSort}, he.edition_id`,
     // Books in a series together, in series order; the rest after, by title.
+    // Your highest-rated first; unrated books after, by title.
+    rating: `rs.rating IS NULL, rs.rating DESC, ${titleSort}, he.edition_id`,
+    // Oldest first; books with no known date at the end.
+    year: `${YEAR_SQL} IS NULL, ${YEAR_SQL}, ${titleSort}, he.edition_id`,
     series: `${effective('series_name')} IS NULL, ${effective('series_name')} COLLATE NOCASE, CAST(${effective('series_number')} AS REAL), ${titleSort}, he.edition_id`,
   }[query.sort]
 
@@ -186,6 +190,7 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
     he.edition_id, he.added_at, he.copies,
     ${title} AS title, ${authors} AS authors, ${effective('cover_url')} AS cover_url, e.isbn_13, ${PAGES_SQL} AS page_count,
     ${effective('series_name')} AS series, ${effective('series_number')} AS series_number,
+    ${YEAR_SQL} AS year, rs.rating AS my_rating,
     (SELECT json_group_array(json_object('userId', r.user_id, 'status', r.status))
        FROM reading_states r JOIN users u ON u.id = r.user_id
        WHERE r.edition_id = he.edition_id AND u.household_id = ?1) AS readers,
@@ -212,6 +217,8 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
       pageCount: (r.page_count as number | null) ?? null,
       series: (r.series as string | null) ?? null,
       seriesNumber: (r.series as string | null) ? ((r.series_number as string | null) ?? null) : null,
+      year: (r.year as number | null) ?? null,
+      myRating: (r.my_rating as number | null) ?? null,
       addedAt: r.added_at as number,
       copies: JSON.parse(r.copies as string),
       readers: JSON.parse(r.readers as string),

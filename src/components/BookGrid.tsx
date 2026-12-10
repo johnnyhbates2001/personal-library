@@ -11,7 +11,18 @@ export function BookGrid({ children }: { children: React.ReactNode }) {
   return <ul className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] gap-x-4 gap-y-6 px-5 sm:grid-cols-[repeat(auto-fill,minmax(130px,1fr))]">{children}</ul>
 }
 
-export const BookTile = memo(function BookTile({ book, showOwners, showSeriesNumber = false }: { book: LibraryBook; showOwners: boolean; showSeriesNumber?: boolean }) {
+export const BookTile = memo(function BookTile({
+  book,
+  showOwners,
+  showSeriesNumber = false,
+  note,
+}: {
+  book: LibraryBook
+  showOwners: boolean
+  showSeriesNumber?: boolean
+  /** An extra line under the author, e.g. the year when sorted by year. */
+  note?: string | null
+}) {
   const { me, household } = useMe()
   const myStatus = book.readers.find((r) => r.userId === me.id)?.status ?? 'unread'
   const owners = book.copies.map((c) => c.ownerUserId)
@@ -54,6 +65,7 @@ export const BookTile = memo(function BookTile({ book, showOwners, showSeriesNum
         ) : (
           book.authors && <p className="mt-0.5 truncate text-[13px] text-ink-muted">{book.authors}</p>
         )}
+        {note && <p className="mt-0.5 truncate text-[13px] text-ink-faint tabular-nums">{note}</p>}
       </Link>
     </li>
   )

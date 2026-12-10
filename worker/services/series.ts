@@ -26,15 +26,23 @@ const BATCH = 60
 
 // ─── Background enrichment ───────────────────────────────────────────────────────
 
-async function pageMedians(olWorkIds: string[], ctx: ProviderContext): Promise<Map<string, number>> {
-  const found = new Map<string, number>()
+/** Open Library's typical page count and first publication year for each work. */
+async function workFacts(olWorkIds: string[], ctx: ProviderContext): Promise<Map<string, { pages: number | null; year: number | null }>> {
+  const found = new Map<string, { pages: number | null; year: number | null }>()
   if (!olWorkIds.length) return found
   const q = `key:(${olWorkIds.map((id) => `/works/${id}`).join(' OR ')})`
-  const data = asRecord(await getJson(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&fields=key,number_of_pages_median&limit=${olWorkIds.length}`, ctx, 9000))
+  const data = asRecord(
+    await getJson(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&fields=key,number_of_pages_median,first_publish_year&limit=${olWorkIds.length}`, ctx, 9000),
+  )
   for (const doc of asArray(data?.docs).map(asRecord)) {
     const id = olId(doc?.key, 'W')
+    if (!id) continue
     const pages = doc?.number_of_pages_median
-    if (id && typeof pages === 'number' && pages > 0 && pages < 50_000) found.set(id, Math.round(pages))
+    const year = doc?.first_publish_year
+    found.set(id, {
+      pages: typeof pages === 'number' && pages > 0 && pages < 50_000 ? Math.round(pages) : null,
+      year: typeof year === 'number' && Number.isInteger(year) && year >= -3000 && year <= 3000 ? year : null,
+    })
   }
   return found
 }
@@ -53,7 +61,7 @@ export async function enrichWorks(env: Env, now = Date.now()): Promise<number> {
   const ids = results.map((r) => r.ol_work_id)
   const [series, pages] = await Promise.all([
     seriesForWorks(ids, ctx).catch(() => null),
-    pageMedians(ids, ctx).catch(() => null),
+    workFacts(ids, ctx).catch(() => null),
   ])
   // If Wikidata couldn't be reached, try again next time rather than recording "no series".
   if (!series) return 0
@@ -71,8 +79,9 @@ export async function enrichWorks(env: Env, now = Date.now()): Promise<number> {
     const list = [
       env.DB.prepare(
         `UPDATE works SET series_qid = ?, series_name = ?, series_number = ?,
-           page_count_median = COALESCE(?, page_count_median), enriched_at = ? WHERE id = ?`,
-      ).bind(s?.qid ?? null, s?.name ?? null, s?.number ?? null, pages?.get(w.ol_work_id) ?? null, now, w.id),
+           page_count_median = COALESCE(?, page_count_median), first_publish_year = COALESCE(?, first_publish_year),
+           enriched_at = ? WHERE id = ?`,
+      ).bind(s?.qid ?? null, s?.name ?? null, s?.number ?? null, pages?.get(w.ol_work_id)?.pages ?? null, pages?.get(w.ol_work_id)?.year ?? null, now, w.id),
     ]
     // Editions take the work's series unless they already have one (from an import,
     // or an earlier lookup). Household corrections live elsewhere and always win.

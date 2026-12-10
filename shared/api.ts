@@ -121,7 +121,7 @@ export const MAX_RATING = 5
 
 // ─── Library ─────────────────────────────────────────────────────────────────────
 
-export type LibrarySort = 'added' | 'title' | 'author' | 'series'
+export type LibrarySort = 'added' | 'title' | 'author' | 'series' | 'rating' | 'year'
 export type OwnerFilter = 'all' | 'mine' | 'ours' | 'lent' | `member:${string}`
 export type StatusFilter = 'all' | ReadingStatus
 
@@ -137,6 +137,10 @@ export interface LibraryBook {
   pageCount: number | null
   series: string | null
   seriesNumber: string | null
+  /** When the book was first published, if known. */
+  year: number | null
+  /** Your star rating, if you've rated it. */
+  myRating: number | null
   /** Reading status for every household member who has one (absent = unread). */
   readers: Pick<ReaderState, 'userId' | 'status'>[]
   inMyUpNext: boolean
