@@ -91,9 +91,10 @@ export async function moveWishlistItemToLibrary(
   itemId: string,
   owner: OwnerChoice,
   allowAnotherCopy: boolean,
+  location: string | null = null,
 ): Promise<AddToLibraryResponse> {
   const item = await requireOwnItem(env, user, itemId)
-  const result = await addToLibrary(env, user, item.edition_id, owner, allowAnotherCopy)
+  const result = await addToLibrary(env, user, item.edition_id, owner, allowAnotherCopy, location)
   // If it went to someone else's shelf, addToLibrary removed *their* entry; the
   // purchase still satisfies this wish.
   await env.DB.prepare('DELETE FROM wishlist_items WHERE id = ? AND user_id = ?').bind(itemId, user.id).run()

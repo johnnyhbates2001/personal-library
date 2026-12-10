@@ -2,6 +2,7 @@ import { env } from 'cloudflare:test'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { BookDetail, CountriesResponse, LibraryPage, LocationsResponse, PickResponse } from '../shared/api'
 import { enrichAuthors } from '../worker/services/series'
+import { shortCountryName } from '../worker/services/countries'
 import { api, createWorld, seedEdition, stubFetch, type TestUser } from './helpers'
 
 let restore: (() => void) | undefined
@@ -144,7 +145,7 @@ describe('around the world', () => {
         if (q.includes('VALUES ?ol')) {
           // Two citizenships: the one matching the birthplace wins.
           return sparql([
-            { ol: 'OL1A', cIso: '826', cName: 'United Kingdom', bIso: '392', bName: 'Japan' },
+            { ol: 'OL1A', cIso: '528', cName: 'Kingdom of the Netherlands', bIso: '392', bName: 'Japan' },
             { ol: 'OL1A', cIso: '392', cName: 'Japan', bIso: '392', bName: 'Japan' },
           ])
         }
@@ -214,5 +215,7 @@ describe('around the world', () => {
     expect((await api(eve, 'GET', `/api/countries?scope=member:${alex.id}`)).status).toBe(400)
     expect((await api<CountriesResponse>(eve, 'GET', '/api/countries?scope=shelf')).body).toEqual({ countries: [], unknown: 0, total: 0 })
     expect((await api(alex, 'GET', '/api/countries?scope=planet')).status).toBe(400)
+    expect(shortCountryName('Kingdom of the Netherlands')).toBe('Netherlands')
+    expect(shortCountryName('Japan')).toBe('Japan')
   })
 })

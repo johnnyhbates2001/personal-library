@@ -1,6 +1,6 @@
 import { withAuth } from '../lib/auth'
 import { json, readJsonObject } from '../lib/http'
-import { requiredId } from '../lib/validate'
+import { optionalString, requiredId } from '../lib/validate'
 import { addToWishlist, getWishlist, moveWishlistItemToLibrary, removeFromWishlist } from '../services/wishlist'
 import { parseOwnerChoice } from './library'
 
@@ -23,6 +23,7 @@ export const handleMoveWishlistToLibrary = withAuth(async ({ request, env, param
     requiredId(params.itemId, 'itemId'),
     parseOwnerChoice(body.owner ?? 'me'),
     body.allowAnotherCopy === true,
+    optionalString(body.location, 'Location', 80) ?? null,
   )
   return json(result, { status: 201 })
 })

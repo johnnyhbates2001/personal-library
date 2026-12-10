@@ -8,6 +8,19 @@ import type { SessionUser } from '../db/users'
 import { effective } from '../db/editions'
 import { badRequest } from '../lib/http'
 
+/** Wikidata's formal names for a few countries, as people say them. */
+const SHORT_NAMES: Record<string, string> = {
+  'Kingdom of the Netherlands': 'Netherlands',
+  'Kingdom of Denmark': 'Denmark',
+  "People's Republic of China": 'China',
+  'Republic of Ireland': 'Ireland',
+  'Realm of New Zealand': 'New Zealand',
+  'Republic of the Congo': 'Congo',
+  'Democratic Republic of the Congo': 'DR Congo',
+  'Federated States of Micronesia': 'Micronesia',
+}
+export const shortCountryName = (name: string) => SHORT_NAMES[name] ?? name
+
 /** Whose books: what someone in the household has read, or the shared shelf. */
 export type CountryScope = { kind: 'read'; userId: string } | { kind: 'shelf' }
 
@@ -46,7 +59,7 @@ async function buildCountries(env: Env, user: SessionUser, scope: CountryScope):
     if (!countries.length) unknown++
     // Co-authors from one country count the book there once.
     for (const c of new Map(countries.map((x) => [x.code, x])).values()) {
-      const entry = byCode.get(c.code) ?? { code: c.code, name: c.name, books: [] }
+      const entry = byCode.get(c.code) ?? { code: c.code, name: shortCountryName(c.name), books: [] }
       entry.books.push({ editionId: r.edition_id, title: r.title, authors: r.authors, coverUrl: r.cover_url })
       byCode.set(c.code, entry)
     }
