@@ -13,9 +13,10 @@ document and that file disagree, the file is right.
 | --- | --- |
 | Copies you own (`"mine"`) | Copies your housemate owns |
 | Copies shared by the household (`"ours"`) | Your housemate's statuses, Up Next or wishlist |
-| Your reading status and star rating for each book still on the household shelf | Passwords, sessions, internal user or household ids |
+| Your reading status and star rating for every book in your reading history | Passwords, sessions, internal user or household ids |
 | Your Up Next, in order | |
 | Your wishlist | |
+| Books lent out from your copies and the shared ones | |
 | Full details of every book referenced, with household corrections applied | |
 
 ## Top level
@@ -32,7 +33,8 @@ document and that file disagree, the file is right.
   "library": [ /* LibraryEntry */ ],
   "reading": [ /* ReadingEntry */ ],
   "upNext": [ /* UpNextEntry, in order */ ],
-  "wishlist": [ /* WishlistEntry */ ]
+  "wishlist": [ /* WishlistEntry */ ],
+  "loans": [ /* LoanEntry */ ]
 }
 ```
 
@@ -98,9 +100,10 @@ Both are nullable.
 
 - `rating` is your star rating, a whole number from 1 to 5, or `null` if you haven't rated the book. It is kept if you change the status afterwards. Added in Folio 1.1; older files don't have this field, so treat a missing `rating` as `null`.
 
-Reading statuses are only exported for books still on the household shelf. That
-includes books your housemate owns, so a `reading` entry can refer to a book with no
-`library` entry in your file. The book is still listed in `books`.
+Every status and rating you have is exported, including books nobody in the household
+owns (reading history) and books your housemate owns. So a `reading` entry can refer
+to a book with no `library` entry in your file. The book is still listed in `books`.
+Before Folio 1.3, only books on the household shelf were included.
 
 ## UpNextEntry
 
@@ -115,6 +118,16 @@ The array is in reading order. `position` starts at 1 (read next) and has no gap
 ```json
 { "book": "…ref…", "addedAt": "2026-10-20T12:00:00.000Z" }
 ```
+
+## LoanEntry
+
+```json
+{ "book": "…ref…", "borrower": "Kasia", "lentAt": "2026-11-28T18:00:00.000Z", "note": "Back after Christmas" }
+```
+
+A copy that is lent out right now (returned loans aren't exported). Only your own and
+shared copies are included. `note` is nullable. Added in Folio 1.3; older files don't
+have `loans`, so treat a missing array as empty.
 
 ## Versioning
 

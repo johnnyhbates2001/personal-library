@@ -23,6 +23,7 @@ what's on your wishlist.
 12. [Test barcode scanning](#test-barcode-scanning)
 13. [Run the tests](#run-the-tests)
 14. [Export your data](#export-your-data)
+15. [Import from Goodreads or StoryGraph](#import-from-goodreads-or-storygraph)
 
 Further notes: [project layout](#project-layout), [known limitations and deviations](#known-limitations-and-deviations).
 
@@ -47,8 +48,23 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   once. Covers are stored as URLs, not files. An ISBN identifies an *edition*. Folio
   only records the work an edition belongs to when Open Library says so; it never
   guesses.
+- **Reading history.** You can mark a book read and rate it even if nobody in the
+  household owns it (borrowed, from the library, read years ago). It stays off the
+  shelf but counts in Year in Books and Discover. Removing the household's last copy
+  of a book keeps what you've read and rated; only Up Next goes.
 - **Up Next** holds books you own. A book leaves Up Next when you mark it read, and
   when the household's last copy is removed.
+- **Shelf view.** The library can show covers or a bookshelf of spines, sized by page
+  count. The choice is remembered on each phone.
+- **Lending.** Mark a copy as lent to a friend, with an optional note, and mark it
+  returned later. Lent books show a badge, and the **Lent out** filter lists them.
+  Either of you can lend or take back any copy on the household shelf.
+- **Year in Books.** **You → Year in Books** shows books and pages read per year, a
+  reading goal, books per month, your ratings, favourite authors and subjects, and
+  your housemate's totals. A book counts in the year you finished it, in your own time
+  zone.
+- **Import.** Bring in a Goodreads or StoryGraph export. See
+  [Import from Goodreads or StoryGraph](#import-from-goodreads-or-storygraph).
 - **Wishlist.** Pressing *Bought it* moves a book to the library as unread.
 - **Adding without a barcode.** You can search Open Library by title or author, look
   up an ISBN, or enter every detail by hand.
@@ -328,9 +344,35 @@ The API endpoint is `GET /api/export` (signed in). It returns
 `folio-<username>-<date>.json`.
 
 The export contains your copies and the household's shared (*Ours*) copies, plus your
-reading statuses, Up Next and wishlist. It doesn't contain your housemate's own copies
+reading history and ratings, Up Next, wishlist and the loans of your copies. It doesn't contain your housemate's own copies
 or lists. Each person exports their own. The format is versioned and documented in
 [docs/export-format.md](docs/export-format.md).
+
+## Import from Goodreads or StoryGraph
+
+In the app: **You → Import**, then choose the CSV file.
+
+- **Goodreads:** on the website, *My Books → Import and export → Export Library*,
+  then download the file when the link appears.
+- **StoryGraph:** *Manage Account → Export StoryGraph Library*. The file arrives by
+  email.
+
+The file is read on the phone, and only the fields Folio keeps are sent, 20 books at
+a time (`POST /api/import`). For each book:
+
+1. Folio looks for an edition it already has with that ISBN, then searches Open
+   Library by ISBN (one request per batch), then by title and author. If nothing
+   matches, the book is added with the details in the export and no cover.
+2. *Read* and *currently reading* books join your reading history with their rating
+   and finish date. Anything you already have in Folio wins: the import only fills
+   gaps.
+3. *Want to read* books go on your wishlist, unless the household owns them.
+4. Books marked as owned can go on the shelf as yours (there's a switch), unless the
+   household already has a copy.
+
+Did-not-finish, paused and custom shelves are skipped. StoryGraph's quarter stars are
+rounded to whole ones. Running the same file again changes nothing. If Open Library
+can't be reached, the affected books are reported as not imported and can be retried.
 
 ## How Discover works
 
@@ -413,5 +455,7 @@ public/            Icons, splash screens, _headers (CSP)
   image arrives. Once loaded, the service worker caches covers.
 - **Works.** Folio groups editions into a work only when Open Library says they belong
   together. Books added by hand stay standalone editions.
+- **Finish dates** come from the moment you mark a book read, or from an import.
+  They can't yet be edited by hand.
 - **Offline changes** aren't queued. Without a connection, Folio shows a clear "you're
   offline" message.
