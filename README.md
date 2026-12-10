@@ -54,6 +54,14 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   of a book keeps what you've read and rated; only Up Next goes.
 - **Up Next** holds books you own. A book leaves Up Next when you mark it read, and
   when the household's last copy is removed.
+- **Series.** Folio finds each book's series and its number in it on Wikidata
+  (free, no key), in the background. Goodreads imports bring the series from their
+  titles, and you can set or fix a series in *Edit details*. A book's page shows the
+  rest of its series, the Library can be sorted and grouped by series, and Discover
+  suggests the next book in series you've been reading. Only numbered series are
+  taken from Wikidata, so publisher lines and wider "universes" stay out.
+- **Reading progress.** Optionally note the page you're on while reading; it shows
+  on the book and on Up Next, and clears when you finish.
 - **Shelf view.** The library can show covers or a bookshelf of spines, sized by page
   count. The choice is remembered on each phone.
 - **Lending.** Mark a copy as lent to a friend, with an optional note, and mark it
@@ -62,7 +70,8 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
 - **Year in Books.** **You → Year in Books** shows books and pages read per year, a
   reading goal, books per month, your ratings, favourite authors and subjects, and
   your housemate's totals. A book counts in the year you finished it, in your own time
-  zone.
+  zone. Pages come from each edition's page count, or, when an edition has none, from
+  Open Library's typical page count for the book.
 - **Import.** Bring in a Goodreads or StoryGraph export. See
   [Import from Goodreads or StoryGraph](#import-from-goodreads-or-storygraph).
 - **Wishlist.** Pressing *Bought it* moves a book to the library as unread.

@@ -59,6 +59,8 @@ once in `books`. The other lists point to it through `book`, which equals its `r
 | `language` | string, nullable | ISO 639-1 where known (`"en"`), otherwise as given. |
 | `editionName` | string, nullable | E.g. `"2nd ed."` |
 | `coverUrl` | string, nullable | Absolute `https` URL. The image itself is not in the file. |
+| `series` | string, nullable | The series it belongs to, e.g. `"The Kingkiller Chronicle"`. Added in Folio 1.4. |
+| `seriesNumber` | string, nullable | Its place in the series, e.g. `"1"` or `"2.5"`. A string, as series numbering isn't always whole. Added in Folio 1.4. |
 | `isbn13` | string, nullable | 13 digits, no hyphens. |
 | `isbn10` | string, nullable | 10 characters, last may be `X`. `null` for 979-prefixed ISBNs. |
 | `physicalFormat` | string, nullable | E.g. `"Paperback"`. |
@@ -67,7 +69,7 @@ once in `books`. The other lists point to it through `book`, which equals its `r
 | `openLibraryWorkId` | string, nullable | E.g. `"OL262758W"`. Only set when Open Library links the edition to a work. |
 | `googleVolumeId` | string, nullable | |
 
-The detail fields (from `title` to `coverUrl`) include any corrections your household
+The detail fields (from `title` to `seriesNumber`) include any corrections your household
 made. The original source data isn't exported.
 
 To match a book against another catalogue, try the identifiers in this order:
@@ -99,6 +101,7 @@ book, one yours and one shared, both entries appear.
 Both are nullable.
 
 - `rating` is your star rating, a whole number from 1 to 5, or `null` if you haven't rated the book. It is kept if you change the status afterwards. Added in Folio 1.1; older files don't have this field, so treat a missing `rating` as `null`.
+- `progressPage` is the page you're on, if you track it while reading; otherwise `null`. It is cleared when you finish the book. Added in Folio 1.4; treat a missing value as `null`.
 
 Every status and rating you have is exported, including books nobody in the household
 owns (reading history) and books your housemate owns. So a `reading` entry can refer
