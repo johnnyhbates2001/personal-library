@@ -1,0 +1,365 @@
+# Folio
+
+*Your books. Your stories.*
+
+Folio is a small personal-library app for a two-person household. It's built to be
+installed on an iPhone home screen. You scan a book's barcode and Folio looks up its
+details, then you keep track of who owns it, what you're reading, what's Up Next and
+what's on your wishlist.
+
+## Contents
+
+1. [Overview](#overview)
+2. [Tech stack](#tech-stack)
+3. [Prerequisites](#prerequisites)
+4. [Install](#install)
+5. [Run locally](#run-locally)
+6. [Create the D1 database](#create-the-d1-database)
+7. [Migrations](#migrations)
+8. [Authentication and configuration](#authentication-and-configuration)
+9. [Create the two accounts](#create-the-two-accounts)
+10. [Deploy](#deploy)
+11. [Install the PWA on iPhone](#install-the-pwa-on-iphone)
+12. [Test barcode scanning](#test-barcode-scanning)
+13. [Run the tests](#run-the-tests)
+14. [Export your data](#export-your-data)
+
+Further notes: [project layout](#project-layout), [known limitations and deviations](#known-limitations-and-deviations).
+
+## Overview
+
+- **Household library.** Both people share one shelf. Each copy is marked *Mine*,
+  *theirs* or *Ours*, so the library can be filtered by owner. Two copies of the same
+  edition (one each) are allowed, but only when you ask for it.
+- **Per-person reading.** Each person has their own status for a book (*Unread*,
+  *Reading*, *Read*), their own Up Next and their own wishlist. You can see your
+  housemate's status, Up Next and wishlist, but only they can change them.
+- **Shared corrections.** Fixing a title, author or cover changes it for the whole
+  household, and only for your household. The original details are kept, so a
+  correction can be undone.
+- **Scanning.** The camera reads EAN-13 barcodes on iPhone Safari using a bundled
+  WebAssembly decoder. ISBN check digits are validated, and the same barcode isn't
+  reported twice in a row. Folio warns you about books you already own and books on a
+  wishlist. *Shelf mode* keeps the camera open so you can add many books in one go.
+  You can always type an ISBN instead (10 or 13 digits).
+- **Metadata.** Open Library is the main source and Google Books is an optional
+  fallback. Lookups are cached in D1, so each ISBN is fetched from the outside world
+  once. Covers are stored as URLs, not files. An ISBN identifies an *edition*. Folio
+  only records the work an edition belongs to when Open Library says so; it never
+  guesses.
+- **Up Next** holds books you own. A book leaves Up Next when you mark it read, and
+  when the household's last copy is removed.
+- **Wishlist.** Pressing *Bought it* moves a book to the library as unread.
+- **Adding without a barcode.** You can search Open Library by title or author, look
+  up an ISBN, or enter every detail by hand.
+- **Offline.** The app shell and your data from the last visit open without a
+  connection; changes need one. Offline data is stored per account and deleted when
+  you sign out.
+- **Export.** You can download a versioned JSON file of your data at any time. See
+  [docs/export-format.md](docs/export-format.md).
+
+## Tech stack
+
+| Part | Choice |
+| --- | --- |
+| Hosting | Cloudflare Workers (free plan) serving the API and the static app |
+| Database | Cloudflare D1 (SQLite), plain SQL migrations |
+| Frontend | React 19, React Router 7, TanStack Query, Tailwind CSS 4, Vite 8 |
+| PWA | vite-plugin-pwa (Workbox), with an update prompt rather than silent updates |
+| Scanning | [`barcode-detector`](https://github.com/Sec-ant/barcode-detector) ponyfill, using ZXing-C++ compiled to WebAssembly |
+| Tests | Vitest 5 with `@cloudflare/vitest-plugin` (runs inside the real Workers runtime with a real D1) |
+| Language | TypeScript throughout, strict mode |
+
+There is no auth library, ORM or UI kit. Passwords use PBKDF2-SHA256 from Web Crypto.
+
+## Prerequisites
+
+- Node.js 22.6 or newer. The account scripts use `--experimental-strip-types`.
+- npm 11. Run `npm -v` to check. npm 10 crashes on this dependency tree with
+  `Cannot read properties of null (reading 'edgesOut')`. If you have npm 10, either
+  upgrade (`npm install -g npm@11`) or prefix commands with `npx npm@11`.
+- A free Cloudflare account, for deployment only. Local development needs no account.
+- An iPhone running iOS 17 or later to use the app as intended.
+
+## Install
+
+```sh
+npm install
+```
+
+npm 11 runs dependency install scripts only for packages approved in `package.json`
+under `allowScripts`. That list approves `esbuild` and `workerd`, which both need to
+download a platform binary. If npm reports a newly blocked script after an upgrade, run
+`npx npm@11 install-scripts approve <package>` and then `npm rebuild`.
+
+## Run locally
+
+```sh
+cp .dev.vars.example .dev.vars        # optional; every value in it is optional
+npm run db:migrate:local              # creates the local D1 database in .wrangler/
+npm run user:create -- --username alex --name "Alex" --household "Our Books" --local
+npm run dev                           # http://localhost:5173
+```
+
+`npm run dev` runs Vite with the Cloudflare plugin. The Worker, the D1 database and
+the frontend all run in one process with hot reload. The local database lives in
+`.wrangler/state` and is separate from production.
+
+The service worker is only built by `npm run build`, so PWA behaviour (offline mode,
+the update prompt) can't be tried in dev. Use `npm run build && npm run preview` for
+that.
+
+Testing on a phone over Wi-Fi: the camera requires HTTPS on any address other than
+`localhost`, so plain `http://192.168.x.x` won't scan. Either deploy (described below)
+or use a tunnel such as `cloudflared tunnel --url http://localhost:5173`.
+
+## Create the D1 database
+
+Do this once, before the first deploy:
+
+```sh
+npx wrangler login
+npx wrangler d1 create folio-db
+```
+
+Copy the `database_id` it prints into `wrangler.jsonc`, replacing
+`REPLACE_WITH_YOUR_D1_DATABASE_ID`. The id isn't secret; it only works with your
+Cloudflare account.
+
+## Migrations
+
+Migrations are plain SQL files in [`worker/migrations/`](worker/migrations/), applied
+in filename order. Wrangler records which ones have run.
+
+```sh
+npm run db:migrate:local     # development database
+npm run db:migrate:remote    # production database
+```
+
+To change the schema, add a new numbered file (for example `0002_add_notes.sql`).
+Never edit a migration that has already run in production. The tests apply every
+migration to a fresh database, so a broken migration fails `npm test`.
+
+Some rules are enforced by the database itself, not only by the API:
+- a book can't be on Up Next unless the household owns it;
+- marking a book read takes it off Up Next;
+- removing the household's last copy clears the Up Next entries, statuses and
+  corrections that depended on it.
+
+## Authentication and configuration
+
+- **Accounts** are created from the command line only. Nobody can sign up through the
+  app, and there are no invite links. No usernames or passwords are stored in this
+  repository.
+- **Passwords** are hashed with PBKDF2-SHA256 at 100,000 iterations, which is the most
+  Workers' Web Crypto allows, with a per-user salt. They must be at least 10
+  characters long.
+- **Sessions** last 30 days and renew while in use. The cookie is `HttpOnly`,
+  `Secure` and `SameSite=Lax`. The database stores only a SHA-256 hash of each token,
+  so a leaked database can't be used to sign in.
+- **Cross-site requests**: changes to data must come from Folio's own origin. Requests
+  are checked with `Origin` and `Sec-Fetch-Site`.
+- **Rate limits**:
+  - sign-in: 20 attempts per IP and 10 per username every 15 minutes;
+  - book lookups: 150 every 10 minutes per user;
+  - searches: 120 every 10 minutes per user.
+- **Who you are** always comes from the session. User ids sent by the app are never
+  trusted. Every query is limited to your household.
+
+Optional settings: none are required.
+
+| Name | Kind | Purpose |
+| --- | --- | --- |
+| `GOOGLE_BOOKS_API_KEY` | secret | Lets Google Books fill gaps that Open Library leaves (descriptions, page counts). **Recommended.** Without a key Google is only asked when Open Library has no record, and Google's shared anonymous quota is often exhausted (it returns 429), so most fallbacks fail. Folio still works without it. |
+| `OPENLIBRARY_CONTACT` | var | A URL or email added to the User-Agent Folio sends to Open Library, which asks API users to identify themselves. |
+| `APP_VERSION` | var | Shown in Settings. Bumping it also discards every device's offline copy of your data. Set in `wrangler.jsonc`. |
+
+To get a Google key: open the Google Cloud console, enable the *Books API*, create an
+API key and restrict it to that API. Then add it:
+
+```sh
+npx wrangler secret put GOOGLE_BOOKS_API_KEY        # production
+echo 'GOOGLE_BOOKS_API_KEY=...' >> .dev.vars        # local (.dev.vars is gitignored)
+```
+
+`OPENLIBRARY_CONTACT` can go in `.dev.vars` locally. For production, add it under
+`vars` in `wrangler.jsonc`, or use `wrangler secret put` if you'd rather not commit
+it.
+
+## Create the two accounts
+
+The first account creates the household and the second joins it:
+
+```sh
+npm run user:create -- --username alex --name "Alex" --household "Our Books" --remote
+npm run user:create -- --username sam  --name "Sam"  --join alex --remote
+```
+
+Each command asks for the password twice, without echoing it. For local development
+use `--local` instead of `--remote`.
+
+If someone forgets their password (this also signs them out everywhere):
+
+```sh
+npm run user:reset-password -- --username sam --remote
+```
+
+For scripting, the password can be passed in the `FOLIO_PASSWORD` environment
+variable instead of typed. Keep it out of your shell history.
+
+## Deploy
+
+After [creating the database](#create-the-d1-database):
+
+```sh
+npm run db:migrate:remote
+npm run deploy             # builds, then runs wrangler deploy
+```
+
+Then [create the accounts](#create-the-two-accounts) with `--remote`. Wrangler prints
+the URL, `https://folio.<your-subdomain>.workers.dev`. To use your own domain, add it
+under *Workers & Pages → folio → Settings → Domains & Routes* in the Cloudflare
+dashboard.
+
+When you update the app later: run any new migrations first (`db:migrate:remote`),
+then `npm run deploy`. Open copies of the app will show an *Update available* prompt.
+
+Everything here fits within Cloudflare's free plan: Workers allows 100,000 requests a
+day, and D1 allows 5 GB of storage and 5 million reads a day.
+
+## Install the PWA on iPhone
+
+1. Open the Folio URL in **Safari** (not in an in-app browser).
+2. Tap the **Share** button, then **Add to Home Screen**, then **Add**.
+3. Open Folio from the home screen and sign in.
+
+It opens full screen with its own icon and splash screen. Sign in once per device:
+home-screen apps on iOS keep their own cookies, separate from Safari.
+
+**Camera permission.** iOS remembers camera permission for home-screen apps less
+reliably than for Safari, so you may be asked again after the app has been closed for
+a while. This is iOS behaviour and can't be changed from a web app. If you tapped
+*Don't Allow*, re-enable the camera under *Settings → Apps → Safari → Camera* (iOS 18;
+older versions put Safari directly under *Settings*), or remove Folio from the home
+screen and add it again.
+
+## Test barcode scanning
+
+> **Status: barcode scanning has *not* been tested on a physical iPhone.** What has
+> been verified:
+> - ISBN parsing and check-digit validation (unit tests);
+> - the lookup pipeline (Worker tests, and real Open Library lookups during
+>   development);
+> - the Scan screen's error and fallback states, in desktop Chromium, which has no
+>   camera.
+>
+> Real camera decoding on iOS still needs checking by hand. Use the checklist below.
+
+Run the checklist on the deployed app, installed to the home screen, and again in
+Safari:
+
+- [ ] Tapping **Scan** asks for camera permission. Allowing it shows the rear camera,
+      not the selfie camera, and not fullscreen video.
+- [ ] Tapping *Don't Allow* shows a clear message and a **Type the ISBN** button that
+      works.
+- [ ] A paperback's EAN-13 barcode (starting with 978 or 979) is found within about
+      2 seconds, at a normal distance, in ordinary indoor light. The book's details
+      then appear.
+- [ ] Holding the camera on the same barcode doesn't report it repeatedly.
+- [ ] A grocery barcode, such as a drink can, shows "not a book" and doesn't look
+      anything up.
+- [ ] Scanning a book you already own says so, and doesn't add a second copy unless
+      you choose to.
+- [ ] Scanning a book on your own or your housemate's wishlist says so.
+- [ ] **Shelf mode** on: three books scanned in a row are added one after another, and
+      the counter goes up.
+- [ ] You feel a tap (iOS 18 and later) or hear a chime (if the sound setting is on)
+      when a book is found. Note that iOS mutes web audio when the ring/silent switch
+      is set to silent.
+- [ ] Leaving the Scan screen, or locking the phone, turns the camera off: the green
+      indicator in the status bar goes out.
+- [ ] Hardbacks with a price add-on (a small second barcode) still read correctly.
+- [ ] With the camera unavailable, for example while another app is using it, a
+      message appears rather than a blank screen.
+
+Tips if it struggles: hold the barcode inside the frame, horizontally, about 10–20 cm
+away. Glossy covers under a ceiling light can glare, so tilt the book slightly.
+
+## Run the tests
+
+```sh
+npm test              # all tests, once
+npm run test:watch    # rerun on change
+npx tsc -b            # type-check every project (app, worker, scripts)
+npm run lint          # oxlint
+```
+
+There are two groups of tests:
+- **unit** (Node): ISBN parsing and conversion.
+- **worker**: the real Worker running inside `workerd`, with a fresh D1 database that
+  has every migration applied. These cover:
+  - authentication and sessions;
+  - household privacy and permissions;
+  - library rules (owners, duplicate copies, corrections, search, sorting, paging);
+  - Up Next and wishlist rules;
+  - metadata lookups, with Open Library and Google responses stubbed;
+  - database constraints and triggers;
+  - the export.
+
+No test calls the real Open Library or Google APIs.
+
+On Windows, `npm test` goes through `scripts/vitest.mjs`, which works around a Vitest
+bug with lower-case drive letters (`c:\`). Run tests through `npm test` rather than
+`npx vitest` directly.
+
+## Export your data
+
+In the app: **You → Export library**. On iPhone this opens the share sheet, so you can
+use *Save to Files*, AirDrop or Mail. Elsewhere it downloads a file.
+
+The API endpoint is `GET /api/export` (signed in). It returns
+`folio-<username>-<date>.json`.
+
+The export contains your copies and the household's shared (*Ours*) copies, plus your
+reading statuses, Up Next and wishlist. It doesn't contain your housemate's own copies
+or lists. Each person exports their own. The format is versioned and documented in
+[docs/export-format.md](docs/export-format.md).
+
+## Project layout
+
+```
+shared/            Types and ISBN logic used by both the app and the Worker
+worker/
+  index.ts         Request routing, origin checks, security headers
+  routes/          HTTP handlers (validation → service call → JSON)
+  services/        Business rules (library, Up Next, wishlist, catalogue, export)
+  db/              SQL queries
+  providers/       Open Library and Google Books clients and normalisation
+  migrations/      D1 schema
+src/
+  screens/         One file per screen
+  components/      Shared UI (sheets, buttons, covers, tab bar…)
+  api/             Fetch client and TanStack Query hooks
+  scan/            Camera and barcode reading
+  auth/            Session state
+scripts/           Account management, icon generation, Windows test wrapper
+test/              Worker test helpers and suites
+public/            Icons, splash screens, _headers (CSP)
+```
+
+## Known limitations and deviations
+
+- **`@cloudflare/vite-plugin` is pinned to 1.x.** Version 2 requires a
+  `cloudflare.config.ts` and stops reading `wrangler.jsonc`. Folio stays on 1.x until
+  that migration is worth doing.
+- **`@cloudflare/vitest-plugin`** is the current name of what used to be
+  `@cloudflare/vitest-pool-workers`. Older guides use the old name.
+- **Google Books without a key** is rarely useful. See
+  [configuration](#authentication-and-configuration).
+- **Open Library covers can be slow**: the first load often takes 1–3 seconds while
+  Open Library redirects to the Internet Archive. A placeholder cover shows until the
+  image arrives. Once loaded, the service worker caches covers.
+- **Works.** Folio groups editions into a work only when Open Library says they belong
+  together. Books added by hand stay standalone editions.
+- **Offline changes** aren't queued. Without a connection, Folio shows a clear "you're
+  offline" message.
