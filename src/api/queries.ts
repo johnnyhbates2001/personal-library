@@ -1,6 +1,8 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type {
   AddToLibraryResponse,
+  RecommendationsResponse,
+  RecommendedBook,
   BookDetail,
   EditableEditionFields,
   EditionCandidate,
@@ -27,6 +29,7 @@ export const keys = {
   wishlist: ['wishlist'] as const,
   search: (by: string, q: string) => ['search', by, q] as const,
   workEditions: (workId: string) => ['workEditions', workId] as const,
+  recommendations: ['recommendations'] as const,
 }
 
 // ─── Library ─────────────────────────────────────────────────────────────────────
@@ -64,6 +67,8 @@ function invalidateBooks(qc: QueryClient, editionId?: string) {
   void qc.invalidateQueries({ queryKey: keys.upNext })
   void qc.invalidateQueries({ queryKey: keys.wishlist })
   if (editionId) void qc.invalidateQueries({ queryKey: keys.book(editionId) })
+  // Ratings, statuses and lists shape recommendations.
+  void qc.invalidateQueries({ queryKey: keys.recommendations })
 }
 
 export function useSetStatus(editionId: string, myId: string) {
@@ -115,7 +120,10 @@ export function useSetRating(editionId: string, myId: string) {
     onError: (_error, _rating, context) => {
       if (context?.previous) qc.setQueryData(keys.book(editionId), context.previous)
     },
-    onSuccess: (book) => qc.setQueryData(keys.book(editionId), book),
+    onSuccess: (book) => {
+      qc.setQueryData(keys.book(editionId), book)
+      void qc.invalidateQueries({ queryKey: keys.recommendations })
+    },
   })
 }
 
@@ -271,5 +279,66 @@ export function useWorkEditions(workId: string) {
     queryFn: () => api.get<{ editions: EditionCandidate[] }>(`/books/works/${workId}/editions`).then((r) => r.editions),
     staleTime: 30 * 60 * 1000,
     meta: { persist: false },
+  })
+}
+
+// ─── Recommendations ─────────────────────────────────────────────────────────────
+
+export function useRecommendations() {
+  return useQuery({
+    queryKey: keys.recommendations,
+    queryFn: () => api.get<RecommendationsResponse>('/recommendations'),
+    staleTime: 5 * 60_000,
+    // New picks are being worked out on the server: look again shortly.
+    refetchInterval: (query) => (query.state.data?.refreshing ? 4000 : false),
+  })
+}
+
+export function useRefreshRecommendations() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<RecommendationsResponse>('/recommendations/refresh'),
+    onSuccess: (data) => qc.setQueryData(keys.recommendations, data),
+  })
+}
+
+function withoutPick(qc: QueryClient, workId: string) {
+  const previous = qc.getQueryData<RecommendationsResponse>(keys.recommendations)
+  if (previous) qc.setQueryData<RecommendationsResponse>(keys.recommendations, { ...previous, picks: previous.picks.filter((p) => p.workId !== workId) })
+  return previous
+}
+
+/** "Not for me": never suggested again. */
+export function useDismissRecommendation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (workId: string) => api.post(`/recommendations/${workId}/dismiss`),
+    onMutate: async (workId) => {
+      await qc.cancelQueries({ queryKey: keys.recommendations })
+      return { previous: withoutPick(qc, workId) }
+    },
+    onError: (_e, _id, context) => {
+      if (context?.previous) qc.setQueryData(keys.recommendations, context.previous)
+    },
+  })
+}
+
+/** Brings a suggested edition into Folio and puts it on your wishlist. */
+export function useWantRecommendation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (pick: RecommendedBook) => {
+      if (!pick.openLibraryEditionId) throw new Error('no edition')
+      const { edition } = await importOpenLibraryEdition(pick.openLibraryEditionId)
+      return api.post<WishlistResponse>('/wishlist', { editionId: edition.id })
+    },
+    onMutate: async (pick) => {
+      await qc.cancelQueries({ queryKey: keys.recommendations })
+      return { previous: withoutPick(qc, pick.workId) }
+    },
+    onError: (_e, _pick, context) => {
+      if (context?.previous) qc.setQueryData(keys.recommendations, context.previous)
+    },
+    onSuccess: (data) => qc.setQueryData(keys.wishlist, data),
   })
 }

@@ -6,7 +6,7 @@ import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
 import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
-import { CheckIcon, CloseIcon, LibraryIcon, PlusIcon, ScanIcon, SearchIcon, SortIcon } from '../components/icons'
+import { CheckIcon, CloseIcon, LibraryIcon, PlusIcon, ScanIcon, SearchIcon, SortIcon, SparkleIcon } from '../components/icons'
 
 const SORT_LABEL: Record<LibrarySort, string> = { added: 'Recently added', title: 'Title', author: 'Author' }
 
@@ -66,9 +66,14 @@ export function LibraryScreen() {
         title="Library"
         subtitle={subtitle}
         actions={
-          <IconButton label="Add a book" onClick={() => navigate('/add')} className="text-accent">
-            <PlusIcon />
-          </IconButton>
+          <>
+            <IconButton label="Discover books" onClick={() => navigate('/discover')} className="text-accent">
+              <SparkleIcon />
+            </IconButton>
+            <IconButton label="Add a book" onClick={() => navigate('/add')} className="text-accent">
+              <PlusIcon />
+            </IconButton>
+          </>
         }
       />
 

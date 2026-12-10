@@ -55,6 +55,12 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
 - **Offline.** The app shell and your data from the last visit open without a
   connection; changes need one. Offline data is stored per account and deleted when
   you sign out.
+- **Discover.** Personal book suggestions. They are worked out from each person's
+  ratings, reading and wishlist, using free Open Library data: books your housemate
+  loved that you haven't read, more by authors you rated highly, and the best and
+  currently popular books in your favourite subjects. Each pick says why it was
+  chosen. Tap **Want to read** to add it to your wishlist, or ✕ so it's never
+  suggested again. No paid APIs or AI are involved. See [How Discover works](#how-discover-works).
 - **Export.** You can download a versioned JSON file of your data at any time. See
   [docs/export-format.md](docs/export-format.md).
 
@@ -171,6 +177,7 @@ Optional settings: none are required.
 | Name | Kind | Purpose |
 | --- | --- | --- |
 | `GOOGLE_BOOKS_API_KEY` | secret | Lets Google Books fill gaps that Open Library leaves (descriptions, page counts). **Recommended.** Without a key Google is only asked when Open Library has no record, and Google's shared anonymous quota is often exhausted (it returns 429), so most fallbacks fail. Folio still works without it. |
+| `NYT_API_KEY` | secret | Optional. Adds this week's New York Times bestseller lists to Discover: matching picks get a *Bestseller* badge and rank a little higher. It's a free key from [developer.nytimes.com](https://developer.nytimes.com) (create an app and enable the Books API). Without it, Discover still marks recent bestsellers using Open Library's own records. |
 | `OPENLIBRARY_CONTACT` | var | A URL or email added to the User-Agent Folio sends to Open Library, which asks API users to identify themselves. |
 | `APP_VERSION` | var | Shown in Settings. Bumping it also discards every device's offline copy of your data. Set in `wrangler.jsonc`. |
 
@@ -324,6 +331,51 @@ The export contains your copies and the household's shared (*Ours*) copies, plus
 reading statuses, Up Next and wishlist. It doesn't contain your housemate's own copies
 or lists. Each person exports their own. The format is versioned and documented in
 [docs/export-format.md](docs/export-format.md).
+
+## How Discover works
+
+Nothing here costs money or uses AI services.
+
+1. **Taste.** Folio scores each book you've touched:
+   - ★5 counts +3, ★4 +2, ★3 +0.5, ★2 −1.5 and ★1 −3;
+   - unrated books you've read or are reading, and books on your wishlist, count +1;
+   - books on your Up Next count +0.75, and your own unread copies +0.4.
+
+   Those scores are spread over each book's Open Library subjects ("fantasy",
+   "psychology") and its authors. Each person has their own taste.
+2. **Candidates.** About a dozen Open Library searches:
+   - more by your three favourite authors;
+   - the best-rated books in your top five subjects (taken from several favourite
+     books, not just one);
+   - recent books readers most want to read in your top subjects;
+   - what's trending in them.
+
+   Searches are limited to the languages of your books. Results are cached for
+   six hours.
+3. **Ranking.** Each candidate is scored on:
+   - how well its subjects and author match your taste;
+   - its community rating, pulled towards average when there are only a few
+     ratings;
+   - its popularity;
+   - a boost for trending books and recent bestsellers.
+
+   Folio leaves out books the household owns, books you've wished for, rated or
+   dismissed, authors you rated poorly, and box sets and study guides. It shows at
+   most two books per author, and no more than a third of the list can come from
+   any one favourite book.
+4. **Freshness.** Picks are stored, then recomputed when they're over a day old
+   or your ratings or lists change. Stored picks show straight away while the new
+   ones are worked out in the background. Refresh is limited to 10 times an hour.
+
+Books your housemate rated ★4–5 that you haven't read come straight from the
+database, so they're always up to date.
+
+Until you've read or rated something, Discover shows what's popular on Open
+Library this week.
+
+Limits: Open Library's subjects are crowd-sourced and noisy, so a few picks will
+miss. "Trending" means popular with Open Library readers, which often overlaps with
+BookTok but doesn't measure it directly.
 
 ## Project layout
 

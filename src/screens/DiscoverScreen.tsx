@@ -1,0 +1,187 @@
+import { Link, useNavigate } from 'react-router-dom'
+import type { HouseholdPick, RecommendedBook } from '../../shared/api'
+import { useDismissRecommendation, useRecommendations, useRefreshRecommendations, useWantRecommendation } from '../api/queries'
+import { ApiError, errorMessage } from '../api/client'
+import { useMe } from '../auth/AuthProvider'
+import { BookCover } from '../components/BookCover'
+import { Button, EmptyState, ErrorNotice, IconButton, NavBar, Spinner } from '../components/ui'
+import { CloseIcon, RefreshIcon, SparkleIcon, StarIcon, WishlistIcon } from '../components/icons'
+import { useToast } from '../components/Toast'
+
+function updatedAgo(ms: number): string {
+  const minutes = Math.round((Date.now() - ms) / 60_000)
+  if (minutes < 2) return 'Updated just now'
+  if (minutes < 60) return `Updated ${minutes} minutes ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `Updated ${hours} hour${hours === 1 ? '' : 's'} ago`
+  return 'Updated yesterday'
+}
+
+export function DiscoverScreen() {
+  const recs = useRecommendations()
+  const refresh = useRefreshRecommendations()
+  const toast = useToast()
+  const data = recs.data
+
+  const refreshButton = (
+    <IconButton
+      label="Refresh picks"
+      className="text-accent"
+      disabled={refresh.isPending}
+      onClick={() => refresh.mutate(undefined, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })}
+    >
+      {refresh.isPending ? <Spinner className="size-5" /> : <RefreshIcon />}
+    </IconButton>
+  )
+
+  return (
+    <main className="pb-16">
+      <NavBar right={refreshButton} />
+      <header className="px-5 pb-2">
+        <h1 className="page-title">Discover</h1>
+        <p className="mt-1 text-[15px] text-ink-muted">
+          {data?.refreshing ? 'Finding new picks…' : data?.generatedAt ? updatedAgo(data.generatedAt) : 'Books picked for you'}
+        </p>
+      </header>
+
+      {recs.isPending ? (
+        <div className="flex flex-col items-center gap-3 py-20 text-ink-muted">
+          <Spinner />
+          <p className="text-[15px]">Looking through your shelf for ideas…</p>
+        </div>
+      ) : recs.isError && !data ? (
+        <ErrorNotice message={errorMessage(recs.error)} onRetry={() => void recs.refetch()} />
+      ) : data ? (
+        <>
+          <HouseholdSection picks={data.fromHousehold} />
+
+          <section className="mt-6">
+            <h2 className="font-display px-5 text-[22px] font-medium">Picked for you</h2>
+            {!data.personalised && data.picks.length > 0 && (
+              <p className="mx-5 mt-2 rounded-xl bg-accent-tint px-4 py-3 text-[14px]">
+                Mark books as read and give them stars, and these picks will follow your taste. For now, here’s what readers love this week.
+              </p>
+            )}
+            {data.picks.length > 0 ? (
+              <ul className="mt-3 space-y-3 px-5">
+                {data.picks.map((pick) => (
+                  <PickRow key={pick.workId} pick={pick} />
+                ))}
+              </ul>
+            ) : data.refreshing ? (
+              <div className="flex justify-center py-12 text-ink-muted">
+                <Spinner />
+              </div>
+            ) : data.generatedAt === null ? (
+              <ErrorNotice
+                message="Couldn’t reach Open Library for ideas just now. Try again in a little while."
+                onRetry={() => refresh.mutate(undefined, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })}
+              />
+            ) : (
+              <EmptyState icon={<SparkleIcon />} title="That’s everything for now" message="Rate a few more books, and new picks will appear here." />
+            )}
+          </section>
+
+          <p className="mt-8 px-8 text-center text-[13px] text-ink-faint">Picks use your ratings, what you’ve read and your wishlist, with book details from Open Library.</p>
+        </>
+      ) : null}
+    </main>
+  )
+}
+
+function HouseholdSection({ picks }: { picks: HouseholdPick[] }) {
+  const { nameOf } = useMe()
+  if (!picks.length) return null
+  // One row per housemate (there's normally just the one).
+  const byMember = new Map<string, HouseholdPick[]>()
+  for (const p of picks) byMember.set(p.memberId, [...(byMember.get(p.memberId) ?? []), p])
+  return (
+    <>
+      {[...byMember].map(([memberId, books]) => (
+        <section key={memberId} className="mt-4">
+          <h2 className="font-display px-5 text-[22px] font-medium">{nameOf(memberId)} loved these</h2>
+          <p className="px-5 text-[14px] text-ink-muted">Already on your shelf, and you haven’t read them yet.</p>
+          <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
+            {books.map((b) => (
+              <li key={b.editionId} className="w-[100px] shrink-0">
+                <Link to={`/book/${b.editionId}`} className="tap block">
+                  <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
+                  <p className="font-display mt-1.5 line-clamp-2 text-[14px] leading-tight">{b.title}</p>
+                  <span className="mt-0.5 flex text-brass" role="img" aria-label={`${nameOf(memberId)} gave it ${b.rating} stars`}>
+                    {Array.from({ length: b.rating }, (_, i) => (
+                      <StarIcon key={i} filled className="size-3" />
+                    ))}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  )
+}
+
+function PickRow({ pick }: { pick: RecommendedBook }) {
+  const navigate = useNavigate()
+  const toast = useToast()
+  const want = useWantRecommendation()
+  const dismiss = useDismissRecommendation()
+  const workLink = `/add/work/${pick.workId}`
+
+  const addToWishlist = () => {
+    // Without a known edition, let them choose one.
+    if (!pick.openLibraryEditionId) return navigate(workLink)
+    want.mutate(pick, {
+      onSuccess: () => toast.show(`Added ${pick.title} to your wishlist`, { action: { label: 'View', onClick: () => navigate('/wishlist') } }),
+      onError: (e) => {
+        const known = e instanceof ApiError && (e.code === 'already_owned' || e.code === 'already_on_wishlist')
+        toast.show(known ? errorMessage(e) : 'Couldn’t add that one. Try choosing an edition instead.', { tone: 'error' })
+      },
+    })
+  }
+
+  return (
+    <li className="anim-fade flex gap-3.5 rounded-2xl bg-surface p-3 shadow-card">
+      <Link to={workLink} className="tap w-[68px] shrink-0 self-start" aria-label={`Choose an edition of ${pick.title}`}>
+        <BookCover title={pick.title} authors={pick.authors} coverUrl={pick.coverUrl} />
+      </Link>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Link to={workLink} className="min-w-0">
+          <p className="font-display line-clamp-2 text-[17px] leading-tight font-medium">{pick.title}</p>
+          <p className="mt-0.5 truncate text-[14px] text-ink-muted">
+            {[pick.authors, pick.year].filter(Boolean).join(' · ')}
+          </p>
+        </Link>
+        <p className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-snug text-accent">
+          <SparkleIcon className="mt-px size-3.5 shrink-0" />
+          <span>{pick.reason}</span>
+        </p>
+        {pick.badge && (
+          <span className="mt-1.5 self-start rounded-full bg-brass/15 px-2 py-0.5 text-[11px] font-bold tracking-wide text-brass uppercase">
+            {pick.badge === 'bestseller' ? 'Bestseller' : 'Trending'}
+          </span>
+        )}
+        <div className="mt-auto flex items-center gap-1 pt-2">
+          <Button variant="secondary" className="min-h-10 flex-1 !px-3 text-[14px]" icon={<WishlistIcon className="size-4" />} busy={want.isPending} onClick={addToWishlist}>
+            Want to read
+          </Button>
+          <IconButton
+            label={`Not for me: ${pick.title}`}
+            className="text-ink-faint"
+            onClick={() =>
+              dismiss.mutate(pick.workId, {
+                onSuccess: () => toast.show('Got it, we won’t suggest that again'),
+                onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+              })
+            }
+          >
+            <CloseIcon className="size-5" />
+          </IconButton>
+        </div>
+      </div>
+    </li>
+  )
+}
+
+export default DiscoverScreen

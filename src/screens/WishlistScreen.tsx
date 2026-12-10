@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { OwnerChoice, WishlistEntry } from '../../shared/api'
-import { useMoveToLibrary, useRemoveFromWishlist, useWishlist } from '../api/queries'
+import { useMoveToLibrary, useRecommendations, useRemoveFromWishlist, useWishlist } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
 import { OwnerPicker } from '../components/OwnerPicker'
 import { Button, EmptyState, ErrorNotice, IconButton, PageHeader, PageSpinner, Sheet } from '../components/ui'
-import { BagIcon, CheckIcon, PlusIcon, WishlistIcon } from '../components/icons'
+import { BagIcon, CheckIcon, ChevronRightIcon, PlusIcon, SparkleIcon, WishlistIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { editionLine } from '../lib/format'
 
@@ -57,6 +57,8 @@ export function WishlistScreen() {
             </ul>
           )}
 
+          <ForYouStrip />
+
           {wishlist.data?.others.map(({ member, entries }) => (
             <section key={member.id} className="mt-10">
               <h2 className="font-display px-5 text-[22px] font-medium">{member.displayName}’s wishlist</h2>
@@ -86,6 +88,38 @@ export function WishlistScreen() {
       )}
       {buying && <BuySheet entry={buying} onClose={() => setBuying(null)} />}
     </main>
+  )
+}
+
+/** A taste of Discover: the top few picks, with a way through to all of them. */
+function ForYouStrip() {
+  const recs = useRecommendations()
+  const picks = recs.data?.picks.slice(0, 8) ?? []
+  if (!picks.length) return null
+  return (
+    <section className="mt-10">
+      <div className="flex items-end justify-between px-5">
+        <div>
+          <h2 className="font-display flex items-center gap-2 text-[22px] font-medium">
+            For you <SparkleIcon className="size-5 text-accent" />
+          </h2>
+          <p className="text-[14px] text-ink-muted">Picked from what you’ve read and loved.</p>
+        </div>
+        <Link to="/discover" className="tap -mr-2 flex min-h-11 items-center gap-0.5 px-2 text-[15px] font-semibold text-accent">
+          See all <ChevronRightIcon className="size-4" />
+        </Link>
+      </div>
+      <ul className="scroll-x mt-3 flex gap-4 px-5 pb-2">
+        {picks.map((pick) => (
+          <li key={pick.workId} className="w-[92px] shrink-0">
+            <Link to={`/add/work/${pick.workId}`} className="tap block">
+              <BookCover title={pick.title} authors={pick.authors} coverUrl={pick.coverUrl} />
+              <p className="font-display mt-1.5 line-clamp-2 text-[14px] leading-tight">{pick.title}</p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

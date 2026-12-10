@@ -9,3 +9,7 @@
 # Contact shown in the User-Agent sent to Open Library (they ask for one so they
 # can reach you about unusual traffic). A URL or email you're happy to share.
 # OPENLIBRARY_CONTACT=
+
+# Optional: this week's NYT bestseller lists in Discover. A free key from
+# developer.nytimes.com (create an app and enable the Books API).
+# NYT_API_KEY=
