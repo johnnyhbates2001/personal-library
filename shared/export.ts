@@ -1,0 +1,41 @@
+/**
+ * Folio export format, version 1. Documented in docs/export-format.md.
+ *
+ * Self-contained: every book referenced anywhere is listed once in `books` with its
+ * identifiers and full details (household corrections applied), so a future import
+ * can match it to an existing edition (ISBN-13, then Open Library id, then Google
+ * id) or recreate it.
+ */
+import type { EditableEditionFields, ReadingStatus } from './api'
+
+export const EXPORT_FORMAT = 'folio-export'
+export const EXPORT_VERSION = 1
+
+export interface ExportBook extends EditableEditionFields {
+  /** Stable within this file; Folio's edition id. */
+  ref: string
+  isbn13: string | null
+  isbn10: string | null
+  physicalFormat: string | null
+  source: 'openlibrary' | 'google' | 'manual'
+  openLibraryEditionId: string | null
+  openLibraryWorkId: string | null
+  googleVolumeId: string | null
+}
+
+export interface FolioExportV1 {
+  format: typeof EXPORT_FORMAT
+  version: typeof EXPORT_VERSION
+  exportedAt: string
+  appVersion: string
+  user: { username: string; displayName: string }
+  household: { name: string }
+  books: ExportBook[]
+  /** Copies you own, and copies shared by the household ("ours"). */
+  library: { book: string; ownership: 'mine' | 'ours'; addedAt: string }[]
+  /** Your reading status for books on the household shelf. */
+  reading: { book: string; status: ReadingStatus; startedAt: string | null; finishedAt: string | null }[]
+  /** Your Up Next, in order (position 1 = read next). */
+  upNext: { book: string; position: number; addedAt: string }[]
+  wishlist: { book: string; addedAt: string }[]
+}
