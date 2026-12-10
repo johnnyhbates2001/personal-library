@@ -45,6 +45,7 @@ export const keys = {
   workEditions: (workId: string) => ['workEditions', workId] as const,
   work: (workId: string) => ['work', workId] as const,
   recommendations: ['recommendations'] as const,
+  newReleaseCount: ['newReleaseCount'] as const,
   loans: ['loans'] as const,
   series: (editionId: string) => ['series', editionId] as const,
   stats: (year: number | null) => ['stats', year] as const,
@@ -433,12 +434,27 @@ export function useWorkWithoutEdition() {
 // ─── Recommendations ─────────────────────────────────────────────────────────────
 
 export function useRecommendations() {
+  const qc = useQueryClient()
   return useQuery({
     queryKey: keys.recommendations,
-    queryFn: () => api.get<RecommendationsResponse>('/recommendations'),
+    queryFn: async () => {
+      const recs = await api.get<RecommendationsResponse>('/recommendations')
+      // Opening Discover shows the new releases, so they're no longer news.
+      qc.setQueryData(keys.newReleaseCount, { count: 0 })
+      return recs
+    },
     staleTime: 5 * 60_000,
     // New picks are being worked out on the server: look again shortly.
     refetchInterval: (query) => (query.state.data?.refreshing ? 4000 : false),
+  })
+}
+
+/** How many new releases you haven't seen yet: a dot on the Discover button. */
+export function useNewReleaseCount() {
+  return useQuery({
+    queryKey: keys.newReleaseCount,
+    queryFn: () => api.get<{ count: number }>('/recommendations/new-count'),
+    staleTime: 10 * 60_000,
   })
 }
 

@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import type { HouseholdPick, RecommendationsResponse, RecommendedBook, SeriesBook } from '../../shared/api'
+import type { HouseholdPick, NewReleaseBook, RecommendationsResponse, RecommendedBook, SeriesBook } from '../../shared/api'
 import { useDismissRecommendation, useRecommendations, useRefreshRecommendations, useWantRecommendation } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
@@ -54,6 +54,7 @@ export function DiscoverScreen() {
       ) : data ? (
         <>
           <NextInSeries books={data.nextInSeries ?? []} />
+          <NewReleases books={data.newReleases ?? []} />
           <TogetherSection groups={data.together ?? []} />
           <HouseholdSection picks={data.fromHousehold} />
 
@@ -88,6 +89,31 @@ export function DiscoverScreen() {
         </>
       ) : null}
     </main>
+  )
+}
+
+/** Recent books by authors you like, newest first; ones you haven't seen are marked. */
+function NewReleases({ books }: { books: NewReleaseBook[] }) {
+  if (!books.length) return null
+  return (
+    <section className="mt-4">
+      <h2 className="font-display px-5 text-[22px] font-medium">New from authors you like</h2>
+      <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
+        {books.map((b) => (
+          <li key={b.workId} className="w-[100px] shrink-0">
+            <Link to={`/add/work/${b.workId}`} className="tap block" aria-label={`${b.title}, ${b.reason}, ${b.year}${b.isNew ? '. New since you last looked' : ''}`}>
+              <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
+              <p className="mt-1.5 flex items-center gap-1.5 text-[12px] font-semibold text-accent tabular-nums">
+                {b.year}
+                {b.isNew && <span className="rounded-full bg-brass px-1.5 py-px text-[10px] font-bold tracking-wide text-white uppercase">New</span>}
+              </p>
+              <p className="font-display line-clamp-2 text-[14px] leading-tight">{b.title}</p>
+              <p className="mt-0.5 truncate text-[12px] text-ink-muted">{b.authors}</p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

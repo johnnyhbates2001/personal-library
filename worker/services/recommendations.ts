@@ -8,13 +8,13 @@
  * then shows the stored picks at once while new ones are worked out in the background.
  */
 import { maybeEnrich, nextInSeries } from './series'
-import type { HouseholdPick, RecommendationsResponse, RecommendedBook, TogetherPick } from '../../shared/api'
+import type { HouseholdPick, NewReleaseBook, RecommendationsResponse, RecommendedBook, TogetherPick } from '../../shared/api'
 import type { Env } from '../env'
 import { listHouseholdMembers, type SessionUser } from '../db/users'
 import { effective } from '../db/editions'
 import { badRequest } from '../lib/http'
 import { enforceRateLimit } from '../lib/rateLimit'
-import { buildTaste, bookKey, normaliseSubjects, scoreCandidates, searchSubjects, sharedPicks, topEntries, type Candidate, type Pick, type SharedCandidate, type TasteBook } from '../recommend/engine'
+import { buildTaste, bookKey, likedAuthors, normaliseSubjects, pickNewReleases, scoreCandidates, searchSubjects, sharedPicks, topEntries, type Candidate, type Pick, type NewRelease, type SharedCandidate, type TasteBook } from '../recommend/engine'
 import { fetchWorkSubjects, nytBestsellerKeys, searchCandidates, weeklyTrending, type DiscoverQuery } from '../providers/discover'
 import { providerContext } from './catalog'
 import type { ReadingStatus } from '../../shared/api'
@@ -217,9 +217,26 @@ export async function computeRecommendations(env: Env, user: SessionUser): Promi
 
     const ctx = providerContext(env)
     let candidates: Candidate[]
+    let releases: NewRelease[] | null = null
+    const sinceYear = now.getUTCFullYear() - 1
     if (taste.personalised) {
-      const results = await Promise.all(buildQueries(taste, [...languages].sort(), now).map((q) => searchCandidates(q, ctx)))
+      const watch = newReleaseQueries(taste, sinceYear)
+      const [results, recent, known] = await Promise.all([
+        Promise.all(buildQueries(taste, [...languages].sort(), now).map((q) => searchCandidates(q, ctx))),
+        Promise.all(watch.map((w) => searchCandidates(w.recent, ctx))),
+        Promise.all(watch.map((w) => searchCandidates(w.known, ctx))),
+      ])
       candidates = mergeCandidates(results.flat())
+      // Nothing back at all (Open Library down, say): keep what was found before.
+      if (recent.some((r) => r.length)) {
+        const olderBookKeys = new Set(
+          known
+            .flat()
+            .filter((c) => c.year !== null && c.year < sinceYear)
+            .map((c) => bookKey(c.title, c.authorNames.length ? [...new Set(c.authorNames)].join(', ') : null)),
+        )
+        releases = pickNewReleases(taste, recent.flat(), { excludeWorkIds, excludeBookKeys, sinceYear, olderBookKeys, languages })
+      }
     } else {
       candidates = await weeklyTrending(ctx)
     }
@@ -235,6 +252,27 @@ export async function computeRecommendations(env: Env, user: SessionUser): Promi
       const byWork = new Map(candidates.map((c) => [c.workId, c]))
       for (const [rank, p] of picks.entries()) statements.push(insertPick(db, user.id, rank, p, byWork.get(p.workId)))
     }
+    if (releases) {
+      // Found before: keep when it was found and whether it's been seen.
+      for (const r of releases) {
+        statements.push(
+          db
+            .prepare(
+              `INSERT INTO new_releases (user_id, ol_work_id, title, authors, cover_url, year, ol_edition_id, reason, found_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+               ON CONFLICT (user_id, ol_work_id) DO UPDATE SET title = excluded.title, authors = excluded.authors, cover_url = excluded.cover_url,
+                 year = excluded.year, ol_edition_id = excluded.ol_edition_id, reason = excluded.reason`,
+            )
+            .bind(user.id, r.workId, r.title, r.authors, r.coverUrl, r.year, r.editionId, r.reason, now.getTime()),
+        )
+      }
+      const keep = releases.map((r) => r.workId)
+      statements.push(
+        db
+          .prepare(`DELETE FROM new_releases WHERE user_id = ? AND (year < ? OR ol_work_id NOT IN (${keep.map(() => '?').join(', ') || "''"}))`)
+          .bind(user.id, sinceYear, ...keep),
+      )
+    }
     statements.push(
       db
         .prepare(
@@ -247,6 +285,20 @@ export async function computeRecommendations(env: Env, user: SessionUser): Promi
     await db.prepare('UPDATE recommendation_runs SET started_at = NULL WHERE user_id = ?').bind(user.id).run()
     throw error
   }
+}
+
+/**
+ * For each of the four authors they like best: their newest books since last year,
+ * and their best-known books, to tell a new book from a reissue of an old one.
+ */
+function newReleaseQueries(taste: ReturnType<typeof buildTaste>, sinceYear: number): { recent: DiscoverQuery; known: DiscoverQuery }[] {
+  return likedAuthors(taste, 4).map(([key, author]) => {
+    const who = key.startsWith('name:') ? `author:"${quoteless(author.label)}"` : `author_key:${key}`
+    return {
+      recent: { q: `${who} first_publish_year:[${sinceYear} TO *]`, sort: 'new', limit: 20, trending: false },
+      known: { q: who, sort: 'editions', limit: 100, trending: false },
+    }
+  })
 }
 
 /** The same work found by several queries: keep one, trending if any of them was. */
@@ -408,10 +460,50 @@ async function togetherPicks(db: D1Database, user: SessionUser): Promise<Recomme
   return groups
 }
 
+/** Only books still new to you: not since added, wished for or dismissed. */
+const STILL_NEW = `NOT EXISTS (SELECT 1 FROM recommendation_dismissals d WHERE d.user_id = ?1 AND d.ol_work_id = n.ol_work_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM works w JOIN editions e ON e.work_id = w.id
+    WHERE w.ol_work_id = n.ol_work_id
+      AND (EXISTS (SELECT 1 FROM library_items li WHERE li.household_id = ?2 AND li.edition_id = e.id)
+        OR EXISTS (SELECT 1 FROM wishlist_items wi WHERE wi.user_id = ?1 AND wi.edition_id = e.id)
+        OR EXISTS (SELECT 1 FROM reading_states rs WHERE rs.user_id = ?1 AND rs.edition_id = e.id))
+  )`
+
+async function storedNewReleases(db: D1Database, user: SessionUser): Promise<NewReleaseBook[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT n.ol_work_id, n.ol_edition_id, n.title, n.authors, n.cover_url, n.year, n.reason, n.seen_at FROM new_releases n
+       WHERE n.user_id = ?1 AND ${STILL_NEW}
+       ORDER BY n.year DESC, n.found_at DESC LIMIT 12`,
+    )
+    .bind(user.id, user.householdId)
+    .all<{ ol_work_id: string; ol_edition_id: string | null; title: string; authors: string | null; cover_url: string | null; year: number; reason: string; seen_at: number | null }>()
+  return results.map((r) => ({
+    workId: r.ol_work_id,
+    openLibraryEditionId: r.ol_edition_id,
+    title: r.title,
+    authors: r.authors,
+    coverUrl: r.cover_url,
+    year: r.year,
+    reason: r.reason,
+    isNew: r.seen_at === null,
+  }))
+}
+
+/** How many new releases haven't been shown yet: for the dot on Discover. */
+export async function countUnseenNewReleases(env: Env, user: SessionUser): Promise<number> {
+  const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM new_releases n WHERE n.user_id = ?1 AND n.seen_at IS NULL AND ${STILL_NEW}`)
+    .bind(user.id, user.householdId)
+    .first<{ n: number }>()
+  return row?.n ?? 0
+}
+
 async function respond(env: Env, user: SessionUser, refreshing: boolean): Promise<RecommendationsResponse> {
   const db = env.DB
-  const [picks, fromHousehold, together, run, series, dismissed] = await Promise.all([
+  const [picks, newReleases, fromHousehold, together, run, series, dismissed] = await Promise.all([
     storedPicks(db, user),
+    storedNewReleases(db, user),
     householdPicks(db, user),
     togetherPicks(db, user).catch((error) => {
       console.warn('Books for both failed', error)
@@ -430,10 +522,15 @@ async function respond(env: Env, user: SessionUser, refreshing: boolean): Promis
   const seriesWorks = new Set(nextUp.map((b) => b.workId).filter(Boolean))
   // …and a book for both of you is shown there, not again under your own picks.
   for (const group of together) for (const b of group.books) if (b.workId) seriesWorks.add(b.workId)
+  // …and so is a new release.
+  for (const b of newReleases) seriesWorks.add(b.workId)
+  // Shown now, so no longer news (they keep their badge in this response).
+  if (newReleases.some((b) => b.isNew)) await db.prepare('UPDATE new_releases SET seen_at = ? WHERE user_id = ? AND seen_at IS NULL').bind(Date.now(), user.id).run()
   return {
     picks: picks.filter((p) => !seriesWorks.has(p.workId)),
     fromHousehold,
     together,
+    newReleases,
     generatedAt: run?.computed_at ?? null,
     personalised: !!run?.personalised,
     refreshing,
@@ -476,5 +573,6 @@ export async function dismissRecommendation(env: Env, user: SessionUser, workId:
   await env.DB.batch([
     env.DB.prepare('INSERT OR IGNORE INTO recommendation_dismissals (user_id, ol_work_id, created_at) VALUES (?, ?, ?)').bind(user.id, workId, Date.now()),
     env.DB.prepare('DELETE FROM recommendations WHERE user_id = ? AND ol_work_id = ?').bind(user.id, workId),
+    env.DB.prepare('DELETE FROM new_releases WHERE user_id = ? AND ol_work_id = ?').bind(user.id, workId),
   ])
 }

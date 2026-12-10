@@ -9,6 +9,7 @@ import {
   normaliseSubject,
   scoreCandidates,
   searchSubjects,
+  pickNewReleases,
   sharedPicks,
   type Candidate,
   type TasteBook,
@@ -147,6 +148,58 @@ describe('taste and scoring', () => {
     const taste = buildTaste([book({ title: 'Seed', rating: 5, subjects: ['Fantasy'], authors: [{ key: 'OL5A', name: 'Prolific' }] })])
     const many = Array.from({ length: 5 }, (_, i) => candidate({ title: `Prolific ${i}`, authorKeys: ['OL5A'], authorNames: ['Prolific'], subjects: ['Fantasy'] }))
     expect(scoreCandidates(taste, many, noExclusions())).toHaveLength(2)
+  })
+})
+
+describe('new releases', () => {
+  it('finds recent books by authors you like, newest first', () => {
+    const taste = buildTaste([
+      book({ title: 'The Hobbit', rating: 5, authors: [{ key: 'OL1A', name: 'Loved Author' }] }),
+      book({ title: 'Meh', rating: 3, authors: [{ key: 'OL2A', name: 'Lukewarm Author' }] }),
+    ])
+    const loved = { authorKeys: ['OL1A'], authorNames: ['Loved Author'] }
+    const picks = pickNewReleases(
+      taste,
+      [
+        candidate({ ...loved, title: 'Last Year', year: 2025 }),
+        candidate({ ...loved, title: 'This Year', year: 2026 }),
+        candidate({ ...loved, title: 'Old One', year: 2001 }),
+        candidate({ ...loved, title: 'Summary of The Hobbit', year: 2026 }),
+        candidate({ authorKeys: ['OL2A'], authorNames: ['Lukewarm Author'], title: 'Not Liked Enough', year: 2026 }),
+        candidate({ ...loved, title: 'Already Wished', year: 2026, workId: 'OL42W' }),
+      ],
+      { excludeWorkIds: new Set(['OL42W']), excludeBookKeys: new Set(), sinceYear: 2025 },
+    )
+    expect(picks.map((p) => [p.title, p.reason])).toEqual([
+      ['This Year', 'New from Loved Author'],
+      ['Last Year', 'New from Loved Author'],
+    ])
+  })
+
+  it('weeds out translations, reissues, special editions and placeholders', () => {
+    const taste = buildTaste([book({ title: 'The Hobbit', rating: 5, authors: [{ key: 'OL1A', name: 'Loved Author' }] })])
+    const loved = { authorKeys: ['OL1A'], authorNames: ['Loved Author'], year: 2026 }
+    const picks = pickNewReleases(
+      taste,
+      [
+        candidate({ ...loved, title: 'Genuinely New', languages: ['eng'] }),
+        candidate({ ...loved, title: 'Genuinely New', languages: ['eng'] }), // listed twice
+        candidate({ ...loved, title: 'O Hobbit ou ida e volta', languages: ['por'] }),
+        candidate({ ...loved, title: 'No Language Listed' }),
+        candidate({ ...loved, title: 'The Hobbit', languages: ['eng'] }), // a reissue of an old title
+        candidate({ ...loved, title: 'The Hobbit: Illustrated Edition', languages: ['eng'] }),
+        candidate({ ...loved, title: 'Klara and the Sun / Never Let Me Go', languages: ['eng'] }),
+        candidate({ ...loved, title: 'Book Three', languages: ['eng'], year: 2030 }),
+      ],
+      {
+        excludeWorkIds: new Set(),
+        excludeBookKeys: new Set(),
+        sinceYear: 2025,
+        languages: new Set(['eng']),
+        olderBookKeys: new Set([bookKey('The Hobbit', 'Loved Author')]),
+      },
+    )
+    expect(picks.map((p) => p.title)).toEqual(['Genuinely New'])
   })
 })
 
@@ -327,6 +380,35 @@ describe('recommendations API', () => {
     // Once Sam has started it, the shelf book is no longer new to both of them.
     await api(sam, 'PUT', `/api/library/books/${shelf}/status`, { status: 'reading' })
     expect((await getRecs(alex)).together[0]?.books.some((b) => b.editionId === shelf) ?? false).toBe(false)
+  })
+
+  it('keeps new releases by authors you like, and says which you haven’t seen', async () => {
+    const year = new Date().getUTCFullYear()
+    const { alex } = await setup((q, sort) => {
+      const author = /author_key:(\S+)/.exec(q)?.[1]
+      if (sort !== 'new' || !author) return []
+      expect(q).toContain(`first_publish_year:[${year - 1} TO *]`)
+      return [
+        { key: '/works/OL8001W', title: 'A Brand New Tale', author_name: ['J.R.R. Tolkien'], author_key: [author], first_publish_year: year, cover_i: 5, cover_edition_key: 'OL8001M' },
+        { key: '/works/OL8002W', title: 'An Old Tale', author_name: ['J.R.R. Tolkien'], author_key: [author], first_publish_year: 1980 },
+      ]
+    })
+    const count = async () => (await api<{ count: number }>(alex, 'GET', '/api/recommendations/new-count')).body.count
+    expect(await count()).toBe(0)
+    await computeRecommendations(env, { ...alex, displayName: 'Alex' })
+    expect(await count()).toBe(1)
+
+    const first = await getRecs(alex)
+    expect(first.newReleases).toEqual([
+      expect.objectContaining({ workId: 'OL8001W', title: 'A Brand New Tale', year, reason: 'New from J.R.R. Tolkien', isNew: true, openLibraryEditionId: 'OL8001M' }),
+    ])
+    // Seen now: no more dot, and no "new" badge next time.
+    expect(await count()).toBe(0)
+    expect((await getRecs(alex)).newReleases[0]!.isNew).toBe(false)
+
+    // Not for me: gone for good.
+    await api(alex, 'POST', '/api/recommendations/OL8001W/dismiss')
+    expect((await getRecs(alex)).newReleases).toEqual([])
   })
 
   it('shows popular books until you’ve read or rated something', async () => {

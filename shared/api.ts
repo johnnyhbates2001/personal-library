@@ -344,8 +344,25 @@ export interface TogetherPick {
   reason: string
 }
 
+/** A recent book by an author you like. */
+export interface NewReleaseBook {
+  workId: string
+  openLibraryEditionId: string | null
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  /** The year it was first published (this year or last; occasionally next). */
+  year: number
+  /** e.g. "New from Ursula K. Le Guin". */
+  reason: string
+  /** Not shown to you before this. */
+  isNew: boolean
+}
+
 export interface RecommendationsResponse {
   picks: RecommendedBook[]
+  /** Recent books by authors you like, newest first. */
+  newReleases: NewReleaseBook[]
   fromHousehold: HouseholdPick[]
   /** For you and each housemate: books you'd both like (empty until you've both rated or read some). */
   together: { memberId: string; books: TogetherPick[] }[]

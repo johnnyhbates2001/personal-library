@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { MAX_RATING, NO_LOCATION, type LibraryBook, type LibrarySort, type OwnerFilter, type StatusFilter } from '../../shared/api'
-import { useLibrary, useLoans, useLocations, useTags, type LibraryFilters } from '../api/queries'
+import { useLibrary, useLoans, useLocations, useNewReleaseCount, useTags, type LibraryFilters } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
@@ -61,6 +61,7 @@ export function LibraryScreen() {
   const [tagOpen, setTagOpen] = useState(false)
   const places = useLocations()
   const tags = useTags()
+  const newReleases = useNewReleaseCount().data?.count ?? 0
   const [view, setView] = useLibraryView()
   const loans = useLoans()
 
@@ -123,8 +124,13 @@ export function LibraryScreen() {
             >
               {view === 'shelf' ? <GridIcon /> : <ShelfIcon />}
             </IconButton>
-            <IconButton label="Discover books" onClick={() => navigate('/discover')} className="text-accent">
+            <IconButton
+              label={newReleases ? `Discover books: ${newReleases === 1 ? 'a new release' : `${newReleases} new releases`} by authors you like` : 'Discover books'}
+              onClick={() => navigate('/discover')}
+              className="relative text-accent"
+            >
               <SparkleIcon />
+              {newReleases > 0 && <span className="absolute top-2 right-2 size-2.5 rounded-full bg-brass ring-2 ring-paper" aria-hidden="true" />}
             </IconButton>
             <IconButton label="Add a book" onClick={() => navigate('/add')} className="text-accent">
               <PlusIcon />

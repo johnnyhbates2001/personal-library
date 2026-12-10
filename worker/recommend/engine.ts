@@ -184,6 +184,8 @@ export interface Candidate {
   ratingsCount: number
   wantToRead: number
   subjects: string[]
+  /** MARC codes of the languages it's published in, when Open Library knows. */
+  languages?: string[]
   /** Found through a trending or recently-popular query. */
   trending: boolean
 }
@@ -419,4 +421,83 @@ export function sharedPicks(a: Taste, b: Taste, candidates: readonly SharedCandi
     if (picks.length >= limit) break
   }
   return picks
+}
+
+// ─── New releases ────────────────────────────────────────────────────────────────
+
+/** An author counts as liked from one ★4 book (or several read ones), not one shrug. */
+const LIKED_AUTHOR = 2
+
+/** The authors to watch for new books: the best liked ones, strongest first. */
+export function likedAuthors(taste: Taste, n: number): [string, Affinity][] {
+  return topEntries(taste.authors, 40)
+    .filter(([, a]) => a.score >= LIKED_AUTHOR)
+    .slice(0, n)
+}
+
+export interface NewRelease {
+  workId: string
+  editionId: string | null
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  year: number
+  /** e.g. "New from Ursula K. Le Guin". */
+  reason: string
+}
+
+/** Reissues dressed as new books: illustrated, omnibus and graphic-novel editions, and "A / B" two-in-ones. */
+const REISSUE = /\b(illustrated|illustrations|graphic novel|omnibus|box(ed)? set|collection|anniversary|edici[oó]n|edition)\b|\s\/\s/i
+
+export interface NewReleaseOptions {
+  excludeWorkIds: Set<string>
+  excludeBookKeys: Set<string>
+  sinceYear: number
+  /** Book keys of the authors' older works: a "new" work with one of these titles is a reissue. */
+  olderBookKeys?: Set<string>
+  /** MARC codes the person reads in; when set, a book must be listed in one of them. */
+  languages?: Set<string>
+  limit?: number
+}
+
+/**
+ * Recent books (published since `sinceYear`, and no later than next year) by authors
+ * the person likes, newest first. Open Library lists every translation and reissue
+ * as its own work with a recent date, so those are weeded out: books not in a
+ * language they read, titles the author published before, and special editions.
+ * Also leaves out what they already have, have wished for or dismissed, and box sets,
+ * summaries and study guides.
+ */
+export function pickNewReleases(taste: Taste, candidates: readonly Candidate[], options: NewReleaseOptions): NewRelease[] {
+  const liked = new Map(likedAuthors(taste, 40))
+  const seen = new Set<string>()
+  const seenKeys = new Set<string>()
+  const out: (NewRelease & { weight: number })[] = []
+  for (const c of candidates) {
+    if (seen.has(c.workId) || options.excludeWorkIds.has(c.workId)) continue
+    seen.add(c.workId)
+    // Dated years ahead: a placeholder, not an announcement.
+    if (c.year === null || c.year < options.sinceYear || c.year > options.sinceYear + 2) continue
+    if (!c.title || isJunkTitle(c.title) || REISSUE.test(c.title)) continue
+    if (options.languages?.size && !(c.languages ?? []).some((l) => options.languages!.has(l))) continue
+    const authors = c.authorNames.length ? [...new Set(c.authorNames)].join(', ') : null
+    const key = bookKey(c.title, authors)
+    if (options.excludeBookKeys.has(key) || options.olderBookKeys?.has(key) || seenKeys.has(key)) continue
+    seenKeys.add(key)
+    const keys = [...c.authorKeys, ...c.authorNames.map((name) => `name:${name.toLowerCase()}`)]
+    const author = keys.map((k) => liked.get(k)).find((a): a is Affinity => !!a)
+    if (!author) continue
+    out.push({
+      workId: c.workId,
+      editionId: c.coverEditionId,
+      title: c.title,
+      authors,
+      coverUrl: c.coverId ? `https://covers.openlibrary.org/b/id/${c.coverId}-L.jpg` : null,
+      year: c.year,
+      reason: `New from ${author.label}`,
+      weight: author.score,
+    })
+  }
+  out.sort((a, b) => b.year - a.year || b.weight - a.weight)
+  return out.slice(0, options.limit ?? 12).map(({ weight: _, ...r }) => r)
 }

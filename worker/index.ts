@@ -28,7 +28,7 @@ import { handleImport } from './routes/import'
 import { handleGetCountries, handleGetStats, handleSetGoal } from './routes/stats'
 import { handleLendCopy, handleListLoans, handleReturnLoan } from './routes/loans'
 import { handleDeleteTag, handleGetTag, handleListTags, handleRenameTag, handleSetBookTags } from './routes/tags'
-import { handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
+import { handleCountNewReleases, handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
 
 const router = new Router()
 
@@ -91,6 +91,7 @@ router.post('/api/loans/:loanId/return', handleReturnLoan)
 
 router.get('/api/recommendations', handleGetRecommendations)
 router.post('/api/recommendations/refresh', handleRefreshRecommendations)
+router.get('/api/recommendations/new-count', handleCountNewReleases)
 router.post('/api/recommendations/:workId/dismiss', handleDismissRecommendation)
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])

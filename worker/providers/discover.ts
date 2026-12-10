@@ -11,7 +11,7 @@ import { cleanText } from './normalise'
 
 const BASE = 'https://openlibrary.org'
 const SEARCH_FIELDS =
-  'key,title,author_name,author_key,cover_i,cover_edition_key,first_publish_year,ratings_average,ratings_count,want_to_read_count,subject'
+  'key,title,author_name,author_key,cover_i,cover_edition_key,first_publish_year,ratings_average,ratings_count,want_to_read_count,subject,language'
 const HOUR = 60 * 60
 
 function toCandidate(doc: unknown, trending: boolean): Candidate | null {
@@ -33,13 +33,14 @@ function toCandidate(doc: unknown, trending: boolean): Candidate | null {
     ratingsCount: num(d.ratings_count) ?? 0,
     wantToRead: num(d.want_to_read_count) ?? 0,
     subjects: strings(d.subject).slice(0, 60),
+    languages: strings(d.language).slice(0, 10),
     trending,
   }
 }
 
 export interface DiscoverQuery {
   q: string
-  sort: 'rating' | 'want_to_read' | 'trending'
+  sort: 'rating' | 'want_to_read' | 'trending' | 'new' | 'editions'
   limit: number
   trending: boolean
 }
