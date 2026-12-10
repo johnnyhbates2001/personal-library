@@ -91,7 +91,8 @@ describe('importing', () => {
     const dune = book({ title: 'Dune', isbn13: '9780441172719', rating: 5, finishedAt: '2023-05-01' })
     const first = await run(alex, [dune, { ...dune }])
     expect(first.body.results.map((r) => r.outcome)).toEqual(['updated', 'unchanged'])
-    expect(calls).toEqual([])
+    // No book lookups (background author-country checks on Wikidata may run).
+    expect(calls.filter((c) => !c.startsWith('https://query.wikidata.org/'))).toEqual([])
     const reader = (await api<BookDetail>(alex, 'GET', `/api/library/books/${editionId}`)).body.readers[0]
     expect(reader).toMatchObject({ status: 'read', rating: 2, finishedAt: Date.UTC(2023, 4, 1, 12) })
 

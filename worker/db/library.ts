@@ -1,3 +1,4 @@
+import { NO_LOCATION } from '../../shared/api'
 import type {
   Copy,
   HouseholdPresence,
@@ -20,6 +21,7 @@ interface CopyRow {
   lent_at?: number | null
   lent_by_user_id?: string | null
   loan_note?: string | null
+  location?: string | null
 }
 
 const toCopy = (r: CopyRow): Copy => ({
@@ -27,13 +29,14 @@ const toCopy = (r: CopyRow): Copy => ({
   ownerUserId: r.owner_user_id,
   addedByUserId: r.added_by_user_id,
   addedAt: r.added_at,
+  location: r.location ?? null,
   loan: r.loan_id ? { id: r.loan_id, borrower: r.borrower!, lentAt: r.lent_at!, lentByUserId: r.lent_by_user_id ?? null, note: r.loan_note ?? null } : null,
 })
 
 export async function listCopies(db: D1Database, householdId: string, editionId: string): Promise<Copy[]> {
   const { results } = await db
     .prepare(
-      `SELECT li.id, li.owner_user_id, li.added_by_user_id, li.added_at,
+      `SELECT li.id, li.owner_user_id, li.added_by_user_id, li.added_at, li.location,
          l.id AS loan_id, l.borrower, l.lent_at, l.lent_by_user_id, l.note AS loan_note
        FROM library_items li
        LEFT JOIN loans l ON l.copy_id = li.id AND l.returned_at IS NULL
@@ -46,7 +49,7 @@ export async function listCopies(db: D1Database, householdId: string, editionId:
 
 export async function getCopy(db: D1Database, householdId: string, copyId: string) {
   return db
-    .prepare('SELECT id, edition_id, owner_user_id, added_by_user_id, added_at FROM library_items WHERE id = ? AND household_id = ?')
+    .prepare('SELECT id, edition_id, owner_user_id, added_by_user_id, added_at, location FROM library_items WHERE id = ? AND household_id = ?')
     .bind(copyId, householdId)
     .first<CopyRow & { edition_id: string }>()
 }
@@ -99,6 +102,8 @@ export interface LibraryQuery {
   search: string
   owner: { kind: 'all' } | { kind: 'ours' } | { kind: 'lent' } | { kind: 'user'; userId: string }
   status: StatusFilter
+  /** A place (any case), or NO_LOCATION for copies with none. */
+  location?: string | null
   sort: LibrarySort
   offset: number
   limit: number
@@ -124,6 +129,10 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
   if (query.owner.kind === 'ours') having = 'HAVING SUM(li.owner_user_id IS NULL) > 0'
   else if (query.owner.kind === 'user') having = `HAVING SUM(li.owner_user_id = ${param(query.owner.userId)}) > 0`
   else if (query.owner.kind === 'lent') having = 'HAVING SUM(EXISTS (SELECT 1 FROM loans l WHERE l.copy_id = li.id AND l.returned_at IS NULL)) > 0'
+  if (query.location) {
+    const where = query.location === NO_LOCATION ? 'li.location IS NULL' : `li.location = ${param(query.location)} COLLATE NOCASE`
+    having = `${having ? `${having} AND` : 'HAVING'} SUM(${where}) > 0`
+  }
 
   const title = effective('title')
   const authors = effective('authors_text')
@@ -133,6 +142,7 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
     const digits = query.search.replace(/[\s-]/g, '')
     conditions.push(
       `(${title} LIKE ${like} ESCAPE '\\' OR ${authors} LIKE ${like} ESCAPE '\\'` +
+        ` OR EXISTS (SELECT 1 FROM library_items sl WHERE sl.household_id = ?1 AND sl.edition_id = he.edition_id AND sl.location LIKE ${like} ESCAPE '\\')` +
         (/^\d{10,13}X?$/i.test(digits) ? ` OR e.isbn_13 = ${param(digits)} OR e.isbn_10 = ${param(digits.toUpperCase())}` : '') +
         ')',
     )
@@ -158,7 +168,7 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
   const base = `
     WITH he AS (
       SELECT li.edition_id, MIN(li.added_at) AS added_at,
-        json_group_array(json_object('id', li.id, 'ownerUserId', li.owner_user_id,
+        json_group_array(json_object('id', li.id, 'ownerUserId', li.owner_user_id, 'location', li.location,
           'lentTo', (SELECT l.borrower FROM loans l WHERE l.copy_id = li.id AND l.returned_at IS NULL))) AS copies
       FROM library_items li
       WHERE li.household_id = ?1
@@ -209,4 +219,22 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
     }),
   )
   return { books, total: (count.results[0]?.total as number) ?? 0 }
+}
+
+/** Tidies a place name: one space between words, at most 80 characters, empty = none. */
+export function cleanLocation(value: string | null | undefined): string | null {
+  const text = (value ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return text || null
+}
+
+/** A tidied place, spelled the way the household already spells it
+ *  ("living room" files with "Living room"). */
+export async function householdPlace(db: D1Database, householdId: string, value: string | null | undefined): Promise<string | null> {
+  const place = cleanLocation(value)
+  if (!place) return null
+  const known = await db
+    .prepare('SELECT location FROM library_items WHERE household_id = ? AND location = ? COLLATE NOCASE LIMIT 1')
+    .bind(householdId, place)
+    .first<{ location: string }>()
+  return known?.location ?? place
 }

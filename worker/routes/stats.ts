@@ -1,6 +1,8 @@
 import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { getStats, setGoal } from '../services/stats'
+import { getCountries } from '../services/countries'
+import { requiredId } from '../lib/validate'
 
 function parseYear(value: unknown): number {
   const year = typeof value === 'string' ? Number(value) : value
@@ -23,4 +25,12 @@ export const handleSetGoal = withAuth(async ({ request, env, user }) => {
   if (body.target !== null && typeof body.target !== 'number') throw badRequest('target must be a number, or null to clear it.')
   await setGoal(env, user, year, body.target as number | null)
   return new Response(null, { status: 204 })
+})
+
+export const handleGetCountries = withAuth(async ({ env, url, user }) => {
+  const scope = url.searchParams.get('scope') ?? 'me'
+  if (scope === 'shelf') return json(await getCountries(env, user, { kind: 'shelf' }))
+  if (scope === 'me') return json(await getCountries(env, user, { kind: 'read', userId: user.id }))
+  if (scope.startsWith('member:')) return json(await getCountries(env, user, { kind: 'read', userId: requiredId(scope.slice(7), 'scope') }))
+  throw badRequest('Unknown scope.')
 })

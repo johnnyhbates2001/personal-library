@@ -178,3 +178,96 @@ export async function seriesMembers(qid: string, ctx: ProviderContext): Promise<
   })
   return { name, members }
 }
+
+// ─── Where authors are from ──────────────────────────────────────────────────────
+
+export interface AuthorCountry {
+  /** ISO 3166-1 numeric, e.g. "826" (as world maps key countries). */
+  code: string
+  name: string
+}
+
+interface PersonFacts {
+  citizenships: Map<string, string>
+  born: Map<string, string>
+}
+
+/** One country per author: their citizenship (the one matching where they were born,
+ *  if they have several), else the country they were born in. */
+function chooseCountry(facts: PersonFacts): AuthorCountry | null {
+  const [first] = facts.citizenships
+  for (const [code, name] of facts.citizenships) if (facts.born.has(code)) return { code, name }
+  if (first) return { code: first[0], name: first[1] }
+  const [born] = facts.born
+  return born ? { code: born[0], name: born[1] } : null
+}
+
+const COUNTRY_FACTS = `
+  OPTIONAL { ?person wdt:P27 ?c . ?c wdt:P299 ?cIso . OPTIONAL { ?c rdfs:label ?cName FILTER(LANG(?cName) = "en") } }
+  OPTIONAL { ?person wdt:P19/wdt:P17 ?b . ?b wdt:P299 ?bIso . OPTIONAL { ?b rdfs:label ?bName FILTER(LANG(?bName) = "en") } }`
+
+function collect(rows: Binding[], keyOf: (row: Binding) => string | null): Map<string, PersonFacts> {
+  const people = new Map<string, PersonFacts>()
+  for (const row of rows) {
+    const key = keyOf(row)
+    if (!key) continue
+    const facts = people.get(key) ?? { citizenships: new Map(), born: new Map() }
+    const iso = (v: string | undefined) => (v && /^\d{3}$/.test(v) ? v : null)
+    const c = iso(row.cIso?.value)
+    const b = iso(row.bIso?.value)
+    if (c && row.cName?.value) facts.citizenships.set(c, row.cName.value)
+    if (b && row.bName?.value) facts.born.set(b, row.bName.value)
+    people.set(key, facts)
+  }
+  return people
+}
+
+/**
+ * Countries for authors, keyed by `key`. Matched by Open Library author id, then by
+ * exact name among people credited with a work on Wikidata. Authors Wikidata
+ * doesn't know are left out.
+ */
+export async function authorCountries(authors: { key: string; olId: string | null; name: string }[], ctx: ProviderContext): Promise<Map<string, AuthorCountry | null>> {
+  const found = new Map<string, AuthorCountry | null>()
+  const withId = authors.filter((a) => a.olId && /^OL\d+A$/.test(a.olId))
+  if (withId.length) {
+    const rows = await sparql(
+      `SELECT ?ol ?cIso ?cName ?bIso ?bName WHERE {
+         VALUES ?ol { ${withId.map((a) => literal(a.olId!)).join(' ')} }
+         ?person wdt:P648 ?ol .
+         ${COUNTRY_FACTS}
+       }`,
+      ctx,
+    )
+    const people = collect(rows, (row) => row.ol?.value ?? null)
+    for (const a of withId) {
+      const facts = people.get(a.olId!)
+      if (facts) found.set(a.key, chooseCountry(facts))
+    }
+  }
+  const byName = authors.filter((a) => !found.has(a.key) && a.name.length >= 3 && a.name.length <= 120)
+  if (byName.length) {
+    const names = [...new Set(byName.map((a) => a.name.trim()))]
+    const rows = await sparql(
+      `SELECT ?name ?person ?cIso ?cName ?bIso ?bName WHERE {
+         VALUES ?name { ${names.flatMap((n) => [`${literal(n)}@en`, `${literal(n)}@mul`]).join(' ')} }
+         ?person rdfs:label ?name ; wdt:P31 wd:Q5 .
+         FILTER EXISTS { ?work wdt:P50 ?person }
+         ${COUNTRY_FACTS}
+       }`,
+      ctx,
+    )
+    // Two different people with the same name: too ambiguous to guess.
+    const people = collect(rows, (row) => (row.name?.value && row.person?.value ? `${row.name.value.toLowerCase()}|${row.person.value}` : null))
+    const byLabel = new Map<string, PersonFacts[]>()
+    for (const [k, facts] of people) {
+      const label = k.split('|')[0]!
+      byLabel.set(label, [...(byLabel.get(label) ?? []), facts])
+    }
+    for (const a of byName) {
+      const matches = byLabel.get(a.name.trim().toLowerCase())
+      if (matches?.length === 1) found.set(a.key, chooseCountry(matches[0]!))
+    }
+  }
+  return found
+}

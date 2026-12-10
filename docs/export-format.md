@@ -79,11 +79,12 @@ author is the last resort.
 ## LibraryEntry
 
 ```json
-{ "book": "…ref…", "ownership": "mine", "addedAt": "2026-11-02T18:04:11.000Z" }
+{ "book": "…ref…", "ownership": "mine", "addedAt": "2026-11-02T18:04:11.000Z", "location": "Living room · shelf 2" }
 ```
 
 `ownership` is `"mine"` or `"ours"`. If the household has two copies of the same
-book, one yours and one shared, both entries appear.
+book, one yours and one shared, both entries appear. `location` is where the copy
+is kept, as you typed it, or `null`. Added in Folio 1.5.
 
 ## ReadingEntry
 

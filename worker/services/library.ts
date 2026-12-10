@@ -10,7 +10,7 @@ import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
 import { listHouseholdMembers } from '../db/users'
 import { getEditionForHousehold, FIELD_COLUMNS } from '../db/editions'
-import { getCopy, householdUserIdsWith, isInHouseholdLibrary, listCopies, listReaders } from '../db/library'
+import { getCopy, householdPlace, householdUserIdsWith, isInHouseholdLibrary, listCopies, listReaders } from '../db/library'
 import { forbidden, HttpError, notFound } from '../lib/http'
 import { newId } from '../lib/ids'
 import { authorSortKey } from '../providers/normalise'
@@ -88,6 +88,7 @@ export async function addToLibrary(
   editionId: string,
   owner: OwnerChoice,
   allowAnotherCopy: boolean,
+  location: string | null = null,
 ): Promise<AddToLibraryResponse> {
   const edition = await env.DB.prepare('SELECT id FROM editions WHERE id = ?').bind(editionId).first()
   if (!edition) throw notFound('We couldn’t find that book.')
@@ -102,6 +103,7 @@ export async function addToLibrary(
 
   const now = Date.now()
   const copyId = newId()
+  const place = await householdPlace(env.DB, user.householdId, location)
   const removeWishlist =
     ownerId === null
       ? env.DB.prepare('DELETE FROM wishlist_items WHERE edition_id = ? AND user_id IN (SELECT id FROM users WHERE household_id = ?)').bind(
@@ -113,8 +115,8 @@ export async function addToLibrary(
   try {
     await env.DB.batch([
       env.DB.prepare(
-        'INSERT INTO library_items (id, household_id, edition_id, owner_user_id, added_by_user_id, added_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      ).bind(copyId, user.householdId, editionId, ownerId, user.id, now, now),
+        'INSERT INTO library_items (id, household_id, edition_id, owner_user_id, added_by_user_id, added_at, updated_at, location) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      ).bind(copyId, user.householdId, editionId, ownerId, user.id, now, now, place),
       removeWishlist,
     ])
   } catch (error) {

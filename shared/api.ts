@@ -94,6 +94,8 @@ export interface Copy {
   addedAt: number
   /** Set while the copy is lent to someone outside the household. */
   loan: CopyLoan | null
+  /** Where it lives at home, e.g. "Living room · shelf 2". */
+  location: string | null
 }
 
 export interface CopyLoan {
@@ -131,7 +133,7 @@ export interface LibraryBook {
   coverUrl: string | null
   isbn13: string | null
   addedAt: number
-  copies: (Pick<Copy, 'id' | 'ownerUserId'> & { lentTo: string | null })[]
+  copies: (Pick<Copy, 'id' | 'ownerUserId' | 'location'> & { lentTo: string | null })[]
   pageCount: number | null
   series: string | null
   seriesNumber: string | null
@@ -167,6 +169,8 @@ export interface AddToLibraryRequest {
   owner: OwnerChoice
   /** Add even if the household already has a copy owned by someone else. */
   allowAnotherCopy?: boolean
+  /** Where the copy will live. */
+  location?: string | null
 }
 
 export interface AddToLibraryResponse {
@@ -386,4 +390,56 @@ export interface StatsResponse {
   allTime: { booksRead: number; pagesRead: number }
   /** Your housemates' totals for the same year (their reading is visible to you). */
   household: { memberId: string; booksRead: number; pagesRead: number }[]
+}
+
+// ─── Locations ───────────────────────────────────────────────────────────────────
+
+export interface LocationsResponse {
+  /** Places the household has used, with how many copies are there, most used first. */
+  locations: { name: string; count: number }[]
+  /** Copies with no place recorded. */
+  unplaced: number
+}
+
+/** "No place recorded", as a library location filter. */
+export const NO_LOCATION = '__none__'
+
+// ─── Pick our next read ──────────────────────────────────────────────────────────
+
+export type PickLength = 'any' | 'short' | 'medium' | 'long'
+
+export interface PickedBook {
+  editionId: string
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  pageCount: number | null
+  series: string | null
+  seriesNumber: string | null
+  /** Where its copies are (lent copies aren't counted). */
+  locations: string[]
+  inMyUpNext: boolean
+}
+
+export interface PickResponse {
+  book: PickedBook | null
+  /** How many books matched the filters. */
+  matches: number
+}
+
+// ─── Around the world ────────────────────────────────────────────────────────────
+
+export interface CountryBooks {
+  /** ISO 3166-1 numeric, e.g. "826". */
+  code: string
+  name: string
+  books: { editionId: string; title: string; authors: string | null; coverUrl: string | null }[]
+}
+
+export interface CountriesResponse {
+  /** Most books first. A book by authors from two countries counts in both. */
+  countries: CountryBooks[]
+  /** Books whose authors' countries aren't known (yet). */
+  unknown: number
+  total: number
 }

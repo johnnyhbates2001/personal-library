@@ -1,10 +1,11 @@
-import { EDITABLE_FIELDS, MAX_RATING, READING_STATUSES, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type StatusFilter } from '../../shared/api'
+import { EDITABLE_FIELDS, MAX_RATING, READING_STATUSES, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type PickLength, type StatusFilter } from '../../shared/api'
 import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { oneOf, optionalPositiveInt, optionalString, optionalUrl, requiredId, requiredString } from '../lib/validate'
 import { queryLibrary, type LibraryQuery } from '../db/library'
 import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setProgress, setRating, setReadingStatus, updateBookDetails } from '../services/library'
 import { getSeriesForBook, maybeEnrich } from '../services/series'
+import { listLocations, pickNextRead, setCopyLocation } from '../services/shelf'
 
 const PAGE_SIZE_MAX = 120
 
@@ -35,6 +36,7 @@ export const handleListLibrary = withAuth(async ({ env, ctx, url, user }) => {
     owner,
     status: oneOf<StatusFilter>(p.get('status') ?? 'all', 'status', ['all', ...READING_STATUSES]),
     sort: oneOf<LibrarySort>(p.get('sort') ?? 'added', 'sort', ['added', 'title', 'author', 'series']),
+    location: p.get('location')?.trim().slice(0, 80) || null,
     offset,
     limit,
   })
@@ -46,7 +48,7 @@ export const handleListLibrary = withAuth(async ({ env, ctx, url, user }) => {
 
 export const handleAddToLibrary = withAuth(async ({ request, env, user }) => {
   const body = await readJsonObject(request)
-  const result = await addToLibrary(env, user, requiredId(body.editionId, 'editionId'), parseOwnerChoice(body.owner ?? 'me'), body.allowAnotherCopy === true)
+  const result = await addToLibrary(env, user, requiredId(body.editionId, 'editionId'), parseOwnerChoice(body.owner ?? 'me'), body.allowAnotherCopy === true, optionalString(body.location, 'Location', 80) ?? null)
   return json(result, { status: 201 })
 })
 
@@ -120,4 +122,32 @@ export const handleRemoveCopy = withAuth(async ({ env, params, user }) => {
 export const handleChangeCopyOwner = withAuth(async ({ request, env, params, user }) => {
   const body = await readJsonObject(request)
   return json(await changeCopyOwner(env, user, requiredId(params.copyId, 'copyId'), parseOwnerChoice(body.owner)))
+})
+
+// ─── Where's that book, and picking the next read ─────────────────────────────────
+
+export const handleSetCopyLocation = withAuth(async ({ request, env, params, user }) => {
+  const body = await readJsonObject(request)
+  if (body.location === undefined) throw badRequest('location is required (null to clear it).')
+  return json(await setCopyLocation(env, user, requiredId(params.copyId, 'copyId'), optionalString(body.location, 'Location', 80) ?? null))
+})
+
+export const handleListLocations = withAuth(async ({ env, user }) => json(await listLocations(env, user)))
+
+export const handlePickNextRead = withAuth(async ({ env, url, user }) => {
+  const p = url.searchParams
+  const exclude = (p.get('exclude') ?? '')
+    .split(',')
+    .map((id) => id.trim())
+    .filter(Boolean)
+    .slice(0, 100)
+    .map((id) => requiredId(id, 'exclude'))
+  return json(
+    await pickNextRead(env, user, {
+      who: oneOf<'me' | 'both'>(p.get('who') ?? 'me', 'who', ['me', 'both']),
+      length: oneOf<PickLength>(p.get('length') ?? 'any', 'length', ['any', 'short', 'medium', 'long']),
+      location: p.get('location')?.trim().slice(0, 80) || null,
+      exclude,
+    }),
+  )
 })

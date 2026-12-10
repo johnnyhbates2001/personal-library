@@ -13,13 +13,16 @@ import {
   handleUpdateBook,
   handleGetSeries,
   handleSetProgress,
+  handleSetCopyLocation,
+  handleListLocations,
+  handlePickNextRead,
 } from './routes/library'
 import { handleAddUpNext, handleGetUpNext, handleRemoveUpNext, handleReorderUpNext } from './routes/upNext'
 import { handleAddWishlist, handleGetWishlist, handleMoveWishlistToLibrary, handleRemoveWishlist } from './routes/wishlist'
 import { handleImportOpenLibraryEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
 import { handleExport } from './routes/export'
 import { handleImport } from './routes/import'
-import { handleGetStats, handleSetGoal } from './routes/stats'
+import { handleGetCountries, handleGetStats, handleSetGoal } from './routes/stats'
 import { handleLendCopy, handleListLoans, handleReturnLoan } from './routes/loans'
 import { handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
 
@@ -40,6 +43,9 @@ router.put('/api/library/books/:editionId/rating', handleSetRating)
 router.put('/api/library/books/:editionId/progress', handleSetProgress)
 router.get('/api/library/books/:editionId/series', handleGetSeries)
 router.patch('/api/library/copies/:copyId', handleChangeCopyOwner)
+router.put('/api/library/copies/:copyId/location', handleSetCopyLocation)
+router.get('/api/library/pick', handlePickNextRead)
+router.get('/api/locations', handleListLocations)
 router.delete('/api/library/copies/:copyId', handleRemoveCopy)
 
 router.get('/api/up-next', handleGetUpNext)
@@ -63,6 +69,7 @@ router.get('/api/export', handleExport)
 router.post('/api/import', handleImport)
 router.get('/api/stats', handleGetStats)
 router.put('/api/stats/goal', handleSetGoal)
+router.get('/api/countries', handleGetCountries)
 router.get('/api/loans', handleListLoans)
 router.post('/api/library/copies/:copyId/loans', handleLendCopy)
 router.post('/api/loans/:loanId/return', handleReturnLoan)

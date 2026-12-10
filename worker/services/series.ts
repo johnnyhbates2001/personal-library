@@ -17,7 +17,7 @@ import { notFound } from '../lib/http'
 import { asArray, asRecord, getJson, type ProviderContext } from '../providers/http'
 import { cleanText } from '../providers/normalise'
 import { coverUrlFromId, olId } from '../providers/openLibrary'
-import { seriesForTitles, seriesForWorks, seriesMembers, surname, type SeriesMember } from '../providers/wikidata'
+import { authorCountries, seriesForTitles, seriesForWorks, seriesMembers, surname, type SeriesMember } from '../providers/wikidata'
 import { providerContext } from './catalog'
 
 const DAY = 86_400_000
@@ -87,14 +87,45 @@ export async function enrichWorks(env: Env, now = Date.now()): Promise<number> {
   return results.length
 }
 
+/** Looks up where authors are from, for those not checked recently. Returns how many were checked. */
+export async function enrichAuthors(env: Env, now = Date.now()): Promise<number> {
+  const { results } = await env.DB.prepare(
+    `SELECT id, name, ol_author_id FROM authors WHERE wikidata_checked_at IS NULL OR wikidata_checked_at < ?
+     ORDER BY wikidata_checked_at IS NOT NULL, wikidata_checked_at LIMIT 80`,
+  )
+    .bind(now - RECHECK_AFTER)
+    .all<{ id: string; name: string; ol_author_id: string | null }>()
+  if (!results.length) return 0
+  const countries = await authorCountries(
+    results.map((a) => ({ key: a.id, olId: a.ol_author_id, name: a.name })),
+    providerContext(env),
+  ).catch(() => null)
+  // Wikidata unreachable: try again next time.
+  if (!countries) return 0
+  await env.DB.batch(
+    results.map((a) => {
+      const c = countries.get(a.id) ?? null
+      return env.DB.prepare('UPDATE authors SET country_code = ?, country_name = ?, wikidata_checked_at = ? WHERE id = ?').bind(c?.code ?? null, c?.name ?? null, now, a.id)
+    }),
+  )
+  return results.length
+}
+
 /** Runs enrichment in the background if there's anything to do (at most every two minutes). */
 export async function maybeEnrich(env: Env, ctx: ExecutionContext): Promise<void> {
-  const pending = await env.DB.prepare('SELECT 1 AS ok FROM works WHERE ol_work_id IS NOT NULL AND (enriched_at IS NULL OR enriched_at < ?) LIMIT 1')
-    .bind(Date.now() - RECHECK_AFTER)
-    .first()
-  if (!pending) return
+  const since = Date.now() - RECHECK_AFTER
+  const [works, authors] = await env.DB.batch<{ ok: number }>([
+    env.DB.prepare('SELECT 1 AS ok FROM works WHERE ol_work_id IS NOT NULL AND (enriched_at IS NULL OR enriched_at < ?) LIMIT 1').bind(since),
+    env.DB.prepare('SELECT 1 AS ok FROM authors WHERE wikidata_checked_at IS NULL OR wikidata_checked_at < ? LIMIT 1').bind(since),
+  ])
+  if (!works!.results.length && !authors!.results.length) return
   if (!(await hitRateLimit(env, 'enrich-works', 1, 120))) return
-  ctx.waitUntil(enrichWorks(env).catch((e) => console.error('enrichWorks failed', e)))
+  ctx.waitUntil(
+    Promise.all([
+      works!.results.length ? enrichWorks(env).catch((e) => console.error('enrichWorks failed', e)) : null,
+      authors!.results.length ? enrichAuthors(env).catch((e) => console.error('enrichAuthors failed', e)) : null,
+    ]),
+  )
 }
 
 // ─── Series lists ────────────────────────────────────────────────────────────────

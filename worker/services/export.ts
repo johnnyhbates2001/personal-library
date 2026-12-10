@@ -16,7 +16,7 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
   const household = await getHousehold(db, user.householdId)
   const [copies, reading, upNext, wishlist, loans] = await db.batch<Record<string, unknown>>([
       db
-        .prepare('SELECT edition_id, owner_user_id, added_at FROM library_items WHERE household_id = ? AND (owner_user_id = ? OR owner_user_id IS NULL) ORDER BY added_at')
+        .prepare('SELECT edition_id, owner_user_id, added_at, location FROM library_items WHERE household_id = ? AND (owner_user_id = ? OR owner_user_id IS NULL) ORDER BY added_at')
         .bind(user.householdId, user.id),
       db
         .prepare(
@@ -85,6 +85,7 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
       book: r.edition_id as string,
       ownership: r.owner_user_id === null ? ('ours' as const) : ('mine' as const),
       addedAt: iso(r.added_at as number)!,
+      location: (r.location as string | null) ?? null,
     })),
     reading: reading.results.map((r) => ({
       book: r.edition_id as string,
