@@ -5,4 +5,6 @@ export interface Env {
   GOOGLE_BOOKS_API_KEY?: string
   /** Optional. A URL or email included in the User-Agent sent to Open Library. */
   OPENLIBRARY_CONTACT?: string
+  /** Optional: adds the current NYT bestseller lists to recommendations. */
+  NYT_API_KEY?: string
 }

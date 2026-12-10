@@ -5,6 +5,7 @@ import type { SessionUser } from '../db/users'
 import { clearMiss, findEditionIdBy, getEditionForHousehold, isRecentMiss, recordMiss, saveEdition } from '../db/editions'
 import { HttpError, notFound } from '../lib/http'
 import { enforceRateLimit } from '../lib/rateLimit'
+import { cached as edgeCached } from '../lib/edgeCache'
 import { getHouseholdPresence } from '../db/library'
 import { ProviderError, type ProviderContext } from '../providers/http'
 import {
@@ -145,15 +146,7 @@ export async function importOpenLibraryEdition(env: Env, user: SessionUser, olEd
 
 const SEARCH_TTL_SECONDS = 60 * 60
 
-async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
-  const cache = (caches as unknown as { default: Cache }).default
-  const request = new Request(`https://folio-cache.internal/${key}`)
-  const hit = await cache.match(request)
-  if (hit) return (await hit.json()) as T
-  const value = await load()
-  await cache.put(request, Response.json(value, { headers: { 'Cache-Control': `public, max-age=${SEARCH_TTL_SECONDS}` } }))
-  return value
-}
+const cached = <T>(key: string, load: () => Promise<T>) => edgeCached(key, SEARCH_TTL_SECONDS, load)
 
 export async function searchWorks(env: Env, user: SessionUser, query: string, field: SearchField): Promise<WorkSearchResult[]> {
   const q = query.trim().replace(/\s+/g, ' ')

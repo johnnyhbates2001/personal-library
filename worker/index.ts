@@ -8,13 +8,15 @@ import {
   handleGetBook,
   handleListLibrary,
   handleRemoveCopy,
-  handleSetStatus, handleSetRating,
+  handleSetRating,
+  handleSetStatus,
   handleUpdateBook,
 } from './routes/library'
 import { handleAddUpNext, handleGetUpNext, handleRemoveUpNext, handleReorderUpNext } from './routes/upNext'
 import { handleAddWishlist, handleGetWishlist, handleMoveWishlistToLibrary, handleRemoveWishlist } from './routes/wishlist'
 import { handleImportOpenLibraryEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
 import { handleExport } from './routes/export'
+import { handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
 
 const router = new Router()
 
@@ -50,6 +52,10 @@ router.post('/api/books/openlibrary/:editionId', handleImportOpenLibraryEdition)
 router.post('/api/books/manual', handleManualBook)
 
 router.get('/api/export', handleExport)
+
+router.get('/api/recommendations', handleGetRecommendations)
+router.post('/api/recommendations/refresh', handleRefreshRecommendations)
+router.post('/api/recommendations/:workId/dismiss', handleDismissRecommendation)
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 

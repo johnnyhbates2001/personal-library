@@ -161,8 +161,20 @@ export async function saveEdition(db: D1Database, input: NewEditionInput): Promi
   if (input.openLibraryWorkId) {
     statements.push(
       db
-        .prepare('INSERT INTO works (id, title, ol_work_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
-        .bind(newId(), input.workTitle ?? input.title, input.openLibraryWorkId, now, now),
+        .prepare(
+          `INSERT INTO works (id, title, ol_work_id, subjects, subjects_fetched_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+           ON CONFLICT (ol_work_id) DO UPDATE SET
+             subjects = COALESCE(works.subjects, excluded.subjects),
+             subjects_fetched_at = COALESCE(works.subjects_fetched_at, excluded.subjects_fetched_at)`,
+        )
+        .bind(
+          newId(),
+          input.workTitle ?? input.title,
+          input.openLibraryWorkId,
+          input.subjects ? JSON.stringify(input.subjects) : null,
+          input.subjects ? now : null,
+          now,
+        ),
     )
   }
 

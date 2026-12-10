@@ -227,3 +227,41 @@ export interface WishlistResponse {
   mine: WishlistEntry[]
   others: { member: Member; entries: WishlistEntry[] }[]
 }
+
+// ─── Recommendations ("Discover") ────────────────────────────────────────────────
+
+/** A book suggested from Open Library: not in Folio yet. */
+export interface RecommendedBook {
+  /** Open Library work id (e.g. "OL27482W"): opens the edition chooser. */
+  workId: string
+  /** An Open Library edition to add in one tap, when Open Library names one. */
+  openLibraryEditionId: string | null
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  year: number | null
+  /** Why it was picked, e.g. "Because you loved The Hobbit". */
+  reason: string
+  badge: 'trending' | 'bestseller' | null
+}
+
+/** A book on the household shelf that a housemate rated highly and you haven't read. */
+export interface HouseholdPick {
+  editionId: string
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  memberId: string
+  rating: number
+}
+
+export interface RecommendationsResponse {
+  picks: RecommendedBook[]
+  fromHousehold: HouseholdPick[]
+  /** When the picks were last worked out (ms), or null if never. */
+  generatedAt: number | null
+  /** False until you've rated or read something: picks are then just popular books. */
+  personalised: boolean
+  /** New picks are being worked out in the background; ask again shortly. */
+  refreshing: boolean
+}

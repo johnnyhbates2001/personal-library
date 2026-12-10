@@ -28,6 +28,8 @@ export interface NormalisedEdition {
   openLibraryWorkId: string | null
   workTitle: string | null
   googleVolumeId: string | null
+  /** The work's Open Library subjects, as given (used for recommendations). */
+  subjects?: string[]
 }
 
 const MAX_DESCRIPTION = 6000

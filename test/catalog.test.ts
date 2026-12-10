@@ -29,6 +29,7 @@ const OL_WORK = {
   title: 'The Hobbit',
   description: { type: '/type/text', value: 'Bilbo Baggins is a hobbit who enjoys a comfortable life.' },
   authors: [{ author: { key: '/authors/OL26320A' } }],
+  subjects: ['Fantasy', 'Dragons', '  '],
 }
 const OL_AUTHOR = { key: '/authors/OL26320A', name: 'J.R.R. Tolkien' }
 const GOOGLE = {
@@ -90,6 +91,7 @@ describe('normalising provider data', () => {
       openLibraryWorkId: 'OL262758W',
       workTitle: 'The Hobbit',
       googleVolumeId: null,
+      subjects: ['Fantasy', 'Dragons'],
     })
   })
 

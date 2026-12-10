@@ -84,7 +84,16 @@ export function normaliseOpenLibraryEdition(
     openLibraryWorkId: olId(workKey, 'W'),
     workTitle: cleanText(work?.title),
     googleVolumeId: null,
+    subjects: work ? workSubjects(work) : undefined,
   }
+}
+
+/** A work's subjects, cleaned and capped. */
+export function workSubjects(work: Record<string, unknown>): string[] {
+  return asArray(work.subjects)
+    .map((s) => cleanText(s, 120))
+    .filter((s): s is string => !!s)
+    .slice(0, 40)
 }
 
 async function fetchAuthorNames(keys: string[], ctx: ProviderContext): Promise<Map<string, string>> {
