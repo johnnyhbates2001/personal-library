@@ -25,6 +25,8 @@ const ManualEntryScreen = lazy(() => import('./screens/ManualEntryScreen'))
 const DiscoverScreen = lazy(() => import('./screens/DiscoverScreen'))
 const StatsScreen = lazy(() => import('./screens/StatsScreen'))
 const ImportScreen = lazy(() => import('./screens/ImportScreen'))
+// Brings the world map (d3-geo and a 100 KB atlas).
+const WorldScreen = lazy(() => import('./screens/WorldScreen'))
 
 const TAB_PATHS = new Set(['/', '/up-next', '/wishlist', '/settings'])
 
@@ -101,6 +103,7 @@ const router = createBrowserRouter([
       { path: '/add/manual', element: <ManualEntryScreen /> },
       { path: '/discover', element: <DiscoverScreen /> },
       { path: '/stats', element: <StatsScreen /> },
+      { path: '/world', element: <WorldScreen /> },
       { path: '/import', element: <ImportScreen /> },
       { path: '*', element: <NotFoundScreen /> },
     ],
