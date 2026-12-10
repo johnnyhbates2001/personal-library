@@ -98,8 +98,14 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   rating, or year first published. The year is the household's corrected date if
   there is one, else Open Library's first publication year for the book, else the
   edition's date, so a 1991 reprint of Pride and Prejudice sorts under 1813.
-- **Shelf view.** The library can show covers or a bookshelf of spines, sized by page
-  count. The choice is remembered on each phone.
+- **Shelf view.** The library can show covers or a bookshelf of spines. A spine's
+  thickness follows the page count and its colour comes from the cover (darkened
+  where needed so the lettering stays readable). The title runs from the top and the
+  author's surname sits at the foot. The choice of view is remembered on each phone.
+- **More like this.** A book's page suggests related books: first those already in
+  the household (on the shelf, or read by one of you) by the same author or sharing
+  subjects, then well-rated books from Open Library. Each says why ("Also by…",
+  "Also about…").
 - **Lending.** Mark a copy as lent to a friend, with an optional note, and mark it
   returned later. Lent books show a badge, and the **Lent out** filter lists them.
   Either of you can lend or take back any copy on the household shelf.
@@ -107,7 +113,11 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   reading goal, books per month, your ratings, favourite authors and subjects, and
   your housemate's totals. A book counts in the year you finished it, in your own time
   zone. Pages come from each edition's page count, or, when an edition has none, from
-  Open Library's typical page count for the book.
+  Open Library's typical page count for the book. A calendar marks the days you
+  started or finished a book (tap a day, or show them as a list). Below that, **Your
+  library** shows the shelf at a glance: how many books and copies, how much of it
+  each of you has read, what you haven't read yet, special copies, the average
+  length and how many books were added that year.
 - **Import.** Bring in a Goodreads or StoryGraph export. See
   [Import from Goodreads or StoryGraph](#import-from-goodreads-or-storygraph).
 - **Wishlist.** Wish for a book in any edition straight from search, or for one
@@ -129,8 +139,8 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
 - **Discover.** Personal book suggestions. They are worked out from each person's
   ratings, reading and wishlist, using free Open Library data: books your housemate
   loved that you haven't read, books you and your housemate would both like, more by
-  authors you rated highly, and the best and currently popular books in your
-  favourite subjects. Each pick says why it was
+  authors you rated highly, new books from authors you like, and the best and
+  currently popular books in your favourite subjects. Each pick says why it was
   chosen. Tap **Want to read** to add it to your wishlist, or ✕ so it's never
   suggested again. No paid APIs or AI are involved. See [How Discover works](#how-discover-works).
 - **Export.** You can download a versioned JSON file of your data at any time. See
@@ -467,6 +477,13 @@ Nothing here costs money or uses AI services.
 
 Books your housemate rated ★4–5 that you haven't read come straight from the
 database, so they're always up to date.
+
+**New from authors you like** looks at your four favourite authors' books first
+published this year or last. It keeps books in your languages and leaves out
+reissues (illustrated editions, box sets, anniversary editions), titles the author
+had already published, and anything you have or have wished for or dismissed. New
+finds put a dot on the Discover button until you've seen them, and they drop off
+after about two years.
 
 **For you and your housemate** weighs books against both of your tastes: books on
 the shelf neither of you has started, and both people's stored picks (which keep
