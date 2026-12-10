@@ -21,6 +21,9 @@ export interface ImportBook {
   pageCount: number | null
   publisher: string | null
   year: number | null
+  /** From the title, e.g. "(Mistborn, #1)" on Goodreads. */
+  series: string | null
+  seriesNumber: string | null
 }
 
 export type ImportSource = 'goodreads' | 'storygraph'
@@ -106,9 +109,11 @@ function numberFrom(value: string | undefined, min: number, max: number): number
   return Number.isInteger(n) && n >= min && n <= max ? n : null
 }
 
-/** "Mistborn (Mistborn, #1)" to "Mistborn": Goodreads adds the series to titles. */
-export function stripSeries(title: string): string {
-  return title.replace(/\s*\([^()]*#\s*[\d.]+[^()]*\)\s*$/, '').trim() || title
+/** "Mistborn: The Final Empire (Mistborn, #1)": Goodreads puts the series in the title. */
+export function splitSeries(raw: string): { title: string; series: string | null; seriesNumber: string | null } {
+  const m = raw.match(/^(.*?)\s*\(([^()]*?)[,;]?\s*#\s*(\d{1,4}(?:\.\d{1,2})?)[^()]*\)\s*$/)
+  if (!m || !m[1].trim()) return { title: raw, series: null, seriesNumber: null }
+  return { title: m[1].trim(), series: m[2].trim().slice(0, 200) || null, seriesNumber: m[2].trim() ? m[3] : null }
 }
 
 function joinNames(...lists: (string | undefined)[]): string | null {
@@ -147,7 +152,8 @@ export function parseImport(text: string): ParsedImport {
       skipped++
       continue
     }
-    const title = stripSeries(rawTitle).slice(0, 500)
+    const { title: bare, series, seriesNumber } = splitSeries(rawTitle)
+    const title = bare.slice(0, 500)
     if (isGoodreads) {
       books.push({
         title,
@@ -160,6 +166,8 @@ export function parseImport(text: string): ParsedImport {
         pageCount: numberFrom(get('Number of Pages'), 1, 50_000),
         publisher: clean(get('Publisher'))?.slice(0, 300) ?? null,
         year: numberFrom(get('Original Publication Year'), 1, 3000) ?? numberFrom(get('Year Published'), 1, 3000),
+        series,
+        seriesNumber,
       })
     } else {
       books.push({
@@ -173,6 +181,8 @@ export function parseImport(text: string): ParsedImport {
         pageCount: null,
         publisher: null,
         year: null,
+        series,
+        seriesNumber,
       })
     }
   }

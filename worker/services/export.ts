@@ -21,7 +21,7 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
       db
         .prepare(
           // Your whole reading history, including books read but not owned.
-          'SELECT r.edition_id, r.status, r.started_at, r.finished_at, r.rating FROM reading_states r WHERE r.user_id = ?',
+          'SELECT r.edition_id, r.status, r.started_at, r.finished_at, r.rating, r.progress_page FROM reading_states r WHERE r.user_id = ?',
         )
         .bind(user.id),
       db.prepare('SELECT edition_id, position, added_at FROM up_next_entries WHERE user_id = ? ORDER BY position').bind(user.id),
@@ -60,6 +60,8 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
         language: edition.language,
         editionName: edition.editionName,
         coverUrl: edition.coverUrl,
+        series: edition.series,
+        seriesNumber: edition.seriesNumber,
         isbn13: edition.isbn13,
         isbn10: edition.isbn10,
         physicalFormat: edition.physicalFormat,
@@ -90,6 +92,7 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
       startedAt: iso(r.started_at as number | null),
       finishedAt: iso(r.finished_at as number | null),
       rating: (r.rating as number | null) ?? null,
+      progressPage: (r.progress_page as number | null) ?? null,
     })),
     upNext: upNext.results.map((r, index) => ({ book: r.edition_id as string, position: index + 1, addedAt: iso(r.added_at as number)! })),
     wishlist: wishlist.results.map((r) => ({ book: r.edition_id as string, addedAt: iso(r.added_at as number)! })),

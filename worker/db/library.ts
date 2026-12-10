@@ -8,7 +8,7 @@ import type {
   StatusFilter,
 } from '../../shared/api'
 import type { SessionUser } from './users'
-import { effective } from './editions'
+import { effective, PAGES_SQL } from './editions'
 
 interface CopyRow {
   id: string
@@ -59,13 +59,20 @@ export async function isInHouseholdLibrary(db: D1Database, householdId: string, 
 export async function listReaders(db: D1Database, householdId: string, editionId: string): Promise<ReaderState[]> {
   const { results } = await db
     .prepare(
-      `SELECT r.user_id, r.status, r.started_at, r.finished_at, r.rating FROM reading_states r
+      `SELECT r.user_id, r.status, r.started_at, r.finished_at, r.rating, r.progress_page FROM reading_states r
        JOIN users u ON u.id = r.user_id
        WHERE r.edition_id = ? AND u.household_id = ?`,
     )
     .bind(editionId, householdId)
-    .all<{ user_id: string; status: ReadingStatus; started_at: number | null; finished_at: number | null; rating: number | null }>()
-  return results.map((r) => ({ userId: r.user_id, status: r.status, startedAt: r.started_at, finishedAt: r.finished_at, rating: r.rating }))
+    .all<{ user_id: string; status: ReadingStatus; started_at: number | null; finished_at: number | null; rating: number | null; progress_page: number | null }>()
+  return results.map((r) => ({
+    userId: r.user_id,
+    status: r.status,
+    startedAt: r.started_at,
+    finishedAt: r.finished_at,
+    rating: r.rating,
+    progressPage: r.progress_page,
+  }))
 }
 
 /** Household members who have the edition in a per-user list. */
@@ -144,6 +151,8 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
     added: 'he.added_at DESC, he.edition_id',
     title: `${titleSort}, he.edition_id`,
     author: `${authorSort} COLLATE NOCASE, ${titleSort}, he.edition_id`,
+    // Books in a series together, in series order; the rest after, by title.
+    series: `${effective('series_name')} IS NULL, ${effective('series_name')} COLLATE NOCASE, CAST(${effective('series_number')} AS REAL), ${titleSort}, he.edition_id`,
   }[query.sort]
 
   const base = `
@@ -165,7 +174,8 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
 
   const columns = `
     he.edition_id, he.added_at, he.copies,
-    ${title} AS title, ${authors} AS authors, ${effective('cover_url')} AS cover_url, e.isbn_13, ${effective('page_count')} AS page_count,
+    ${title} AS title, ${authors} AS authors, ${effective('cover_url')} AS cover_url, e.isbn_13, ${PAGES_SQL} AS page_count,
+    ${effective('series_name')} AS series, ${effective('series_number')} AS series_number,
     (SELECT json_group_array(json_object('userId', r.user_id, 'status', r.status))
        FROM reading_states r JOIN users u ON u.id = r.user_id
        WHERE r.edition_id = he.edition_id AND u.household_id = ?1) AS readers,
@@ -190,6 +200,8 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
       coverUrl: (r.cover_url as string | null) ?? null,
       isbn13: (r.isbn_13 as string | null) ?? null,
       pageCount: (r.page_count as number | null) ?? null,
+      series: (r.series as string | null) ?? null,
+      seriesNumber: (r.series as string | null) ? ((r.series_number as string | null) ?? null) : null,
       addedAt: r.added_at as number,
       copies: JSON.parse(r.copies as string),
       readers: JSON.parse(r.readers as string),

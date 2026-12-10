@@ -6,7 +6,7 @@
 import type { StatsBook, StatsResponse } from '../../shared/api'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
-import { effective } from '../db/editions'
+import { effective, PAGES_SQL } from '../db/editions'
 import { badRequest } from '../lib/http'
 import { normaliseSubjects } from '../recommend/engine'
 
@@ -51,7 +51,7 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
   const { results } = await env.DB.prepare(
     `SELECT r.user_id, r.edition_id, r.finished_at, r.rating,
        ${effective('title')} AS title, ${effective('authors_text')} AS authors, ${effective('cover_url')} AS cover_url,
-       ${effective('page_count')} AS page_count, w.subjects,
+       ${PAGES_SQL} AS page_count, w.subjects,
        EXISTS (SELECT 1 FROM library_items li WHERE li.household_id = ?1 AND li.edition_id = e.id) AS owned
      FROM reading_states r
      JOIN users u ON u.id = r.user_id AND u.household_id = ?1

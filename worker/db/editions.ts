@@ -19,6 +19,8 @@ export interface EditionRow {
   edition_name: string | null
   physical_format: string | null
   cover_url: string | null
+  series_name: string | null
+  series_number: string | null
   ol_edition_id: string | null
   google_volume_id: string | null
   source: Edition['source']
@@ -37,6 +39,8 @@ export interface OverrideColumns {
   o_language: string | null
   o_edition_name: string | null
   o_cover_url: string | null
+  o_series_name: string | null
+  o_series_number: string | null
 }
 
 /** Maps API field names to their columns. */
@@ -51,6 +55,8 @@ export const FIELD_COLUMNS: Record<EditableField, { column: string; override: ke
   language: { column: 'language', override: 'o_language' },
   editionName: { column: 'edition_name', override: 'o_edition_name' },
   coverUrl: { column: 'cover_url', override: 'o_cover_url' },
+  series: { column: 'series_name', override: 'o_series_name' },
+  seriesNumber: { column: 'series_number', override: 'o_series_number' },
 }
 
 /**
@@ -62,12 +68,16 @@ export function effective(column: string): string {
   return `(CASE WHEN o.${column} IS NULL THEN e.${column} ELSE NULLIF(o.${column}, ${cleared}) END)`
 }
 
+/** Page count for stats and progress: the edition's, else Open Library's typical
+ *  count for the work. Assumes the alias `e` (and `o`, as for effective()). */
+export const PAGES_SQL = `COALESCE(${effective('page_count')}, (SELECT pw.page_count_median FROM works pw WHERE pw.id = e.work_id))`
+
 export const EDITION_SELECT = `
   SELECT e.*, w.ol_work_id AS work_ol_id,
     o.title AS o_title, o.subtitle AS o_subtitle, o.authors_text AS o_authors_text,
     o.publisher AS o_publisher, o.published_date AS o_published_date, o.page_count AS o_page_count,
     o.description AS o_description, o.language AS o_language, o.edition_name AS o_edition_name,
-    o.cover_url AS o_cover_url
+    o.cover_url AS o_cover_url, o.series_name AS o_series_name, o.series_number AS o_series_number
   FROM editions e
   LEFT JOIN works w ON w.id = e.work_id
   LEFT JOIN household_edition_overrides o ON o.household_id = ?1 AND o.edition_id = e.id`
@@ -84,6 +94,8 @@ function originalFields(row: EditionRow): EditableEditionFields {
     language: row.language,
     editionName: row.edition_name,
     coverUrl: row.cover_url,
+    series: row.series_name,
+    seriesNumber: row.series_number,
   }
 }
 
@@ -186,10 +198,14 @@ export async function saveEdition(db: D1Database, input: NewEditionInput): Promi
           id, work_id, isbn_13, isbn_10, title, subtitle, authors_text, author_sort, publisher,
           published_date, page_count, description, language, edition_name, physical_format,
           cover_url, ol_edition_id, google_volume_id, source, created_by_user_id, fetched_at,
-          created_at, updated_at
+          created_at, updated_at, series_name, series_number
         ) VALUES (
           ?1, (SELECT id FROM works WHERE ol_work_id = ?2), ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-          ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?22
+          ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?22,
+          -- The work's series, if Wikidata has already been asked; else what we were given.
+          COALESCE((SELECT series_name FROM works WHERE ol_work_id = ?2), ?23),
+          CASE WHEN (SELECT series_name FROM works WHERE ol_work_id = ?2) IS NOT NULL
+            THEN (SELECT series_number FROM works WHERE ol_work_id = ?2) ELSE ?24 END
         )`,
       )
       .bind(
@@ -215,6 +231,8 @@ export async function saveEdition(db: D1Database, input: NewEditionInput): Promi
         input.createdByUserId ?? null,
         input.source === 'manual' ? null : now,
         now,
+        input.series ?? null,
+        input.series ? (input.seriesNumber ?? null) : null,
       ),
   )
 

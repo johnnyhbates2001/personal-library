@@ -52,6 +52,9 @@ export interface EditableEditionFields {
   language: string | null
   editionName: string | null
   coverUrl: string | null
+  /** The series it belongs to ("Mistborn"), and its place in it ("1", "2.5"). */
+  series: string | null
+  seriesNumber: string | null
 }
 
 export const EDITABLE_FIELDS = [
@@ -65,6 +68,8 @@ export const EDITABLE_FIELDS = [
   'language',
   'editionName',
   'coverUrl',
+  'series',
+  'seriesNumber',
 ] as const satisfies readonly (keyof EditableEditionFields)[]
 
 export type EditableField = (typeof EDITABLE_FIELDS)[number]
@@ -106,13 +111,15 @@ export interface ReaderState {
   finishedAt: number | null
   /** 1–5 stars, or null when not rated. */
   rating: number | null
+  /** The page you're on, while reading (optional). */
+  progressPage: number | null
 }
 
 export const MAX_RATING = 5
 
 // ─── Library ─────────────────────────────────────────────────────────────────────
 
-export type LibrarySort = 'added' | 'title' | 'author'
+export type LibrarySort = 'added' | 'title' | 'author' | 'series'
 export type OwnerFilter = 'all' | 'mine' | 'ours' | 'lent' | `member:${string}`
 export type StatusFilter = 'all' | ReadingStatus
 
@@ -126,6 +133,8 @@ export interface LibraryBook {
   addedAt: number
   copies: (Pick<Copy, 'id' | 'ownerUserId'> & { lentTo: string | null })[]
   pageCount: number | null
+  series: string | null
+  seriesNumber: string | null
   /** Reading status for every household member who has one (absent = unread). */
   readers: Pick<ReaderState, 'userId' | 'status'>[]
   inMyUpNext: boolean
@@ -217,6 +226,8 @@ export interface UpNextEntry {
   authors: string | null
   coverUrl: string | null
   status: ReadingStatus
+  progressPage: number | null
+  pageCount: number | null
 }
 
 export interface UpNextResponse {
@@ -275,6 +286,34 @@ export interface RecommendationsResponse {
   personalised: boolean
   /** New picks are being worked out in the background; ask again shortly. */
   refreshing: boolean
+  /** The next book in series you've been reading. */
+  nextInSeries: SeriesBook[]
+}
+
+// ─── Series ──────────────────────────────────────────────────────────────────────
+
+/** One book of a series: in Folio (editionId) or only on Open Library (workId). */
+export interface SeriesBook {
+  series: string
+  /** Its place in the series ("1", "2.5"), when known. */
+  position: string | null
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  /** Set when the book is in Folio for this household (on the shelf or in someone's history). */
+  editionId: string | null
+  /** The Open Library work, to choose an edition of a book not in Folio. */
+  workId: string | null
+  /** An Open Library edition to add in one tap. */
+  openLibraryEditionId: string | null
+  owned: boolean
+  myStatus: ReadingStatus
+  onMyWishlist: boolean
+}
+
+export interface SeriesResponse {
+  name: string
+  books: SeriesBook[]
 }
 
 // ─── Lending ─────────────────────────────────────────────────────────────────────

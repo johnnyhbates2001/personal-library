@@ -34,7 +34,7 @@ export interface FolioExportV1 {
   /** Copies you own, and copies shared by the household ("ours"). */
   library: { book: string; ownership: 'mine' | 'ours'; addedAt: string }[]
   /** Your reading history: every book with a status or rating, owned or not. */
-  reading: { book: string; status: ReadingStatus; startedAt: string | null; finishedAt: string | null; rating: number | null }[]
+  reading: { book: string; status: ReadingStatus; startedAt: string | null; finishedAt: string | null; rating: number | null; progressPage: number | null }[]
   /** Your Up Next, in order (position 1 = read next). */
   upNext: { book: string; position: number; addedAt: string }[]
   wishlist: { book: string; addedAt: string }[]

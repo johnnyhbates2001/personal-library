@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseCsv, parseImport, stripSeries } from './importCsv'
+import { parseCsv, parseImport, splitSeries } from './importCsv'
 
 // Trimmed real export headers (Goodreads has more columns; these are the ones Folio reads).
 const GOODREADS = [
@@ -47,8 +47,10 @@ describe('Goodreads exports', () => {
       pageCount: 310,
       publisher: 'HarperCollins',
       year: 1937,
+      series: null,
+      seriesNumber: null,
     })
-    expect(parsed.books[1]).toMatchObject({ title: 'Mistborn: The Final Empire', isbn13: null, status: 'to-read', rating: null, owned: false })
+    expect(parsed.books[1]).toMatchObject({ title: 'Mistborn: The Final Empire', series: 'Mistborn', seriesNumber: '1', isbn13: null, status: 'to-read', rating: null, owned: false })
     expect(parsed.books[2]).toMatchObject({ title: 'Dune', isbn13: '9780441172719', status: 'reading', rating: 3, finishedAt: null, pageCount: null })
   })
 })
@@ -71,9 +73,9 @@ describe('other files', () => {
     expect(() => parseImport('')).toThrow(/Goodreads or StoryGraph/)
   })
 
-  it('strips series from titles', () => {
-    expect(stripSeries('The Way of Kings (The Stormlight Archive, #1)')).toBe('The Way of Kings')
-    expect(stripSeries('Leviathan Wakes (The Expanse #1.5)')).toBe('Leviathan Wakes')
-    expect(stripSeries('The Hobbit (Illustrated)')).toBe('The Hobbit (Illustrated)')
+  it('takes the series out of titles', () => {
+    expect(splitSeries('The Way of Kings (The Stormlight Archive, #1)')).toEqual({ title: 'The Way of Kings', series: 'The Stormlight Archive', seriesNumber: '1' })
+    expect(splitSeries('Leviathan Wakes (The Expanse #1.5)')).toEqual({ title: 'Leviathan Wakes', series: 'The Expanse', seriesNumber: '1.5' })
+    expect(splitSeries('The Hobbit (Illustrated)')).toEqual({ title: 'The Hobbit (Illustrated)', series: null, seriesNumber: null })
   })
 })

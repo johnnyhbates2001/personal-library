@@ -21,6 +21,8 @@ const book = (over: Partial<ImportBook>): ImportBook => ({
   pageCount: null,
   publisher: null,
   year: null,
+  series: null,
+  seriesNumber: null,
   ...over,
 })
 

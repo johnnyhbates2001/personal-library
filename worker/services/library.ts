@@ -174,6 +174,24 @@ export async function setRating(env: Env, user: SessionUser, editionId: string, 
   return getBookDetail(env, user, editionId, { force: true })
 }
 
+/** The page you're on. Setting one on a book you haven't started marks it as reading. */
+export async function setProgress(env: Env, user: SessionUser, editionId: string, page: number | null): Promise<BookDetail> {
+  await requireEdition(env, editionId)
+  const now = Date.now()
+  await env.DB.prepare(
+    `INSERT INTO reading_states (user_id, edition_id, status, started_at, progress_page, updated_at) VALUES (?1, ?2, 'reading', ?4, ?3, ?4)
+     ON CONFLICT (user_id, edition_id) DO UPDATE SET
+       progress_page = ?3,
+       started_at = CASE WHEN reading_states.status = 'unread' AND ?3 IS NOT NULL THEN ?4 ELSE reading_states.started_at END,
+       status = CASE WHEN reading_states.status = 'unread' AND ?3 IS NOT NULL THEN 'reading' ELSE reading_states.status END,
+       updated_at = ?4`,
+  )
+    .bind(user.id, editionId, page, now)
+    .run()
+  await tidyHistory(env, user, editionId)
+  return getBookDetail(env, user, editionId, { force: true })
+}
+
 export async function setReadingStatus(env: Env, user: SessionUser, editionId: string, status: ReadingStatus): Promise<BookDetail> {
   await requireEdition(env, editionId)
   const now = Date.now()
@@ -189,6 +207,7 @@ export async function setReadingStatus(env: Env, user: SessionUser, editionId: s
          WHEN excluded.status = 'read' AND reading_states.status != 'read' THEN ?4
          WHEN excluded.status = 'read' THEN reading_states.finished_at
          ELSE NULL END,
+       progress_page = CASE WHEN excluded.status = 'reading' THEN reading_states.progress_page END,
        status = excluded.status,
        updated_at = ?4`,
   )

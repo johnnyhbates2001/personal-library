@@ -1,7 +1,7 @@
 import type { ReadingStatus, UpNextEntry, UpNextResponse } from '../../shared/api'
 import type { Env } from '../env'
 import { listHouseholdMembers, type SessionUser } from '../db/users'
-import { effective } from '../db/editions'
+import { effective, PAGES_SQL } from '../db/editions'
 import { HttpError, notFound } from '../lib/http'
 
 async function entriesFor(db: D1Database, householdId: string, userId: string): Promise<UpNextEntry[]> {
@@ -9,7 +9,7 @@ async function entriesFor(db: D1Database, householdId: string, userId: string): 
     .prepare(
       `SELECT un.edition_id, un.position, un.added_at,
          ${effective('title')} AS title, ${effective('authors_text')} AS authors, ${effective('cover_url')} AS cover_url,
-         COALESCE(rs.status, 'unread') AS status
+         COALESCE(rs.status, 'unread') AS status, rs.progress_page, ${PAGES_SQL} AS page_count
        FROM up_next_entries un
        JOIN editions e ON e.id = un.edition_id
        LEFT JOIN household_edition_overrides o ON o.household_id = ?1 AND o.edition_id = un.edition_id
@@ -18,7 +18,7 @@ async function entriesFor(db: D1Database, householdId: string, userId: string): 
        ORDER BY un.position, un.added_at`,
     )
     .bind(householdId, userId)
-    .all<{ edition_id: string; position: number; added_at: number; title: string; authors: string | null; cover_url: string | null; status: ReadingStatus }>()
+    .all<{ edition_id: string; position: number; added_at: number; title: string; authors: string | null; cover_url: string | null; status: ReadingStatus; progress_page: number | null; page_count: number | null }>()
   return results.map((r) => ({
     editionId: r.edition_id,
     position: r.position,
@@ -27,6 +27,8 @@ async function entriesFor(db: D1Database, householdId: string, userId: string): 
     authors: r.authors,
     coverUrl: r.cover_url,
     status: r.status,
+    progressPage: r.status === 'reading' ? r.progress_page : null,
+    pageCount: r.page_count,
   }))
 }
 

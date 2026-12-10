@@ -4,6 +4,7 @@ import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { asRecord } from '../providers/http'
 import { importBooks } from '../services/import'
+import { maybeEnrich } from '../services/series'
 
 const STATUSES = new Set(['read', 'reading', 'to-read'])
 
@@ -29,15 +30,18 @@ function readBook(raw: unknown, i: number): ImportBook {
     pageCount: int(b.pageCount, 1, 50_000),
     publisher: text(b.publisher, 300),
     year: int(b.year, 1, 3000),
+    series: text(b.series, 200),
+    seriesNumber: text(b.series, 200) && typeof b.seriesNumber === 'string' && /^\d{1,4}(\.\d{1,2})?$/.test(b.seriesNumber) ? b.seriesNumber : null,
   }
 }
 
-export const handleImport = withAuth(async ({ request, env, user }) => {
+export const handleImport = withAuth(async ({ request, env, ctx, user }) => {
   const body = await readJsonObject(request)
   if (!Array.isArray(body.books) || body.books.length === 0 || body.books.length > MAX_IMPORT_BATCH) {
     throw badRequest(`Send between 1 and ${MAX_IMPORT_BATCH} books at a time.`)
   }
   const books = body.books.map(readBook)
   const response: ImportResponse = { results: await importBooks(env, user, books, body.addOwned === true) }
+  await maybeEnrich(env, ctx)
   return json(response)
 })

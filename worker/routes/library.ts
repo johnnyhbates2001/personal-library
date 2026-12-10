@@ -3,7 +3,8 @@ import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { oneOf, optionalPositiveInt, optionalString, optionalUrl, requiredId, requiredString } from '../lib/validate'
 import { queryLibrary, type LibraryQuery } from '../db/library'
-import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setRating, setReadingStatus, updateBookDetails } from '../services/library'
+import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setProgress, setRating, setReadingStatus, updateBookDetails } from '../services/library'
+import { getSeriesForBook, maybeEnrich } from '../services/series'
 
 const PAGE_SIZE_MAX = 120
 
@@ -16,7 +17,7 @@ export function parseOwnerChoice(value: unknown): OwnerChoice {
   throw badRequest('owner must be "me", "ours" or "member:<id>".')
 }
 
-export const handleListLibrary = withAuth(async ({ env, url, user }) => {
+export const handleListLibrary = withAuth(async ({ env, ctx, url, user }) => {
   const p = url.searchParams
   const ownerParam = p.get('owner') ?? 'all'
   let owner: LibraryQuery['owner']
@@ -33,10 +34,12 @@ export const handleListLibrary = withAuth(async ({ env, url, user }) => {
     search: (p.get('q') ?? '').trim().slice(0, 200),
     owner,
     status: oneOf<StatusFilter>(p.get('status') ?? 'all', 'status', ['all', ...READING_STATUSES]),
-    sort: oneOf<LibrarySort>(p.get('sort') ?? 'added', 'sort', ['added', 'title', 'author']),
+    sort: oneOf<LibrarySort>(p.get('sort') ?? 'added', 'sort', ['added', 'title', 'author', 'series']),
     offset,
     limit,
   })
+  // New books on the shelf: find their series (and page counts) in the background.
+  if (offset === 0) await maybeEnrich(env, ctx)
   const page: LibraryPage = { books, total, nextOffset: offset + books.length < total ? offset + books.length : null }
   return json(page)
 })
@@ -50,6 +53,17 @@ export const handleAddToLibrary = withAuth(async ({ request, env, user }) => {
 export const handleGetBook = withAuth(async ({ env, params, user }) => {
   return json(await getBookDetail(env, user, requiredId(params.editionId, 'editionId')))
 })
+
+export const handleSetProgress = withAuth(async ({ request, env, params, user }) => {
+  const body = await readJsonObject(request)
+  const { page } = body
+  if (page !== null && !(Number.isInteger(page) && (page as number) >= 0 && (page as number) <= 50_000)) {
+    throw badRequest('page must be a whole number of pages, or null to clear it.')
+  }
+  return json(await setProgress(env, user, requiredId(params.editionId, 'editionId'), page as number | null))
+})
+
+export const handleGetSeries = withAuth(async ({ env, params, user }) => json(await getSeriesForBook(env, user, requiredId(params.editionId, 'editionId'))))
 
 export const handleSetStatus = withAuth(async ({ request, env, params, user }) => {
   const body = await readJsonObject(request)
@@ -81,6 +95,8 @@ export function parseEditableFields(body: Record<string, unknown>): Partial<Edit
   text('description', 6000)
   text('language', 20)
   text('editionName', 200)
+  text('series', 200)
+  text('seriesNumber', 20)
   const pageCount = optionalPositiveInt(body.pageCount, 'Page count', 49_999)
   if (pageCount !== undefined) changes.pageCount = pageCount
   const coverUrl = optionalUrl(body.coverUrl, 'Cover image')

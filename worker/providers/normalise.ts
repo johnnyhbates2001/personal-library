@@ -30,6 +30,9 @@ export interface NormalisedEdition {
   googleVolumeId: string | null
   /** The work's Open Library subjects, as given (used for recommendations). */
   subjects?: string[]
+  /** A series named by the source (e.g. a Goodreads title), used until Wikidata says otherwise. */
+  series?: string | null
+  seriesNumber?: string | null
 }
 
 const MAX_DESCRIPTION = 6000

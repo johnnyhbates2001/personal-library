@@ -7,6 +7,7 @@
  * than a day or when the person's ratings or lists have changed. Opening Discover
  * then shows the stored picks at once while new ones are worked out in the background.
  */
+import { maybeEnrich, nextInSeries } from './series'
 import type { HouseholdPick, RecommendationsResponse, RecommendedBook } from '../../shared/api'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
@@ -332,13 +333,30 @@ async function householdPicks(db: D1Database, user: SessionUser): Promise<Househ
   return results.map((r) => ({ editionId: r.edition_id, title: r.title, authors: r.authors, coverUrl: r.cover_url, memberId: r.user_id, rating: r.rating }))
 }
 
-async function respond(db: D1Database, user: SessionUser, refreshing: boolean): Promise<RecommendationsResponse> {
-  const [picks, fromHousehold, run] = await Promise.all([
+async function respond(env: Env, user: SessionUser, refreshing: boolean): Promise<RecommendationsResponse> {
+  const db = env.DB
+  const [picks, fromHousehold, run, series, dismissed] = await Promise.all([
     storedPicks(db, user),
     householdPicks(db, user),
     db.prepare('SELECT computed_at, personalised FROM recommendation_runs WHERE user_id = ?').bind(user.id).first<{ computed_at: number | null; personalised: number }>(),
+    nextInSeries(env, user).catch((error) => {
+      console.warn('Next in series failed', error)
+      return []
+    }),
+    db.prepare('SELECT ol_work_id FROM recommendation_dismissals WHERE user_id = ?').bind(user.id).all<{ ol_work_id: string }>(),
   ])
-  return { picks, fromHousehold, generatedAt: run?.computed_at ?? null, personalised: !!run?.personalised, refreshing }
+  const notForMe = new Set(dismissed.results.map((d) => d.ol_work_id))
+  const nextUp = series.filter((b) => !b.workId || b.editionId || !notForMe.has(b.workId))
+  // A book that's next in a series is shown there, not twice.
+  const seriesWorks = new Set(nextUp.map((b) => b.workId).filter(Boolean))
+  return {
+    picks: picks.filter((p) => !seriesWorks.has(p.workId)),
+    fromHousehold,
+    generatedAt: run?.computed_at ?? null,
+    personalised: !!run?.personalised,
+    refreshing,
+    nextInSeries: nextUp,
+  }
 }
 
 // ─── Entry points ────────────────────────────────────────────────────────────────
@@ -353,21 +371,22 @@ export async function getRecommendations(env: Env, ctx: ExecutionContext, user: 
   const busy = !!run?.started_at && now - run.started_at < BUSY_FOR_MS
   const fresh = !!run?.computed_at && now - run.computed_at < STALE_AFTER_MS && run.fingerprint === fp
 
-  if (fresh || busy) return respond(db, user, busy)
+  await maybeEnrich(env, ctx)
+  if (fresh || busy) return respond(env, user, busy)
   if (!run?.computed_at) {
     // First visit: nothing to show yet, so wait for the first picks.
     await computeRecommendations(env, user).catch((error) => console.warn('Recommendations failed', error))
-    return respond(db, user, false)
+    return respond(env, user, false)
   }
   // Show what we have now; new picks will be ready next time.
   ctx.waitUntil(computeRecommendations(env, user).catch((error) => console.warn('Recommendations failed', error)))
-  return respond(db, user, true)
+  return respond(env, user, true)
 }
 
 export async function refreshRecommendations(env: Env, user: SessionUser): Promise<RecommendationsResponse> {
   await enforceRateLimit(env, `recs:${user.id}`, 10, 60 * 60, 'Picks were refreshed a lot just now. Try again in a little while.')
   await computeRecommendations(env, user).catch((error) => console.warn('Recommendations failed', error))
-  return respond(env.DB, user, false)
+  return respond(env, user, false)
 }
 
 export async function dismissRecommendation(env: Env, user: SessionUser, workId: string): Promise<void> {

@@ -104,6 +104,8 @@ function editionFromDoc(doc: Record<string, unknown>, book: ImportBook): NewEdit
     openLibraryWorkId: olId(doc.key, 'W'),
     workTitle: cleanText(doc.title),
     googleVolumeId: null,
+    series: book.series,
+    seriesNumber: book.seriesNumber,
     subjects: asArray(doc.subject)
       .map((s) => cleanText(s, 120))
       .filter((s): s is string => !!s)
@@ -182,6 +184,8 @@ async function manualEdition(env: Env, user: SessionUser, book: ImportBook): Pro
     openLibraryWorkId: null,
     workTitle: null,
     googleVolumeId: null,
+    series: book.series,
+    seriesNumber: book.seriesNumber,
   })
 }
 
@@ -263,6 +267,15 @@ export async function importBooks(env: Env, user: SessionUser, books: ImportBook
     if (seen.has(m.editionId)) return result
     seen.add(m.editionId)
     const state = states.get(m.editionId)
+    // Fill in the series from the export if Folio doesn't know one yet.
+    if (book.series) {
+      statements.push(
+        env.DB.prepare(
+          `UPDATE editions SET series_name = ?, series_number = ? WHERE id = ? AND series_name IS NULL
+             AND NOT EXISTS (SELECT 1 FROM works w WHERE w.id = editions.work_id AND w.series_name IS NOT NULL)`,
+        ).bind(book.series, book.seriesNumber, m.editionId),
+      )
+    }
 
     if (book.status === 'read' || book.status === 'reading') {
       const finishedAt = book.status === 'read' ? dayToMs(book.finishedAt) : null
