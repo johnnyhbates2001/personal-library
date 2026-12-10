@@ -42,4 +42,6 @@ export interface FolioExportV1 {
   loans: { book: string; borrower: string; lentAt: string; note: string | null }[]
   /** The household's tags on the books in this export. */
   tags: { book: string; tags: string[] }[]
+  /** Your reading sessions, oldest day first. */
+  readingSessions: { book: string; day: string; startPage: number | null; endPage: number; minutes: number | null }[]
 }

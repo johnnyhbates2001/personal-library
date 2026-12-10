@@ -19,6 +19,8 @@ import {
   handleSetCopySpecial,
   handleListLocations,
   handlePickNextRead,
+  handleLogSession,
+  handleDeleteSession,
 } from './routes/library'
 import { handleAddUpNext, handleGetUpNext, handleRemoveUpNext, handleReorderUpNext } from './routes/upNext'
 import { handleAddWishlist, handleAddWorkToWishlist, handleGetWishlist, handleMoveWishlistToLibrary, handleRemoveWishlist } from './routes/wishlist'
@@ -46,6 +48,8 @@ router.put('/api/library/books/:editionId/status', handleSetStatus)
 router.put('/api/library/books/:editionId/rating', handleSetRating)
 router.put('/api/library/books/:editionId/progress', handleSetProgress)
 router.put('/api/library/books/:editionId/dates', handleSetReadingDates)
+router.post('/api/library/books/:editionId/sessions', handleLogSession)
+router.delete('/api/sessions/:sessionId', handleDeleteSession)
 router.get('/api/library/books/:editionId/series', handleGetSeries)
 router.get('/api/library/books/:editionId/related', handleGetRelated)
 router.put('/api/library/books/:editionId/tags', handleSetBookTags)

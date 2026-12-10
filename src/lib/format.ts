@@ -33,6 +33,25 @@ export function coverAtSize(url: string | null, size: 'M' | 'L'): string | null 
   return url.replace(/-(S|M|L)\.jpg$/, `-${size}.jpg`)
 }
 
+/** A day in your time zone as YYYY-MM-DD (today by default). */
+export function localDay(date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+/** "Tue 9 Dec" for a YYYY-MM-DD day (with the year when it isn't this year). */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split('-').map(Number)
+  const date = new Date(y!, m! - 1, d!)
+  return date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(y === new Date().getFullYear() ? {} : { year: 'numeric' }) })
+}
+
+/** "40 min", "1 h 20 min". */
+export function formatMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`
+}
+
 export function formatDate(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }

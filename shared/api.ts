@@ -185,13 +185,47 @@ export interface BookDetail {
   myPace: ReadingPace | null
   /** The household's tags on this book, A to Z. */
   tags: string[]
+  /** Your reading sessions of this book, most recent day first. */
+  mySessions: ReadingSession[]
 }
 
-/** Your usual reading speed, from recent books with start and finish dates. */
+/**
+ * Your usual reading speed, in pages a day (counting days you didn't read). From
+ * your reading sessions over the last four weeks when there are enough of them,
+ * else from recent books with start and finish dates.
+ */
 export interface ReadingPace {
   pagesPerDay: number
-  /** How many books it's based on. */
-  books: number
+  basis: 'sessions' | 'books'
+  /** How many sessions or books it's based on. */
+  count: number
+}
+
+/** A day you read a book: where you started and stopped, and for how long. */
+export interface ReadingSession {
+  id: string
+  /** The day in the reader's time zone, as YYYY-MM-DD. */
+  day: string
+  /** Null when Folio doesn't know where you began that day. */
+  startPage: number | null
+  endPage: number
+  /** Pages read that day, when the start is known. */
+  pages: number | null
+  minutes: number | null
+}
+
+/** Log (or correct) the session for one day. Your current page follows the latest session. */
+export interface LogSessionRequest {
+  day: string
+  startPage?: number | null
+  endPage: number
+  minutes?: number | null
+}
+
+/** Today in the reader's time zone (YYYY-MM-DD), sent with page and status changes
+ *  so they can be recorded as a reading session. */
+export interface TodayField {
+  today?: string
 }
 
 /** Who owns a copy, from the point of view of the person asking. */
@@ -472,10 +506,16 @@ export interface StatsResponse {
   allTime: { booksRead: number; pagesRead: number }
   /** Your housemates' totals for the same year (their reading is visible to you). */
   household: { memberId: string; booksRead: number; pagesRead: number }[]
-  /** Days in the year you started or finished a book, in date order. */
+  /** Days in the year you read, started or finished a book, in date order. */
   activity: ActivityDay[]
+  /** Your reading sessions in the year, added up. */
+  sessions: { days: number; pages: number; minutes: number }
   /** The household's shelf as it is now (not tied to the year, except addedInYear). */
   library: LibraryGlance
+  /** How the shelf grew: books first added each year, and the shelf's size at the end of it. Oldest first. */
+  growth: { year: number; added: number; total: number }[]
+  /** Your reading year by year, oldest first: how your tastes have changed. */
+  tastes: TasteYear[]
 }
 
 export interface ActivityDay {
@@ -483,6 +523,19 @@ export interface ActivityDay {
   date: string
   finished: { editionId: string; title: string }[]
   started: { editionId: string; title: string }[]
+  /** Reading sessions that day. */
+  read: { editionId: string; title: string; pages: number | null; minutes: number | null }[]
+}
+
+export interface TasteYear {
+  year: number
+  booksRead: number
+  /** Most-read subjects that year, up to four. */
+  topSubjects: string[]
+  /** The author you read most that year, when you read more than one of their books. */
+  topAuthor: string | null
+  averageRating: number | null
+  averagePages: number | null
 }
 
 export interface LibraryGlance {
@@ -597,17 +650,49 @@ export interface PickResponse {
 
 // ─── Around the world ────────────────────────────────────────────────────────────
 
+/** Map authors' countries, or where the stories are set. */
+export type CountryBasis = 'authors' | 'settings'
+
 export interface CountryBooks {
   /** ISO 3166-1 numeric, e.g. "826". */
   code: string
   name: string
-  books: { editionId: string; title: string; authors: string | null; coverUrl: string | null }[]
+  books: {
+    editionId: string
+    title: string
+    authors: string | null
+    coverUrl: string | null
+    /** For settings: the places in that country, e.g. "London, Yorkshire". */
+    place?: string | null
+  }[]
+}
+
+/** A book you could read next from a country: on the shelf (unread by you), on your
+ *  wishlist, or one of your Discover picks. */
+export interface CountryToReadBook {
+  editionId: string | null
+  /** Open Library work, for Discover picks not yet in Folio. */
+  workId: string | null
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  source: 'shelf' | 'wishlist' | 'discover'
+}
+
+export interface CountryToRead {
+  code: string
+  name: string
+  books: CountryToReadBook[]
 }
 
 export interface CountriesResponse {
+  basis: CountryBasis
   /** Most books first. A book by authors from two countries counts in both. */
   countries: CountryBooks[]
-  /** Books whose authors' countries aren't known (yet). */
+  /** Books whose authors' countries (or settings) aren't known. */
   unknown: number
   total: number
+  /** Only when mapping what you've read: books you could read from each country,
+   *  countries you haven't read from yet first. */
+  toRead: CountryToRead[]
 }

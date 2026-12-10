@@ -17,7 +17,7 @@ import { notFound } from '../lib/http'
 import { asArray, asRecord, getJson, type ProviderContext } from '../providers/http'
 import { cleanText } from '../providers/normalise'
 import { coverUrlFromId, olId } from '../providers/openLibrary'
-import { authorCountries, seriesForTitles, seriesForWorks, seriesMembers, surname, type SeriesMember } from '../providers/wikidata'
+import { authorCountries, seriesForTitles, seriesForWorks, seriesMembers, storySettings, surname, type SeriesMember } from '../providers/wikidata'
 import { providerContext } from './catalog'
 
 const DAY = 86_400_000
@@ -120,19 +120,46 @@ export async function enrichAuthors(env: Env, now = Date.now()): Promise<number>
   return results.length
 }
 
+/** Looks up where works' stories are set, for those not checked recently. Returns how many were checked. */
+export async function enrichSettings(env: Env, now = Date.now()): Promise<number> {
+  const { results } = await env.DB.prepare(
+    `SELECT w.id, w.ol_work_id, w.title, (SELECT e.authors_text FROM editions e WHERE e.work_id = w.id AND e.authors_text IS NOT NULL LIMIT 1) AS authors
+     FROM works w WHERE w.ol_work_id IS NOT NULL AND (w.settings_checked_at IS NULL OR w.settings_checked_at < ?)
+     ORDER BY w.settings_checked_at IS NOT NULL, w.settings_checked_at LIMIT ${BATCH}`,
+  )
+    .bind(now - RECHECK_AFTER)
+    .all<{ id: string; ol_work_id: string; title: string; authors: string | null }>()
+  if (!results.length) return 0
+  const settings = await storySettings(
+    results.map((w) => ({ key: w.id, olWorkId: w.ol_work_id, title: w.title, author: w.authors?.split(',')[0] ?? null })),
+    providerContext(env),
+  ).catch(() => null)
+  // Wikidata unreachable: try again next time.
+  if (!settings) return 0
+  await env.DB.batch(
+    results.map((w) => {
+      const list = settings.get(w.id)
+      return env.DB.prepare('UPDATE works SET settings = ?, settings_checked_at = ? WHERE id = ?').bind(list?.length ? JSON.stringify(list.slice(0, 12)) : null, now, w.id)
+    }),
+  )
+  return results.length
+}
+
 /** Runs enrichment in the background if there's anything to do (at most every two minutes). */
 export async function maybeEnrich(env: Env, ctx: ExecutionContext): Promise<void> {
   const since = Date.now() - RECHECK_AFTER
-  const [works, authors] = await env.DB.batch<{ ok: number }>([
+  const [works, authors, settings] = await env.DB.batch<{ ok: number }>([
     env.DB.prepare('SELECT 1 AS ok FROM works WHERE ol_work_id IS NOT NULL AND (enriched_at IS NULL OR enriched_at < ?) LIMIT 1').bind(since),
     env.DB.prepare('SELECT 1 AS ok FROM authors WHERE wikidata_checked_at IS NULL OR wikidata_checked_at < ? LIMIT 1').bind(since),
+    env.DB.prepare('SELECT 1 AS ok FROM works WHERE ol_work_id IS NOT NULL AND (settings_checked_at IS NULL OR settings_checked_at < ?) LIMIT 1').bind(since),
   ])
-  if (!works!.results.length && !authors!.results.length) return
+  if (!works!.results.length && !authors!.results.length && !settings!.results.length) return
   if (!(await hitRateLimit(env, 'enrich-works', 1, 120))) return
   ctx.waitUntil(
     Promise.all([
       works!.results.length ? enrichWorks(env).catch((e) => console.error('enrichWorks failed', e)) : null,
       authors!.results.length ? enrichAuthors(env).catch((e) => console.error('enrichAuthors failed', e)) : null,
+      settings!.results.length ? enrichSettings(env).catch((e) => console.error('enrichSettings failed', e)) : null,
     ]),
   )
 }

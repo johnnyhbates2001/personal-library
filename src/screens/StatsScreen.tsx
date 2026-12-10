@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { MAX_RATING, type ActivityDay, type LibraryGlance, type StatsBook, type StatsResponse } from '../../shared/api'
+import { MAX_RATING, type ActivityDay, type LibraryGlance, type StatsBook, type StatsResponse, type TasteYear } from '../../shared/api'
 import { useSetGoal, useStats } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
@@ -9,7 +9,7 @@ import { Button, Chip, EmptyState, ErrorNotice, NavBar, PageSpinner, Sheet, Text
 import { ChartIcon, StarIcon } from '../components/icons'
 import { CLOTH } from '../lib/cloth'
 import { useToast } from '../components/Toast'
-import { formatDate } from '../lib/format'
+import { formatDate, formatMinutes } from '../lib/format'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
@@ -52,7 +52,7 @@ function StatsView({ stats, onYear, loading }: { stats: StatsResponse; onYear: (
 
       <Hero stats={stats} isThisYear={isThisYear} />
 
-      {stats.booksRead === 0 ? (
+      {stats.booksRead === 0 && stats.sessions.days === 0 ? (
         <EmptyState
           icon={<ChartIcon />}
           title={isThisYear ? 'Your year starts with one book' : `Nothing marked read in ${stats.year}`}
@@ -66,16 +66,23 @@ function StatsView({ stats, onYear, loading }: { stats: StatsResponse; onYear: (
       ) : (
         <>
           <Tiles stats={stats} />
-          <MonthChart stats={stats} />
-          {stats.activity && <ReadingCalendar year={stats.year} days={stats.activity} />}
-          <Highlights stats={stats} />
-          <RatingBars stats={stats} />
-          <TopLists stats={stats} />
-          <CoverWall books={stats.books} year={stats.year} />
+          {stats.booksRead > 0 && <MonthChart stats={stats} />}
+          <ReadingCalendar year={stats.year} days={stats.activity} />
+          {stats.booksRead > 0 && (
+            <>
+              <Highlights stats={stats} />
+              <RatingBars stats={stats} />
+              <TopLists stats={stats} />
+              <CoverWall books={stats.books} year={stats.year} />
+            </>
+          )}
         </>
       )}
 
-      {stats.library && stats.library.books > 0 && <LibraryAtAGlance library={stats.library} year={stats.year} />}
+      {stats.tastes.filter((t) => t.booksRead > 0).length > 1 && <TastesOverTime tastes={stats.tastes} current={stats.year} />}
+
+      {stats.library.books > 0 && <LibraryAtAGlance library={stats.library} year={stats.year} />}
+      {stats.growth.length > 1 && <LibraryGrowth growth={stats.growth} />}
 
       <p className="mt-6 px-5 text-[12px] text-ink-faint">
         All time: {plural(stats.allTime.booksRead, 'book')} read
@@ -222,6 +229,14 @@ function Tiles({ stats }: { stats: StatsResponse }) {
       {stats.household.map((h) => (
         <Tile key={h.memberId} label={nameOf(h.memberId)} value={h.booksRead.toLocaleString()} note={h.booksRead === 1 ? 'book' : 'books'} />
       ))}
+      {stats.sessions.days > 0 && <Tile label="Days read" value={stats.sessions.days.toLocaleString()} note={stats.sessions.days === 1 ? 'day' : 'days'} />}
+      {stats.sessions.minutes > 0 && (
+        <Tile
+          label="Time read"
+          value={stats.sessions.minutes < 60 ? String(stats.sessions.minutes) : (stats.sessions.minutes / 60).toFixed(stats.sessions.minutes < 600 ? 1 : 0)}
+          note={stats.sessions.minutes < 60 ? 'min' : 'hours'}
+        />
+      )}
       {stats.booksWithoutPages > 0 && (
         <p className="col-span-3 px-1 text-[12px] text-ink-faint">Pages leave out {plural(stats.booksWithoutPages, 'book')} without a page count.</p>
       )}
@@ -281,7 +296,39 @@ function MonthChart({ stats }: { stats: StatsResponse }) {
       <p className="font-display mt-3 text-[17px]" aria-live="polite">
         {caption}
       </p>
+      <MonthDetail stats={stats} month={active} />
     </section>
+  )
+}
+
+/** One month up close: the books finished, and the days you read. */
+function MonthDetail({ stats, month }: { stats: StatsResponse; month: number }) {
+  const books = stats.books.filter((b) => b.finishedAt !== null && new Date(b.finishedAt).getMonth() === month).reverse()
+  const prefix = `${stats.year}-${pad(month + 1)}-`
+  const days = stats.activity.filter((d) => d.date.startsWith(prefix) && d.read.length)
+  const pages = days.reduce((n, d) => n + d.read.reduce((m, r) => m + (r.pages ?? 0), 0), 0)
+  const minutes = days.reduce((n, d) => n + d.read.reduce((m, r) => m + (r.minutes ?? 0), 0), 0)
+  const finishedPages = books.reduce((n, b) => n + (b.pageCount ?? 0), 0)
+  const facts = [
+    books.length > 0 && finishedPages > 0 && `${plural(finishedPages, 'page')} in the books finished`,
+    days.length > 0 && `${plural(days.length, 'reading day')}${pages ? `, ${plural(pages, 'page')}` : ''}${minutes ? `, ${formatMinutes(minutes)}` : ''}`,
+  ].filter(Boolean)
+  if (!books.length && !facts.length) return null
+  return (
+    <div className="mt-2">
+      {facts.length > 0 && <p className="text-[13px] text-ink-soft">{facts.join(' · ')}</p>}
+      {books.length > 0 && (
+        <ul className="scroll-x -mx-5 mt-2.5 flex gap-2.5 px-5" aria-label={`Finished in ${MONTHS[month]}`}>
+          {books.map((b) => (
+            <li key={b.editionId} className="w-[60px] shrink-0">
+              <Link to={`/book/${b.editionId}`} className="tap block" aria-label={`${b.title}, finished ${formatDate(b.finishedAt!)}`}>
+                <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -289,13 +336,24 @@ function MonthChart({ stats }: { stats: StatsResponse }) {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** How much happened on a day, as a step of the map's one-hue ramp: started only, one finish, two or more. */
+/** How much happened on a day, as a step of the map's one-hue ramp: started only, read, a finish, two or more finishes. */
 const dayFill = (d: ActivityDay | undefined) =>
-  !d ? 'var(--map-empty)' : d.finished.length >= 2 ? 'var(--map-5)' : d.finished.length ? 'var(--map-4)' : 'var(--map-2)'
+  !d ? 'var(--map-empty)' : d.finished.length >= 2 ? 'var(--map-5)' : d.finished.length ? 'var(--map-4)' : d.read.length ? 'var(--map-3)' : 'var(--map-2)'
+
+function readLine(r: ActivityDay['read'][number]) {
+  const bits = [r.pages ? plural(r.pages, 'page') : null, r.minutes ? formatMinutes(r.minutes) : null].filter(Boolean)
+  return bits.length ? `${r.title} (${bits.join(', ')})` : r.title
+}
 
 function describeDay(d: ActivityDay) {
   const titles = (books: { title: string }[]) => books.map((b) => b.title).join(', ')
-  return [d.finished.length && `finished ${titles(d.finished)}`, d.started.length && `started ${titles(d.started)}`].filter(Boolean).join('; ')
+  return [
+    d.finished.length && `finished ${titles(d.finished)}`,
+    d.read.length && `read ${d.read.map(readLine).join(', ')}`,
+    d.started.length && `started ${titles(d.started)}`,
+  ]
+    .filter(Boolean)
+    .join('; ')
 }
 
 const dayLabel = (iso: string) => {
@@ -312,12 +370,15 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
   })
   const byDate = new Map(days.map((d) => [d.date, d]))
   const finishedDays = days.filter((d) => d.finished.length).length
+  const readDays = days.filter((d) => d.read.length).length
   const chosen = active ? byDate.get(active) : undefined
   const caption = chosen
     ? `${dayLabel(chosen.date)}: ${describeDay(chosen)}`
-    : days.length
-      ? `${plural(days.length, 'day')} with a book started or finished, ${finishedDays} with a finish.`
-      : 'No start or finish dates this year yet'
+    : readDays
+      ? `You read on ${plural(readDays, 'day')}, and finished a book on ${plural(finishedDays, 'day')}.`
+      : days.length
+        ? `${plural(days.length, 'day')} with a book started or finished, ${finishedDays} with a finish. Move your page on a book you’re reading and the days you read fill in too.`
+        : 'No reading days this year yet'
 
   // A year strip: one column per week, Monday at the top.
   const jan1 = new Date(year, 0, 1)
@@ -364,6 +425,7 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
           <div className="mt-2.5 flex gap-3.5 text-[11px] text-ink-muted" aria-hidden="true">
             {[
               ['var(--map-2)', 'Started'],
+              ['var(--map-3)', 'Read'],
               ['var(--map-4)', 'Finished'],
               ['var(--map-5)', 'Finished 2+'],
             ].map(([fill, label]) => (
@@ -384,13 +446,19 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
             {[...days].reverse().map((d) => (
               <li key={d.date} className="py-2 text-[14px]">
                 <p className="text-[12px] text-ink-faint">{dayLabel(d.date)}</p>
-                {([['Finished', d.finished], ['Started', d.started]] as const).map(([verb, books]) =>
+                {([['Finished', d.finished], ['Read', d.read], ['Started', d.started]] as const).map(([verb, books]) =>
                   books.map((b) => (
                     <p key={verb + b.editionId}>
                       {verb}{' '}
                       <Link to={`/book/${b.editionId}`} className="font-display text-accent">
                         {b.title}
                       </Link>
+                      {'pages' in b && (b.pages || b.minutes) ? (
+                        <span className="text-ink-muted">
+                          {' · '}
+                          {[b.pages ? plural(b.pages, 'page') : null, b.minutes ? formatMinutes(b.minutes) : null].filter(Boolean).join(', ')}
+                        </span>
+                      ) : null}
                     </p>
                   )),
                 )}
@@ -564,6 +632,91 @@ function ShareRead({ who, read, total }: { who: string; read: number; total: num
         <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${share * 100}%` }} />
       </div>
     </div>
+  )
+}
+
+// ─── How your tastes change ──────────────────────────────────────────────────────
+
+function TastesOverTime({ tastes, current }: { tastes: TasteYear[]; current: number }) {
+  const years = tastes.filter((t) => t.booksRead > 0).slice(-6).reverse()
+  const maxBooks = Math.max(1, ...years.map((t) => t.booksRead))
+  return (
+    <section aria-labelledby="tastes-h" className="mx-5 mt-8">
+      <h2 id="tastes-h" className="eyebrow">
+        Your reading over the years
+      </h2>
+      <ol className="mt-3 space-y-2">
+        {years.map((t) => (
+          <li key={t.year} className={`rounded-[18px] p-3.5 ${t.year === current ? 'bg-surface ring-1 ring-accent/40' : 'bg-surface'}`}>
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="font-display text-[20px]">{t.year}</p>
+              <p className="text-[13px] text-ink-muted">
+                {plural(t.booksRead, 'book')}
+                {t.averagePages ? ` · ${t.averagePages.toLocaleString()} pages on average` : ''}
+                {t.averageRating ? ` · ★ ${t.averageRating.toFixed(1)}` : ''}
+              </p>
+            </div>
+            <div className="mt-2 h-1 overflow-hidden rounded-full bg-sunken" aria-hidden="true">
+              <div className="h-full rounded-full bg-accent" style={{ width: `${(t.booksRead / maxBooks) * 100}%` }} />
+            </div>
+            {(t.topSubjects.length > 0 || t.topAuthor) && (
+              <p className="mt-2 text-[13px] leading-[1.45] text-ink-soft">
+                {t.topSubjects.length > 0 && <span className="capitalize">{t.topSubjects.join(', ')}</span>}
+                {t.topSubjects.length > 0 && t.topAuthor && ' · '}
+                {t.topAuthor && <>most read: {t.topAuthor}</>}
+              </p>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
+}
+
+// ─── How the shelf grew ──────────────────────────────────────────────────────────
+
+function LibraryGrowth({ growth }: { growth: StatsResponse['growth'] }) {
+  const years = growth.slice(-10)
+  const max = Math.max(1, ...years.map((g) => g.total))
+  const busiest = years.reduce((a, b) => (b.added > a.added ? b : a), years[0]!)
+  const [active, setActive] = useState(years[years.length - 1]!.year)
+  const chosen = years.find((g) => g.year === active)!
+  return (
+    <section aria-labelledby="growth-h" className="mx-5 mt-7">
+      <h2 id="growth-h" className="eyebrow">
+        How the shelf grew
+      </h2>
+      <div role="radiogroup" aria-label="Choose a year" className="mt-3.5 flex items-end gap-[5px]" style={{ height: CHART_H }}>
+        {years.map((g, i) => {
+          const on = g.year === active
+          const before = g.total - g.added
+          return (
+            <button
+              key={g.year}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={`${g.year}: ${plural(g.added, 'book')} added, ${plural(g.total, 'book')} by the end of the year`}
+              onClick={() => setActive(g.year)}
+              className="flex h-full min-w-0 flex-1 flex-col justify-end gap-1.5 outline-none focus-visible:rounded focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <span className="anim-grow flex flex-col justify-end overflow-hidden rounded-[3px]" style={{ height: Math.max(4, (g.total / max) * (CHART_H - 26)), animationDelay: `${i * 40}ms` }}>
+                <span className={`block transition-colors ${on ? 'bg-accent' : 'bg-line-strong'}`} style={{ height: `${(g.added / Math.max(1, g.total)) * 100}%` }} />
+                <span className="block bg-sunken" style={{ height: `${(before / Math.max(1, g.total)) * 100}%` }} />
+              </span>
+              <span className={`text-center text-[11px] ${on ? 'font-semibold text-accent' : 'text-ink-faint'}`}>{`’${String(g.year).slice(2)}`}</span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="font-display mt-3 text-[17px]" aria-live="polite">
+        {chosen.year}: {plural(chosen.added, 'book')} added, {plural(chosen.total, 'book')} by the end of it
+      </p>
+      <p className="mt-1 text-[12px] text-ink-faint">
+        {busiest.added > 0 && `Biggest year: ${busiest.year}. `}
+        Books count from when they were added to Folio, so an import shows as one big year.
+      </p>
+    </section>
   )
 }
 

@@ -3,7 +3,7 @@
  * their reading states (status "read" plus finish date) in one query; even a few
  * thousand books is quick to summarise in the Worker.
  */
-import type { ActivityDay, LibraryGlance, StatsBook, StatsResponse } from '../../shared/api'
+import type { ActivityDay, LibraryGlance, StatsBook, StatsResponse, TasteYear } from '../../shared/api'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
 import { effective, PAGES_SQL } from '../db/editions'
@@ -41,6 +41,48 @@ const toBook = (r: Row): StatsBook => ({
   pageCount: r.page_count,
   owned: !!r.owned,
 })
+
+function countAuthorsAndSubjects(r: Row, authors: Map<string, number>, subjects: Map<string, number>) {
+  for (const name of (r.authors ?? '').split(',').map((a) => a.trim()).filter(Boolean).slice(0, 3)) {
+    authors.set(name, (authors.get(name) ?? 0) + 1)
+  }
+  let raw: string[] = []
+  try {
+    raw = r.subjects ? (JSON.parse(r.subjects) as string[]) : []
+  } catch {
+    raw = []
+  }
+  for (const s of normaliseSubjects(raw, 12)) subjects.set(s, (subjects.get(s) ?? 0) + 1)
+}
+
+const average = (values: number[], digits = 0) =>
+  values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10 ** digits) / 10 ** digits : null
+
+/** Your reading year by year: what you read about most, your most-read author, how you rated and how long the books were. */
+function tastesByYear(mine: Row[], tzOffsetMinutes: number): TasteYear[] {
+  const byYear = new Map<number, Row[]>()
+  for (const r of mine) {
+    if (r.finished_at === null) continue
+    const y = localDate(r.finished_at, tzOffsetMinutes).year
+    byYear.set(y, [...(byYear.get(y) ?? []), r])
+  }
+  return [...byYear]
+    .sort((a, b) => a[0] - b[0])
+    .map(([year, rows]) => {
+      const authors = new Map<string, number>()
+      const subjects = new Map<string, number>()
+      for (const r of rows) countAuthorsAndSubjects(r, authors, subjects)
+      const [author] = top(authors, 1)
+      return {
+        year,
+        booksRead: rows.length,
+        topSubjects: top(subjects, 4).filter((s) => s.count > 1 || rows.length < 4).map((s) => s.name),
+        topAuthor: author && author.count > 1 ? author.name : null,
+        averageRating: average(rows.filter((r) => r.rating).map((r) => r.rating!), 1),
+        averagePages: average(rows.filter((r) => r.page_count).map((r) => r.page_count!)),
+      }
+    })
+}
 
 function top(counts: Map<string, number>, n: number) {
   return [...counts]
@@ -85,16 +127,7 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
     if (r.rating) ratings[r.rating - 1]++
     if (r.page_count) pages += r.page_count
     else withoutPages++
-    for (const name of (r.authors ?? '').split(',').map((a) => a.trim()).filter(Boolean).slice(0, 3)) {
-      authors.set(name, (authors.get(name) ?? 0) + 1)
-    }
-    let raw: string[] = []
-    try {
-      raw = r.subjects ? (JSON.parse(r.subjects) as string[]) : []
-    } catch {
-      raw = []
-    }
-    for (const s of normaliseSubjects(raw, 12)) subjects.set(s, (subjects.get(s) ?? 0) + 1)
+    countAuthorsAndSubjects(r, authors, subjects)
   }
   const rated = books.filter((r) => r.rating)
   const withPages = books.filter((r) => r.page_count)
@@ -115,7 +148,7 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
   const days = new Map<string, ActivityDay>()
   const dayOf = (iso: string) => {
     let d = days.get(iso)
-    if (!d) days.set(iso, (d = { date: iso, finished: [], started: [] }))
+    if (!d) days.set(iso, (d = { date: iso, finished: [], started: [], read: [] }))
     return d
   }
   for (const r of states) {
@@ -131,8 +164,28 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
     }
   }
 
+  // Reading sessions are already kept by the reader's own day.
+  const titles = new Map(states.filter((r) => r.user_id === user.id).map((r) => [r.edition_id, r.title]))
+  const { results: sessions } = await env.DB.prepare(
+    `SELECT s.edition_id, s.day, s.start_page, s.end_page, s.minutes, ${effective('title')} AS title
+     FROM reading_sessions s
+     JOIN editions e ON e.id = s.edition_id
+     LEFT JOIN household_edition_overrides o ON o.household_id = ?2 AND o.edition_id = e.id
+     WHERE s.user_id = ?1 AND s.day BETWEEN ?3 AND ?4 ORDER BY s.day`,
+  )
+    .bind(user.id, user.householdId, `${year}-01-01`, `${year}-12-31`)
+    .all<{ edition_id: string; day: string; start_page: number | null; end_page: number; minutes: number | null; title: string }>()
+  const sessionTotals = { days: 0, pages: 0, minutes: 0 }
+  for (const s of sessions) {
+    const pagesRead = s.start_page === null ? null : s.end_page - s.start_page
+    dayOf(s.day).read.push({ editionId: s.edition_id, title: titles.get(s.edition_id) ?? s.title, pages: pagesRead, minutes: s.minutes })
+    sessionTotals.pages += pagesRead ?? 0
+    sessionTotals.minutes += s.minutes ?? 0
+  }
+  sessionTotals.days = new Set(sessions.map((s) => s.day)).size
+
   const goal = await env.DB.prepare('SELECT target FROM reading_goals WHERE user_id = ? AND year = ?').bind(user.id, year).first<{ target: number }>()
-  const library = await libraryGlance(env, user, year, tzOffsetMinutes)
+  const { library, growth } = await libraryGlance(env, user, year, tzOffsetMinutes)
 
   return {
     year,
@@ -158,12 +211,19 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
     allTime: { booksRead: mine.length, pagesRead: mine.reduce((s, r) => s + (r.page_count ?? 0), 0) },
     household: [...household].map(([memberId, t]) => ({ memberId, ...t })),
     activity: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    sessions: sessionTotals,
     library,
+    growth,
+    tastes: tastesByYear(mine, tzOffsetMinutes),
   }
 }
 
-/** The household's shelf at a glance: size, special copies, length and how much each of you has read. */
-async function libraryGlance(env: Env, user: SessionUser, year: number, tzOffsetMinutes: number): Promise<LibraryGlance> {
+/**
+ * The household's shelf at a glance: size, special copies, length and how much each
+ * of you has read. Also how it grew: books first added each year (a book counts
+ * from when its first copy arrived; books given away since aren't counted).
+ */
+async function libraryGlance(env: Env, user: SessionUser, year: number, tzOffsetMinutes: number): Promise<{ library: LibraryGlance; growth: StatsResponse['growth'] }> {
   const [shelf, members, states] = await env.DB.batch([
     env.DB.prepare(
       `SELECT e.id, ${PAGES_SQL} AS page_count, MIN(li.added_at) AS added_at,
@@ -190,13 +250,32 @@ async function libraryGlance(env: Env, user: SessionUser, year: number, tzOffset
   for (const m of members.results as { id: string }[]) if (!readers.has(m.id)) readers.set(m.id, { memberId: m.id, read: 0, reading: 0 })
   for (const s of states.results as { user_id: string; status: 'read' | 'reading' }[]) readers.get(s.user_id)![s.status]++
 
+  const addedBy = new Map<number, number>()
+  for (const b of books) {
+    const y = localDate(b.added_at, tzOffsetMinutes).year
+    addedBy.set(y, (addedBy.get(y) ?? 0) + 1)
+  }
+  const growth: StatsResponse['growth'] = []
+  if (addedBy.size) {
+    const first = Math.min(...addedBy.keys())
+    const last = Math.max(localDate(Date.now(), tzOffsetMinutes).year, ...addedBy.keys())
+    let total = 0
+    for (let y = first; y <= last; y++) {
+      total += addedBy.get(y) ?? 0
+      growth.push({ year: y, added: addedBy.get(y) ?? 0, total })
+    }
+  }
+
   return {
-    books: books.length,
-    copies: books.reduce((n, b) => n + b.copies, 0),
-    special: books.reduce((n, b) => n + b.special, 0),
-    averagePages: withPages.length ? Math.round(withPages.reduce((n, b) => n + b.page_count!, 0) / withPages.length) : null,
-    addedInYear: books.filter((b) => localDate(b.added_at, tzOffsetMinutes).year === year).length,
-    readers: [...readers.values()],
+    library: {
+      books: books.length,
+      copies: books.reduce((n, b) => n + b.copies, 0),
+      special: books.reduce((n, b) => n + b.special, 0),
+      averagePages: withPages.length ? Math.round(withPages.reduce((n, b) => n + b.page_count!, 0) / withPages.length) : null,
+      addedInYear: addedBy.get(year) ?? 0,
+      readers: [...readers.values()],
+    },
+    growth,
   }
 }
 

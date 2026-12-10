@@ -302,7 +302,7 @@ describe('reading dates and pace', () => {
     expect((await reading()).myPace).toBeNull() // one book isn't enough
     await read(500, 10) // 50 a day
     await read(100, 0) // finished the same day: 100 a day
-    expect((await reading()).myPace).toEqual({ pagesPerDay: 50, books: 3 })
+    expect((await reading()).myPace).toEqual({ pagesPerDay: 50, basis: 'books', count: 3 })
     // Only while reading.
     expect((await api<BookDetail>(alex, 'PUT', `/api/library/books/${current}/status`, { status: 'unread' })).body.myPace).toBeNull()
   })

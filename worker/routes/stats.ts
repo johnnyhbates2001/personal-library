@@ -2,7 +2,8 @@ import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { getStats, setGoal } from '../services/stats'
 import { getCountries } from '../services/countries'
-import { requiredId } from '../lib/validate'
+import { oneOf, requiredId } from '../lib/validate'
+import type { CountryBasis } from '../../shared/api'
 
 function parseYear(value: unknown): number {
   const year = typeof value === 'string' ? Number(value) : value
@@ -29,8 +30,9 @@ export const handleSetGoal = withAuth(async ({ request, env, user }) => {
 
 export const handleGetCountries = withAuth(async ({ env, url, user }) => {
   const scope = url.searchParams.get('scope') ?? 'me'
-  if (scope === 'shelf') return json(await getCountries(env, user, { kind: 'shelf' }))
-  if (scope === 'me') return json(await getCountries(env, user, { kind: 'read', userId: user.id }))
-  if (scope.startsWith('member:')) return json(await getCountries(env, user, { kind: 'read', userId: requiredId(scope.slice(7), 'scope') }))
+  const basis = oneOf<CountryBasis>(url.searchParams.get('by') ?? 'authors', 'by', ['authors', 'settings'])
+  if (scope === 'shelf') return json(await getCountries(env, user, { kind: 'shelf' }, basis))
+  if (scope === 'me') return json(await getCountries(env, user, { kind: 'read', userId: user.id }, basis))
+  if (scope.startsWith('member:')) return json(await getCountries(env, user, { kind: 'read', userId: requiredId(scope.slice(7), 'scope') }, basis))
   throw badRequest('Unknown scope.')
 })

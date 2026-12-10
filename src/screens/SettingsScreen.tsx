@@ -22,7 +22,7 @@ export function SettingsScreen() {
   const lent = loans.data?.active.length ?? 0
   const tags = useTags()
   const tagCount = tags.data?.tags.length ?? null
-  const world = useCountries('me')
+  const world = useCountries('me', 'authors')
   const countries = world.data?.countries.length ?? null
 
   async function exportData() {

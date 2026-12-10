@@ -56,17 +56,10 @@ want to do myself.
       library growth, household comparison
     - *Already in Folio:* Year in Books (You → Year in Books) shows books and pages read
       per year, a yearly goal, books per month, ratings, favourite authors and subjects,
-      and your housemate's totals. Since v1.8 it also has the library at a glance and a
-      calendar of days you started or finished a book.
-    - *Note:* still to do: a monthly view, how your tastes change over time, and library
-      growth over the years. The calendar can only show start and finish days until
-      reading sessions exist.
-
-- **More from the map**
-    - *Already in Folio:* Around the world maps where authors are from (v1.5).
-    - Another view: where stories are set
-    - Recommendations that widen the spread of countries
-    - Tap a country to see books read, wishlist books and recommendations from there
+      and your housemate's totals. It also has the library at a glance (v1.8), and since
+      v1.10 a month view, a calendar of the days you read, your reading year by year,
+      and library growth.
+    - *Note:* the household comparison is still just totals.
 
 - **Reading challenges / achievements**
     - Books from new authors, from different countries, from your unread pile, a book
@@ -84,20 +77,22 @@ want to do myself.
 
 ## Enhancements
 
-- **Better reading tracking**
-    - Start date, current page, mark as finished, series tracking
-    - Estimated finish time from your reading speed
-    - Reading sessions
-    - *Already in Folio:* start and finish dates are recorded when you change status,
-      page progress is optional (v1.4), and series are tracked (v1.4). Dates can be
-      fixed by hand, and a book you're reading shows an estimated finish (v1.7).
-    - *Note:* reading sessions are the part not built yet.
+*Nothing here right now.*
 
 ---
 
 ## Done
 
 *Move ideas here when they ship: version, then a line on what was built.*
+
+- **v1.10:** Better reading tracking (the rest): reading sessions. Moving your page
+  records the day's session; log or correct one on a book's page, with minutes. The
+  finish estimate uses your recent sessions.
+- **v1.10:** Insights dashboard (part): a month view in Year in Books, a calendar of
+  the days you read, your reading year by year, and how the shelf grew.
+- **v1.10:** More from the map: a second map of where stories are set (from Wikidata),
+  books to read from each country (shelf, wishlist, Discover), and a *Somewhere new*
+  list of countries you haven't read yet.
 
 - **v1.9:** New UI design: Folio restyled in the Lamplight design from Claude Design,
   across every screen, including a goal shelf in Year in Books, a Lent out screen of

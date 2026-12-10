@@ -36,6 +36,7 @@ import { formatDate, languageName, STATUS_LABEL, timeSince } from '../lib/format
 import { OwnerPicker } from '../components/OwnerPicker'
 import { LocationField } from '../components/LocationField'
 import { BuyLinks } from '../components/BuyLinks'
+import { ReadingSessions } from '../components/ReadingSessions'
 
 export function BookScreen() {
   const { editionId = '' } = useParams()
@@ -144,6 +145,7 @@ function BookView({ book }: { book: BookDetail }) {
           <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
             <ProgressPanel book={book} page={mine?.progressPage ?? null} startedAt={mine?.startedAt ?? null} />
             <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={null} read={false} />
+            <ReadingSessions book={book} reading />
           </div>
         )}
         {myStatus === 'read' && (
@@ -155,6 +157,7 @@ function BookView({ book }: { book: BookDetail }) {
             />
             <p className="font-display mt-1.5 text-[17px] text-accent italic">{myRating ? RATING_WORDS[myRating] : 'How did you like it?'}</p>
             <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={mine?.finishedAt ?? null} read />
+            <ReadingSessions book={book} reading={false} />
           </div>
         )}
         {myStatus === 'unread' && myRating !== null && (
@@ -355,7 +358,8 @@ function finishEstimate(pace: ReadingPace | null, total: number | null, page: nu
   const finish = page !== null ? Date.now() + (Math.max(0, total - page) / pace.pagesPerDay) * day : (startedAt ?? Date.now()) + (total / pace.pagesPerDay) * day
   const days = Math.round((finish - Date.now()) / day)
   const when = days <= 0 ? 'any day now' : days === 1 ? 'tomorrow' : days < 7 ? `in ${days} days` : `around ${formatDate(finish)}`
-  return `At your usual ${Math.round(pace.pagesPerDay)} pages a day, you’ll finish ${when}.`
+  const rate = `${Math.round(pace.pagesPerDay)} ${Math.round(pace.pagesPerDay) === 1 ? 'page' : 'pages'} a day`
+  return pace.basis === 'sessions' ? `At your recent ${rate}, you’ll finish ${when}.` : `At your usual ${rate}, you’ll finish ${when}.`
 }
 
 /** The page you're on, with quick nudges forward, and when you'll likely finish. */
