@@ -188,3 +188,28 @@ export const HandoffIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M4 7h11M11.5 3.5 15 7l-3.5 3.5M20 17H9M12.5 13.5 9 17l3.5 3.5" />
   </Icon>
 )
+
+export const PinIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" />
+    <circle cx="12" cy="10" r="2.3" />
+  </Icon>
+)
+
+export const DiceIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="3.5" />
+    <circle cx="8.6" cy="8.6" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="15.4" cy="8.6" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="8.6" cy="15.4" r="1.1" fill="currentColor" stroke="none" />
+    <circle cx="15.4" cy="15.4" r="1.1" fill="currentColor" stroke="none" />
+  </Icon>
+)
+
+export const GlobeIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.1 3.6 8.5s-1.2 6.2-3.6 8.5c-2.4-2.3-3.6-5.1-3.6-8.5S9.6 5.8 12 3.5Z" />
+  </Icon>
+)

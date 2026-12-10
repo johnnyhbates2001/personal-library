@@ -1,6 +1,10 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type {
   AddToLibraryResponse,
+  CountriesResponse,
+  LocationsResponse,
+  PickLength,
+  PickResponse,
   RecommendationsResponse,
   RecommendedBook,
   BookDetail,
@@ -38,6 +42,8 @@ export const keys = {
   loans: ['loans'] as const,
   series: (editionId: string) => ['series', editionId] as const,
   stats: (year: number | null) => ['stats', year] as const,
+  locations: ['locations'] as const,
+  countries: (scope: string) => ['countries', scope] as const,
 }
 
 // ─── Library ─────────────────────────────────────────────────────────────────────
@@ -47,6 +53,8 @@ export interface LibraryFilters {
   owner: OwnerFilter
   status: StatusFilter
   sort: LibrarySort
+  /** A place, NO_LOCATION for copies with none, or null for anywhere. */
+  location: string | null
 }
 
 const PAGE_SIZE = 60
@@ -57,6 +65,7 @@ export function useLibrary(filters: LibraryFilters) {
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({ offset: String(pageParam), limit: String(PAGE_SIZE), sort: filters.sort, owner: filters.owner, status: filters.status })
       if (filters.q.trim()) params.set('q', filters.q.trim())
+      if (filters.location) params.set('location', filters.location)
       return api.get<LibraryPage>(`/library?${params}`)
     },
     initialPageParam: 0,
@@ -200,10 +209,11 @@ export function useUpdateBook(editionId: string) {
 export function useAddToLibrary() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { editionId: string; owner: OwnerChoice; allowAnotherCopy?: boolean }) => api.post<AddToLibraryResponse>('/library', input),
+    mutationFn: (input: { editionId: string; owner: OwnerChoice; allowAnotherCopy?: boolean; location?: string | null }) => api.post<AddToLibraryResponse>('/library', input),
     onSuccess: (result) => {
       qc.setQueryData(keys.book(result.book.edition.id), result.book)
       invalidateBooks(qc)
+      void qc.invalidateQueries({ queryKey: keys.locations })
     },
   })
 }
@@ -295,8 +305,8 @@ export function useRemoveFromWishlist() {
 export function useMoveToLibrary() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ itemId, owner, allowAnotherCopy }: { itemId: string; owner: OwnerChoice; allowAnotherCopy?: boolean }) =>
-      api.post<AddToLibraryResponse>(`/wishlist/${itemId}/move-to-library`, { owner, allowAnotherCopy }),
+    mutationFn: ({ itemId, owner, allowAnotherCopy, location }: { itemId: string; owner: OwnerChoice; allowAnotherCopy?: boolean; location?: string | null }) =>
+      api.post<AddToLibraryResponse>(`/wishlist/${itemId}/move-to-library`, { owner, allowAnotherCopy, location }),
     onSuccess: (result) => {
       qc.setQueryData(keys.book(result.book.edition.id), result.book)
       invalidateBooks(qc)
@@ -465,4 +475,49 @@ export function importBatch(request: ImportRequest) {
 export function useRefreshAfterImport() {
   const qc = useQueryClient()
   return () => invalidateBooks(qc)
+}
+
+// ─── Where's that book ───────────────────────────────────────────────────────────
+
+export function useLocations() {
+  return useQuery({ queryKey: keys.locations, queryFn: () => api.get<LocationsResponse>('/locations') })
+}
+
+export function useSetLocation(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ copyId, location }: { copyId: string; location: string | null }) => api.put<BookDetail>(`/library/copies/${copyId}/location`, { location }),
+    onSuccess: (book) => {
+      qc.setQueryData(keys.book(editionId), book)
+      void qc.invalidateQueries({ queryKey: keys.library })
+      void qc.invalidateQueries({ queryKey: keys.locations })
+    },
+  })
+}
+
+// ─── Pick our next read ──────────────────────────────────────────────────────────
+
+export interface PickFilters {
+  who: 'me' | 'both'
+  length: PickLength
+  location: string | null
+}
+
+/** A random pick each call, so it isn't a cached query. */
+export function pickNextRead(filters: PickFilters, exclude: string[]) {
+  const params = new URLSearchParams({ who: filters.who, length: filters.length })
+  if (filters.location) params.set('location', filters.location)
+  if (exclude.length) params.set('exclude', exclude.slice(-100).join(','))
+  return api.get<PickResponse>(`/library/pick?${params}`)
+}
+
+// ─── Around the world ────────────────────────────────────────────────────────────
+
+/** scope: 'me', 'member:<id>' or 'shelf'. */
+export function useCountries(scope: string) {
+  return useQuery({
+    queryKey: keys.countries(scope),
+    queryFn: () => api.get<CountriesResponse>(`/countries?scope=${encodeURIComponent(scope)}`),
+    placeholderData: keepPreviousData,
+  })
 }

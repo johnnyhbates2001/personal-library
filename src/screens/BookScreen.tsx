@@ -14,6 +14,7 @@ import {
   useSetProgress,
   useSetRating,
   useSetStatus,
+  useSetLocation,
   useToggleUpNext,
   useUpdateBook,
   useWishlist,
@@ -23,10 +24,11 @@ import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
 import { OwnerDot } from '../components/BookGrid'
 import { Button, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
-import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PlusIcon, StarIcon, TrashIcon, UpNextIcon } from '../components/icons'
+import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PinIcon, PlusIcon, StarIcon, TrashIcon, UpNextIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { formatDate, languageName, STATUS_LABEL, timeSince } from '../lib/format'
 import { OwnerPicker } from '../components/OwnerPicker'
+import { LocationField } from '../components/LocationField'
 
 export function BookScreen() {
   const { editionId = '' } = useParams()
@@ -200,6 +202,7 @@ function BookView({ book }: { book: BookDetail }) {
                     Lent to {c.loan!.borrower} · {timeSince(c.loan!.lentAt) === 'today' ? 'today' : `${timeSince(c.loan!.lentAt)} ago`}
                   </span>
                 ))}
+              <CopyPlaces copies={book.copies} nameOf={nameOf} />
             </span>
             <ChevronRightIcon className="size-5 text-ink-faint" />
           </button>
@@ -584,6 +587,7 @@ function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open
             ) : (
               <p className="text-[16px] font-medium">{copy.ownerUserId === null ? 'Both of you' : `${nameOf(copy.ownerUserId)}’s copy`}</p>
             )}
+            {!copy.loan && <LocationControls book={book} copy={copy} />}
             <LoanControls book={book} copy={copy} />
             <div className="mt-3 flex items-center justify-between">
               <span className="text-[13px] text-ink-faint">Added {formatDate(copy.addedAt)}</span>
@@ -600,6 +604,84 @@ function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open
         {others.length > 0 && <AddAnotherCopy book={book} />}
       </div>
     </Sheet>
+  )
+}
+
+/** Where the copies at home are, on the ownership row: one place, or each copy's. */
+function CopyPlaces({ copies, nameOf }: { copies: Copy[]; nameOf: (id: string | null) => string }) {
+  const home = copies.filter((c) => !c.loan)
+  if (!home.length) return null
+  const places = new Set(home.map((c) => c.location ?? ''))
+  const line = (text: string, key: string, faint = false) => (
+    <span key={key} className={`mt-0.5 flex items-center gap-1 text-[14px] ${faint ? 'text-ink-faint' : 'text-ink-muted'}`}>
+      <PinIcon className="size-4 shrink-0" />
+      <span className="truncate">{text}</span>
+    </span>
+  )
+  if (places.size === 1) {
+    const [only] = places
+    return only ? line(only, 'one') : line('Add where it’s kept', 'none', true)
+  }
+  return <>{home.map((c) => line(`${c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId)}: ${c.location ?? 'not set'}`, c.id, !c.location))}</>
+}
+
+/** Where a copy is kept. Anyone in the household can set it, whoever owns the copy. */
+function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
+  const toast = useToast()
+  const setLocation = useSetLocation(book.edition.id)
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState(copy.location ?? '')
+  const save = (location: string | null) =>
+    setLocation.mutate(
+      { copyId: copy.id, location },
+      {
+        onSuccess: () => setEditing(false),
+        onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+      },
+    )
+
+  if (!editing) {
+    return (
+      <div className="mt-3 flex min-h-11 items-center gap-2">
+        <PinIcon className={`size-5 shrink-0 ${copy.location ? 'text-ink-muted' : 'text-ink-faint'}`} />
+        <span className={`min-w-0 flex-1 truncate text-[15px] ${copy.location ? 'font-medium' : 'text-ink-faint'}`}>{copy.location ?? 'Not sure where it is'}</span>
+        <Button
+          variant="ghost"
+          className="-mr-3 shrink-0"
+          onClick={() => {
+            setValue(copy.location ?? '')
+            setEditing(true)
+          }}
+        >
+          {copy.location ? 'Move' : 'Set place'}
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <form
+      className="mt-3 space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save(value.trim() || null)
+      }}
+    >
+      <LocationField value={value} onChange={setValue} autoFocus />
+      <div className="flex gap-2">
+        {copy.location ? (
+          <Button variant="secondary" className="flex-1" onClick={() => save(null)} disabled={setLocation.isPending}>
+            Clear
+          </Button>
+        ) : (
+          <Button variant="secondary" className="flex-1" onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
+        )}
+        <Button type="submit" className="flex-1" busy={setLocation.isPending}>
+          Save
+        </Button>
+      </div>
+    </form>
   )
 }
 

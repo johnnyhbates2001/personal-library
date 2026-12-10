@@ -15,7 +15,18 @@ export type ResultOutcome = { kind: 'library' | 'wishlist' | 'view'; editionId: 
  * What we found for a scan, search pick or manual entry, with the right next step:
  * add it, add it to the wishlist, or (for duplicates) say where it already is.
  */
-export function BookResult({ result, onDone, prefer = 'library' }: { result: LookupResponse; onDone: (outcome: ResultOutcome) => void; prefer?: 'library' | 'wishlist' }) {
+export function BookResult({
+  result,
+  onDone,
+  prefer = 'library',
+  location = null,
+}: {
+  result: LookupResponse
+  onDone: (outcome: ResultOutcome) => void
+  prefer?: 'library' | 'wishlist'
+  /** Where new copies go (shelf mode in the scanner). */
+  location?: string | null
+}) {
   const { me, others, nameOf } = useMe()
   const { edition, presence } = result
   const [owner, setOwner] = useState<OwnerChoice>('me')
@@ -74,7 +85,7 @@ export function BookResult({ result, onDone, prefer = 'library' }: { result: Loo
                 className="w-full"
                 busy={addToLibrary.isPending}
                 onClick={() =>
-                  addToLibrary.mutate({ editionId: edition.id, owner: 'me', allowAnotherCopy: true }, { onSuccess: () => done('library'), onError: fail })
+                  addToLibrary.mutate({ editionId: edition.id, owner: 'me', allowAnotherCopy: true, location }, { onSuccess: () => done('library'), onError: fail })
                 }
               >
                 I have my own copy
@@ -90,7 +101,7 @@ export function BookResult({ result, onDone, prefer = 'library' }: { result: Loo
               className="w-full"
               icon={<BagIcon />}
               busy={moveToLibrary.isPending}
-              onClick={() => moveToLibrary.mutate({ itemId: presence.myWishlistItemId!, owner }, { onSuccess: () => done('library'), onError: fail })}
+              onClick={() => moveToLibrary.mutate({ itemId: presence.myWishlistItemId!, owner, location }, { onSuccess: () => done('library'), onError: fail })}
             >
               Move to library
             </Button>
@@ -110,7 +121,7 @@ export function BookResult({ result, onDone, prefer = 'library' }: { result: Loo
                   busy={addToLibrary.isPending}
                   onClick={() =>
                     addToLibrary.mutate(
-                      { editionId: edition.id, owner },
+                      { editionId: edition.id, owner, location },
                       {
                         onSuccess: () => done('library'),
                         onError: (e) => (e instanceof ApiError && e.code === 'already_owned' ? setError('Someone just added this book.') : fail(e)),
