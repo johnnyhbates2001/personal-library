@@ -331,9 +331,24 @@ export interface HouseholdPick {
   rating: number
 }
 
+/** A book you and a housemate would both enjoy: on the shelf, or not in Folio yet. */
+export interface TogetherPick {
+  /** On the household shelf, unread by both of you. */
+  editionId: string | null
+  /** Otherwise an Open Library work (opens the page about the book). */
+  workId: string | null
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  /** What you both like about it, e.g. "You both like Ursula K. Le Guin". */
+  reason: string
+}
+
 export interface RecommendationsResponse {
   picks: RecommendedBook[]
   fromHousehold: HouseholdPick[]
+  /** For you and each housemate: books you'd both like (empty until you've both rated or read some). */
+  together: { memberId: string; books: TogetherPick[] }[]
   /** When the picks were last worked out (ms), or null if never. */
   generatedAt: number | null
   /** False until you've rated or read something: picks are then just popular books. */

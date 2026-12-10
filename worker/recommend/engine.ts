@@ -326,3 +326,92 @@ export function scoreCandidates(taste: Taste, candidates: readonly Candidate[], 
   }
   return picks
 }
+
+// ─── A book you'd both like ──────────────────────────────────────────────────────
+
+/** A book to weigh against two people's tastes: on the shelf, or found on Open Library. */
+export interface SharedCandidate {
+  /** The caller's key for the book. */
+  id: string
+  authorKeys: string[]
+  authorNames: string[]
+  /** Raw or normalised subjects. */
+  subjects: string[]
+}
+
+export interface SharedPick {
+  id: string
+  reason: string
+  score: number
+}
+
+/** How well a book fits one person's taste, on the same scale scoreCandidates uses
+ *  (before quality and popularity), or null when they dislike one of its authors. */
+function fit(taste: Taste, keys: Set<string>, subs: string[]): number | null {
+  const topAuthor = topEntries(taste.authors, 1)[0]?.[1].score ?? 1
+  const topSubject = topEntries(taste.subjects, 1)[0]?.[1].score ?? 1
+  let author = 0
+  for (const k of keys) author += taste.authors.get(k)?.score ?? 0
+  if (author < 0) return null
+  let subject = 0
+  for (const s of subs) subject += taste.subjects.get(s)?.score ?? 0
+  const subjectPart = subs.length ? Math.max(-1, Math.min(2, subject / Math.sqrt(subs.length) / (topSubject || 1))) : 0
+  return 1.2 * subjectPart + 0.9 * Math.min(1.5, author / topAuthor)
+}
+
+/**
+ * Books two people would both enjoy. A book qualifies only through something both
+ * of them like (an author, or a subject), which is also the reason given; it ranks
+ * by how well it suits whichever of them it suits less, so neither is just along
+ * for the ride.
+ */
+export function sharedPicks(a: Taste, b: Taste, candidates: readonly SharedCandidate[], limit = 12): SharedPick[] {
+  if (!a.personalised || !b.personalised) return []
+  const relative = (taste: Taste, map: 'authors' | 'subjects', key: string) => {
+    const top = topEntries(taste[map], 1)[0]?.[1].score ?? 1
+    return (taste[map].get(key)?.score ?? 0) / (top || 1)
+  }
+  const scored: (SharedPick & { lead: string })[] = []
+  for (const c of candidates) {
+    const keys = new Set([...c.authorKeys, ...c.authorNames.map((n) => `name:${n.toLowerCase()}`)])
+    const subs = normaliseSubjects(c.subjects, 40)
+    const fitA = fit(a, keys, subs)
+    const fitB = fit(b, keys, subs)
+    if (fitA === null || fitB === null || fitA <= 0.05 || fitB <= 0.05) continue
+
+    // The thing they share that this book has most of.
+    let reason: string | null = null
+    let best = 0
+    for (const k of keys) {
+      const shared = Math.min(relative(a, 'authors', k), relative(b, 'authors', k))
+      if (shared > best) {
+        best = shared
+        reason = `You both like ${a.authors.get(k)!.label}`
+      }
+    }
+    if (!reason) {
+      for (const s of subs) {
+        const shared = Math.min(relative(a, 'subjects', s), relative(b, 'subjects', s))
+        if (shared > best) {
+          best = shared
+          reason = `${capitalise(s)}, a favourite with you both`
+        }
+      }
+    }
+    if (!reason) continue
+    const score = Math.min(fitA, fitB) + 0.1 * Math.max(fitA, fitB)
+    scored.push({ id: c.id, reason, score: Math.round(score * 1000) / 1000, lead: c.authorKeys[0] ?? c.authorNames[0]?.toLowerCase() ?? '' })
+  }
+  scored.sort((x, y) => y.score - x.score)
+  // At most two by one author.
+  const perAuthor = new Map<string, number>()
+  const picks: SharedPick[] = []
+  for (const { lead, ...p } of scored) {
+    const count = perAuthor.get(lead) ?? 0
+    if (lead && count >= 2) continue
+    perAuthor.set(lead, count + 1)
+    picks.push(p)
+    if (picks.length >= limit) break
+  }
+  return picks
+}

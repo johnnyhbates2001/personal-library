@@ -8,13 +8,13 @@
  * then shows the stored picks at once while new ones are worked out in the background.
  */
 import { maybeEnrich, nextInSeries } from './series'
-import type { HouseholdPick, RecommendationsResponse, RecommendedBook } from '../../shared/api'
+import type { HouseholdPick, RecommendationsResponse, RecommendedBook, TogetherPick } from '../../shared/api'
 import type { Env } from '../env'
-import type { SessionUser } from '../db/users'
+import { listHouseholdMembers, type SessionUser } from '../db/users'
 import { effective } from '../db/editions'
 import { badRequest } from '../lib/http'
 import { enforceRateLimit } from '../lib/rateLimit'
-import { buildTaste, bookKey, scoreCandidates, searchSubjects, topEntries, type Candidate, type Pick, type TasteBook } from '../recommend/engine'
+import { buildTaste, bookKey, normaliseSubjects, scoreCandidates, searchSubjects, sharedPicks, topEntries, type Candidate, type Pick, type SharedCandidate, type TasteBook } from '../recommend/engine'
 import { fetchWorkSubjects, nytBestsellerKeys, searchCandidates, weeklyTrending, type DiscoverQuery } from '../providers/discover'
 import { providerContext } from './catalog'
 import type { ReadingStatus } from '../../shared/api'
@@ -40,7 +40,9 @@ const WORK_ID = /^OL\d{1,12}W$/
 // ─── Reading the person's shelf ─────────────────────────────────────────────────
 
 interface ShelfRow {
+  edition_id: string
   title: string
+  cover_url: string | null
   authors_text: string | null
   language: string | null
   work_row_id: string | null
@@ -56,7 +58,7 @@ interface ShelfRow {
   authors_json: string | null
 }
 
-async function loadShelf(db: D1Database, user: SessionUser): Promise<ShelfRow[]> {
+async function loadShelf(db: D1Database, userId: string, householdId: string): Promise<ShelfRow[]> {
   const { results } = await db
     .prepare(
       `WITH relevant AS (
@@ -65,7 +67,7 @@ async function loadShelf(db: D1Database, user: SessionUser): Promise<ShelfRow[]>
          UNION SELECT edition_id FROM up_next_entries WHERE user_id = ?1
          UNION SELECT edition_id FROM library_items WHERE household_id = ?2
        )
-       SELECT ${effective('title')} AS title, ${effective('authors_text')} AS authors_text, ${effective('language')} AS language,
+       SELECT e.id AS edition_id, ${effective('title')} AS title, ${effective('cover_url')} AS cover_url, ${effective('authors_text')} AS authors_text, ${effective('language')} AS language,
          w.id AS work_row_id, w.ol_work_id, w.subjects, w.subjects_fetched_at,
          r.status, r.rating,
          EXISTS (SELECT 1 FROM wishlist_items wi WHERE wi.user_id = ?1 AND wi.edition_id = e.id) AS on_wishlist,
@@ -80,7 +82,7 @@ async function loadShelf(db: D1Database, user: SessionUser): Promise<ShelfRow[]>
        LEFT JOIN household_edition_overrides o ON o.household_id = ?2 AND o.edition_id = e.id
        LEFT JOIN reading_states r ON r.user_id = ?1 AND r.edition_id = e.id`,
     )
-    .bind(user.id, user.householdId)
+    .bind(userId, householdId)
     .all<ShelfRow>()
   return results
 }
@@ -191,7 +193,7 @@ export async function computeRecommendations(env: Env, user: SessionUser): Promi
 
   try {
     const fp = await fingerprint(db, user)
-    const rows = await loadShelf(db, user)
+    const rows = await loadShelf(db, user.id, user.householdId)
     await backfillSubjects(env, rows)
 
     const books = rows.map(toTasteBook)
@@ -230,7 +232,8 @@ export async function computeRecommendations(env: Env, user: SessionUser): Promi
     const statements: D1PreparedStatement[] = []
     if (candidates.length) {
       statements.push(db.prepare('DELETE FROM recommendations WHERE user_id = ?').bind(user.id))
-      for (const [rank, p] of picks.entries()) statements.push(insertPick(db, user.id, rank, p))
+      const byWork = new Map(candidates.map((c) => [c.workId, c]))
+      for (const [rank, p] of picks.entries()) statements.push(insertPick(db, user.id, rank, p, byWork.get(p.workId)))
     }
     statements.push(
       db
@@ -257,14 +260,22 @@ function mergeCandidates(candidates: Candidate[]): Candidate[] {
   return [...byWork.values()]
 }
 
-function insertPick(db: D1Database, userId: string, rank: number, p: Pick): D1PreparedStatement {
+/** What a pick is about, kept so it can be weighed against a housemate's taste later. */
+interface PickFacts {
+  authorKeys: string[]
+  authorNames: string[]
+  subjects: string[]
+}
+
+function insertPick(db: D1Database, userId: string, rank: number, p: Pick, c: Candidate | undefined): D1PreparedStatement {
+  const facts: PickFacts | null = c ? { authorKeys: c.authorKeys, authorNames: c.authorNames, subjects: normaliseSubjects(c.subjects, 20) } : null
   return db
     .prepare(
       `INSERT OR REPLACE INTO recommendations
-         (user_id, ol_work_id, rank, title, authors, cover_url, first_publish_year, ol_edition_id, reason, badge, score)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (user_id, ol_work_id, rank, title, authors, cover_url, first_publish_year, ol_edition_id, reason, badge, score, facts)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .bind(userId, p.workId, rank, p.title, p.authors, p.coverUrl, p.year, p.editionId, p.reason, p.badge, p.score)
+    .bind(userId, p.workId, rank, p.title, p.authors, p.coverUrl, p.year, p.editionId, p.reason, p.badge, p.score, facts && JSON.stringify(facts))
 }
 
 // ─── Reading picks ───────────────────────────────────────────────────────────────
@@ -333,11 +344,79 @@ async function householdPicks(db: D1Database, user: SessionUser): Promise<Househ
   return results.map((r) => ({ editionId: r.edition_id, title: r.title, authors: r.authors, coverUrl: r.cover_url, memberId: r.user_id, rating: r.rating }))
 }
 
+/**
+ * Books you and a housemate would both like: from the shelf (unread by both of you)
+ * and from either person's stored picks, weighed against both tastes. No new requests
+ * to Open Library: stored picks keep their authors and subjects for this.
+ */
+async function togetherPicks(db: D1Database, user: SessionUser): Promise<RecommendationsResponse['together']> {
+  const others = (await listHouseholdMembers(db, user.householdId)).filter((m) => m.id !== user.id)
+  if (!others.length) return []
+  const mine = await loadShelf(db, user.id, user.householdId)
+  const myTaste = buildTaste(mine.map(toTasteBook))
+  if (!myTaste.personalised) return []
+
+  const groups: RecommendationsResponse['together'] = []
+  for (const other of others) {
+    const theirs = await loadShelf(db, other.id, user.householdId)
+    const theirTaste = buildTaste(theirs.map(toTasteBook))
+    if (!theirTaste.personalised) continue
+
+    // Anything either of you has started, rated, wished for or dismissed is out.
+    const started = (r: ShelfRow) => r.rating !== null || r.status === 'read' || r.status === 'reading'
+    const startedEditions = new Set([...mine, ...theirs].filter(started).map((r) => r.edition_id))
+    const knownWorks = new Set<string>()
+    const knownKeys = new Set<string>()
+    for (const r of [...mine, ...theirs]) {
+      if (!(r.in_household || r.on_wishlist || started(r))) continue
+      if (r.ol_work_id) knownWorks.add(r.ol_work_id)
+      knownKeys.add(bookKey(r.title, r.authors_text))
+    }
+    const [stored, dismissed] = await db.batch<Record<string, unknown>>([
+      db.prepare('SELECT ol_work_id, title, authors, cover_url, facts FROM recommendations WHERE user_id IN (?1, ?2) AND facts IS NOT NULL ORDER BY rank').bind(user.id, other.id),
+      db.prepare('SELECT ol_work_id FROM recommendation_dismissals WHERE user_id IN (?1, ?2)').bind(user.id, other.id),
+    ])
+    for (const d of dismissed.results) knownWorks.add(d.ol_work_id as string)
+
+    const books = new Map<string, TogetherPick>()
+    const candidates: SharedCandidate[] = []
+    for (const r of mine) {
+      if (!r.in_household || startedEditions.has(r.edition_id)) continue
+      const authors = parseJsonArray<{ key: string; name: string }>(r.authors_json)
+      const id = `e:${r.edition_id}`
+      if (books.has(id)) continue
+      books.set(id, { editionId: r.edition_id, workId: null, title: r.title, authors: r.authors_text, coverUrl: r.cover_url, reason: '' })
+      candidates.push({ id, authorKeys: authors.map((a) => a.key), authorNames: authors.map((a) => a.name), subjects: parseJsonArray<string>(r.subjects) })
+    }
+    for (const r of stored.results) {
+      const workId = r.ol_work_id as string
+      const id = `w:${workId}`
+      if (books.has(id) || knownWorks.has(workId) || knownKeys.has(bookKey(r.title as string, r.authors as string | null))) continue
+      let facts: PickFacts
+      try {
+        facts = JSON.parse(r.facts as string) as PickFacts
+      } catch {
+        continue
+      }
+      books.set(id, { editionId: null, workId, title: r.title as string, authors: (r.authors as string | null) ?? null, coverUrl: (r.cover_url as string | null) ?? null, reason: '' })
+      candidates.push({ id, authorKeys: facts.authorKeys ?? [], authorNames: facts.authorNames ?? [], subjects: facts.subjects ?? [] })
+    }
+
+    const picks = sharedPicks(myTaste, theirTaste, candidates)
+    if (picks.length) groups.push({ memberId: other.id, books: picks.map((p) => ({ ...books.get(p.id)!, reason: p.reason })) })
+  }
+  return groups
+}
+
 async function respond(env: Env, user: SessionUser, refreshing: boolean): Promise<RecommendationsResponse> {
   const db = env.DB
-  const [picks, fromHousehold, run, series, dismissed] = await Promise.all([
+  const [picks, fromHousehold, together, run, series, dismissed] = await Promise.all([
     storedPicks(db, user),
     householdPicks(db, user),
+    togetherPicks(db, user).catch((error) => {
+      console.warn('Books for both failed', error)
+      return []
+    }),
     db.prepare('SELECT computed_at, personalised FROM recommendation_runs WHERE user_id = ?').bind(user.id).first<{ computed_at: number | null; personalised: number }>(),
     nextInSeries(env, user).catch((error) => {
       console.warn('Next in series failed', error)
@@ -349,9 +428,12 @@ async function respond(env: Env, user: SessionUser, refreshing: boolean): Promis
   const nextUp = series.filter((b) => !b.workId || b.editionId || !notForMe.has(b.workId))
   // A book that's next in a series is shown there, not twice.
   const seriesWorks = new Set(nextUp.map((b) => b.workId).filter(Boolean))
+  // …and a book for both of you is shown there, not again under your own picks.
+  for (const group of together) for (const b of group.books) if (b.workId) seriesWorks.add(b.workId)
   return {
     picks: picks.filter((p) => !seriesWorks.has(p.workId)),
     fromHousehold,
+    together,
     generatedAt: run?.computed_at ?? null,
     personalised: !!run?.personalised,
     refreshing,

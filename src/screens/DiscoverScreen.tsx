@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import type { HouseholdPick, RecommendedBook, SeriesBook } from '../../shared/api'
+import type { HouseholdPick, RecommendationsResponse, RecommendedBook, SeriesBook } from '../../shared/api'
 import { useDismissRecommendation, useRecommendations, useRefreshRecommendations, useWantRecommendation } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
@@ -54,6 +54,7 @@ export function DiscoverScreen() {
       ) : data ? (
         <>
           <NextInSeries books={data.nextInSeries ?? []} />
+          <TogetherSection groups={data.together ?? []} />
           <HouseholdSection picks={data.fromHousehold} />
 
           <section className="mt-6">
@@ -83,7 +84,7 @@ export function DiscoverScreen() {
             )}
           </section>
 
-          <p className="mt-8 px-8 text-center text-[13px] text-ink-faint">Picks use your ratings, what you’ve read and your wishlist, with book details from Open Library.</p>
+          <p className="mt-8 px-8 text-center text-[13px] text-ink-faint">Picks use your ratings, what you’ve read and your wishlist (and, for books you’d both like, your housemate’s), with book details from Open Library.</p>
         </>
       ) : null}
     </main>
@@ -112,6 +113,35 @@ function NextInSeries({ books }: { books: SeriesBook[] }) {
         })}
       </ul>
     </section>
+  )
+}
+
+/** Books you and a housemate would both like: from the shelf first, then new ones. */
+function TogetherSection({ groups }: { groups: RecommendationsResponse['together'] }) {
+  const { nameOf } = useMe()
+  return (
+    <>
+      {groups.map(({ memberId, books }) => (
+        <section key={memberId} className="mt-4">
+          <h2 className="font-display px-5 text-[22px] font-medium">For you and {nameOf(memberId)}</h2>
+          <p className="px-5 text-[14px] text-ink-muted">Books you’d both enjoy, from what you’ve each read and rated.</p>
+          <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
+            {books.map((b) => (
+              <li key={b.editionId ?? b.workId} className="w-[132px] shrink-0">
+                <Link to={b.editionId ? `/book/${b.editionId}` : `/add/work/${b.workId}`} className="tap block">
+                  <div className="w-[100px]">
+                    <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
+                  </div>
+                  {b.editionId && <p className="mt-1.5 text-[12px] font-semibold text-accent">On your shelf</p>}
+                  <p className={`font-display line-clamp-2 text-[14px] leading-tight ${b.editionId ? '' : 'mt-1.5'}`}>{b.title}</p>
+                  <p className="mt-1 line-clamp-2 text-[12px] leading-snug text-ink-muted">{b.reason}</p>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
   )
 }
 

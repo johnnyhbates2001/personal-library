@@ -9,6 +9,7 @@ import {
   normaliseSubject,
   scoreCandidates,
   searchSubjects,
+  sharedPicks,
   type Candidate,
   type TasteBook,
 } from '../worker/recommend/engine'
@@ -149,6 +150,38 @@ describe('taste and scoring', () => {
   })
 })
 
+describe('a book you would both like', () => {
+  const tolkien = { key: 'OL26320A', name: 'J.R.R. Tolkien' }
+  const alex = buildTaste([
+    book({ title: 'The Hobbit', rating: 5, subjects: ['Fantasy', 'Dragons'], authors: [tolkien] }),
+    book({ title: 'Emma', rating: 5, subjects: ['Courtship'], authors: [{ key: 'OL1A', name: 'Jane Austen' }] }),
+  ])
+  const sam = buildTaste([
+    book({ title: 'The Lord of the Rings', rating: 4, subjects: ['Fantasy', 'Quests'], authors: [tolkien] }),
+    book({ title: 'A Wizard of Earthsea', rating: 5, subjects: ['Fantasy', 'Wizards'], authors: [{ key: 'OL2A', name: 'Ursula K. Le Guin' }] }),
+    book({ title: 'Awful', rating: 1, subjects: ['Courtship'], authors: [{ key: 'OL3A', name: 'Disliked' }] }),
+  ])
+  const shared = (id: string, extra: Partial<{ authorKeys: string[]; authorNames: string[]; subjects: string[] }>) => ({ id, authorKeys: [], authorNames: [], subjects: [], ...extra })
+
+  it('picks books through something both people like, and says what', () => {
+    const picks = sharedPicks(alex, sam, [
+      shared('silmarillion', { authorKeys: [tolkien.key], authorNames: [tolkien.name], subjects: ['Fantasy'] }),
+      shared('dragon tale', { subjects: ['Fantasy fiction', 'Dragons'] }),
+      shared('persuasion', { authorKeys: ['OL1A'], authorNames: ['Jane Austen'], subjects: ['Courtship'] }), // only Alex
+      shared('by someone sam dislikes', { authorKeys: ['OL3A'], subjects: ['Fantasy'] }),
+      shared('tax law', { subjects: ['Taxation'] }),
+    ])
+    expect(picks.map((p) => p.id)).toEqual(['silmarillion', 'dragon tale'])
+    expect(picks[0]!.reason).toBe('You both like J.R.R. Tolkien')
+    expect(picks[1]!.reason).toBe('Fantasy, a favourite with you both')
+  })
+
+  it('needs both people to have read or rated something', () => {
+    const blank = buildTaste([])
+    expect(sharedPicks(alex, blank, [shared('x', { subjects: ['Fantasy'] })])).toEqual([])
+  })
+})
+
 // ─── Through the API ───────────────────────────────────────────────────────────
 
 interface Setup {
@@ -268,6 +301,32 @@ describe('recommendations API', () => {
     // Once Alex has read it, it's no longer a suggestion.
     await api(alex, 'PUT', `/api/library/books/${loved}/status`, { status: 'read' })
     expect((await getRecs(alex)).fromHousehold).toEqual([])
+  })
+
+  it('finds books you and a housemate would both like, on the shelf and beyond', async () => {
+    const { alex, sam, eve, subject } = await setup()
+    // Sam loved another fantasy book in the same subject.
+    const sams = await seedEdition({ title: 'Earthsea', authors: [{ name: 'Ursula K. Le Guin', openLibraryId: 'OL2A' }], openLibraryWorkId: `OL${++n}7W`, subjects: [subject] })
+    await api(sam, 'PUT', `/api/library/books/${sams}/rating`, { rating: 5 })
+    // On the shelf, read by neither of them.
+    const shelf = await seedEdition({ title: 'Dragon Tales', openLibraryWorkId: `OL${++n}8W`, subjects: [subject] })
+    await api(sam, 'POST', '/api/library', { editionId: shelf, owner: 'ours' })
+
+    const recs = await getRecs(alex)
+    expect(recs.together).toHaveLength(1)
+    expect(recs.together[0]!.memberId).toBe(sam.id)
+    expect(recs.together.some((g) => g.memberId === eve.id)).toBe(false)
+    const books = recs.together[0]!.books
+    expect(books.find((b) => b.editionId === shelf)).toMatchObject({ title: 'Dragon Tales', workId: null })
+    // Alex's own picks are weighed against Sam's taste too, and shown once.
+    const name = books.find((b) => b.workId === 'OL900W')
+    expect(name).toMatchObject({ title: 'The Name of the Wind', editionId: null })
+    expect(name!.reason).toMatch(/a favourite with you both$/)
+    expect(recs.picks.map((p) => p.workId)).not.toContain('OL900W')
+
+    // Once Sam has started it, the shelf book is no longer new to both of them.
+    await api(sam, 'PUT', `/api/library/books/${shelf}/status`, { status: 'reading' })
+    expect((await getRecs(alex)).together[0]?.books.some((b) => b.editionId === shelf) ?? false).toBe(false)
   })
 
   it('shows popular books until you’ve read or rated something', async () => {
