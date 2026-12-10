@@ -5,7 +5,8 @@ import { useReorderUpNext, useToggleUpNext, useUpNext } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { BookCover } from '../components/BookCover'
 import { Button, EmptyState, ErrorNotice, PageHeader, PageSpinner } from '../components/ui'
-import { GripIcon, UpNextIcon } from '../components/icons'
+import { DiceIcon, GripIcon, UpNextIcon } from '../components/icons'
+import { PickSheet } from '../components/PickSheet'
 import { useToast } from '../components/Toast'
 import { STATUS_LABEL } from '../lib/format'
 import { haptic } from '../lib/feedback'
@@ -15,6 +16,7 @@ const ROW_HEIGHT = 96 // px, including the gap; rows are a fixed height so drag 
 export function UpNextScreen() {
   const upNext = useUpNext()
   const [editing, setEditing] = useState(false)
+  const [picking, setPicking] = useState(false)
   const navigate = useNavigate()
   const mine = upNext.data?.mine ?? []
 
@@ -41,11 +43,37 @@ export function UpNextScreen() {
             <EmptyState
               icon={<UpNextIcon />}
               title="Not sure what to read next?"
-              message="Add a book from your library."
-              action={<Button onClick={() => navigate('/?status=unread')}>Browse unread books</Button>}
+              message="Let Folio pick something from your shelf, or browse your unread books."
+              action={
+                <div className="flex flex-col items-center gap-3">
+                  <Button icon={<DiceIcon />} onClick={() => setPicking(true)}>
+                    Pick our next read
+                  </Button>
+                  <button type="button" onClick={() => navigate('/?status=unread')} className="min-h-11 text-[15px] font-semibold text-accent">
+                    Browse unread books
+                  </button>
+                </div>
+              }
             />
           ) : (
-            <ReorderableList entries={mine} editing={editing} />
+            <>
+              <ReorderableList entries={mine} editing={editing} />
+              {!editing && (
+                <div className="px-5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setPicking(true)}
+                    className="tap flex min-h-14 w-full items-center gap-3 rounded-2xl bg-accent-tint px-4 py-3 text-left"
+                  >
+                    <DiceIcon className="size-6 shrink-0 text-accent" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[16px] font-semibold">Pick our next read</span>
+                      <span className="block text-[14px] text-ink-muted">A random unread book from your shelf</span>
+                    </span>
+                  </button>
+                </div>
+              )}
+            </>
           )}
           {upNext.data?.others.map(({ member, entries }) => (
             <section key={member.id} className="mt-10">
@@ -71,6 +99,7 @@ export function UpNextScreen() {
           ))}
         </>
       )}
+      <PickSheet open={picking} onClose={() => setPicking(false)} />
     </main>
   )
 }
