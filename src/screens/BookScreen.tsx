@@ -7,7 +7,7 @@ import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
 import { OwnerDot } from '../components/BookGrid'
 import { Button, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
-import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PlusIcon, UpNextIcon } from '../components/icons'
+import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PlusIcon, TrashIcon, UpNextIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { formatDate, languageName, STATUS_LABEL } from '../lib/format'
 import { OwnerPicker } from '../components/OwnerPicker'
@@ -49,6 +49,9 @@ function BookView({ book }: { book: BookDetail }) {
   const toggleUpNext = useToggleUpNext()
   const [editing, setEditing] = useState(false)
   const [managingCopies, setManagingCopies] = useState(false)
+  const [removing, setRemoving] = useState<Copy | null>(null)
+  // You can remove your own copies and shared ones, not your housemate's.
+  const removable = book.copies.filter((c) => canManageCopy(c, me.id))
 
   const changeStatus = (status: ReadingStatus) =>
     setStatus.mutate(status, {
@@ -137,7 +140,32 @@ function BookView({ book }: { book: BookDetail }) {
 
       <Details book={book} />
 
-      <CopiesSheet book={book} open={managingCopies} onClose={() => setManagingCopies(false)} onLastCopyRemoved={() => navigate('/', { replace: true })} />
+      {removable.length > 0 && (
+        <section className="mx-5 mt-8">
+          <Button
+            variant="secondary"
+            size="lg"
+            className="w-full !text-danger"
+            icon={<TrashIcon />}
+            // One copy you can remove: straight to the confirmation. Several: choose which.
+            onClick={() => (removable.length === 1 ? setRemoving(removable[0]) : setManagingCopies(true))}
+          >
+            Remove from library
+          </Button>
+        </section>
+      )}
+
+      <CopiesSheet book={book} open={managingCopies && !removing} onClose={() => setManagingCopies(false)} onRemove={setRemoving} />
+      <RemoveCopyConfirm
+        book={book}
+        copy={removing}
+        onCancel={() => setRemoving(null)}
+        onRemoved={(last) => {
+          setRemoving(null)
+          setManagingCopies(false)
+          if (last) navigate('/', { replace: true })
+        }}
+      />
       {editing && <EditSheet book={book} onClose={() => setEditing(false)} />}
     </main>
   )
@@ -248,71 +276,80 @@ function Details({ book }: { book: BookDetail }) {
 
 // ─── Copies & ownership ──────────────────────────────────────────────────────────
 
-function CopiesSheet({ book, open, onClose, onLastCopyRemoved }: { book: BookDetail; open: boolean; onClose: () => void; onLastCopyRemoved: () => void }) {
+function canManageCopy(copy: Copy, myId: string) {
+  return copy.ownerUserId === null || copy.ownerUserId === myId
+}
+
+function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open: boolean; onClose: () => void; onRemove: (copy: Copy) => void }) {
   const { me, others, nameOf } = useMe()
   const toast = useToast()
   const changeOwner = useChangeOwner(book.edition.id)
-  const removeCopy = useRemoveCopy(book.edition.id)
-  const [confirming, setConfirming] = useState<Copy | null>(null)
-  const canEdit = (c: Copy) => c.ownerUserId === null || c.ownerUserId === me.id
+  const canEdit = (c: Copy) => canManageCopy(c, me.id)
 
   return (
-    <>
-      <Sheet open={open && !confirming} onClose={onClose} title={book.copies.length > 1 ? 'Your copies' : 'Who owns this book?'}>
-        <div className="space-y-4 pt-1 pb-4">
-          {book.copies.map((copy) => (
-            <div key={copy.id} className="rounded-2xl bg-surface p-4 shadow-card">
-              {canEdit(copy) && others.length > 0 ? (
-                <OwnerPicker
-                  value={copy.ownerUserId === null ? 'ours' : copy.ownerUserId === me.id ? 'me' : `member:${copy.ownerUserId}`}
-                  onChange={(owner) =>
-                    changeOwner.mutate({ copyId: copy.id, owner }, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
-                  }
-                />
+    <Sheet open={open} onClose={onClose} title={book.copies.length > 1 ? 'Your copies' : 'Who owns this book?'}>
+      <div className="space-y-4 pt-1 pb-4">
+        {book.copies.map((copy) => (
+          <div key={copy.id} className="rounded-2xl bg-surface p-4 shadow-card">
+            {canEdit(copy) && others.length > 0 ? (
+              <OwnerPicker
+                value={copy.ownerUserId === null ? 'ours' : copy.ownerUserId === me.id ? 'me' : `member:${copy.ownerUserId}`}
+                onChange={(owner) =>
+                  changeOwner.mutate({ copyId: copy.id, owner }, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
+                }
+              />
+            ) : (
+              <p className="text-[16px] font-medium">{copy.ownerUserId === null ? 'Both of you' : `${nameOf(copy.ownerUserId)}’s copy`}</p>
+            )}
+            <div className="mt-3 flex items-center justify-between">
+              <span className="text-[13px] text-ink-faint">Added {formatDate(copy.addedAt)}</span>
+              {canEdit(copy) ? (
+                <Button variant="quiet-danger" className="-mr-3" onClick={() => onRemove(copy)}>
+                  Remove
+                </Button>
               ) : (
-                <p className="text-[16px] font-medium">{copy.ownerUserId === null ? 'Both of you' : `${nameOf(copy.ownerUserId)}’s copy`}</p>
+                <span className="text-[13px] text-ink-faint">Only {nameOf(copy.ownerUserId)} can change this</span>
               )}
-              <div className="mt-3 flex items-center justify-between">
-                <span className="text-[13px] text-ink-faint">Added {formatDate(copy.addedAt)}</span>
-                {canEdit(copy) ? (
-                  <Button variant="quiet-danger" className="-mr-3" onClick={() => setConfirming(copy)}>
-                    Remove
-                  </Button>
-                ) : (
-                  <span className="text-[13px] text-ink-faint">Only {nameOf(copy.ownerUserId)} can change this</span>
-                )}
-              </div>
             </div>
-          ))}
-          {others.length > 0 && <AddAnotherCopy book={book} />}
-        </div>
-      </Sheet>
-      <ConfirmSheet
-        open={!!confirming}
-        title="Remove from library?"
-        message={
-          book.copies.length > 1
-            ? 'This removes this copy. The other copy stays on your shelf.'
-            : 'This removes the book from your library, along with reading status and Up Next for it. You can add it again later.'
-        }
-        confirmLabel="Remove"
-        busy={removeCopy.isPending}
-        onCancel={() => setConfirming(null)}
-        onConfirm={() =>
-          confirming &&
-          removeCopy.mutate(confirming.id, {
-            onSuccess: () => {
-              const last = book.copies.length === 1
-              setConfirming(null)
-              onClose()
-              toast.show(last ? `Removed ${book.edition.title}` : 'Copy removed')
-              if (last) onLastCopyRemoved()
-            },
-            onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-          })
-        }
-      />
-    </>
+          </div>
+        ))}
+        {others.length > 0 && <AddAnotherCopy book={book} />}
+      </div>
+    </Sheet>
+  )
+}
+
+function RemoveCopyConfirm({ book, copy, onCancel, onRemoved }: { book: BookDetail; copy: Copy | null; onCancel: () => void; onRemoved: (last: boolean) => void }) {
+  const { me, nameOf } = useMe()
+  const toast = useToast()
+  const removeCopy = useRemoveCopy(book.edition.id)
+  const last = book.copies.length === 1
+  const remaining = book.copies.find((c) => c.id !== copy?.id)
+  const remainingOwner = !remaining ? '' : remaining.ownerUserId === null ? 'The shared copy' : remaining.ownerUserId === me.id ? 'Your other copy' : `${nameOf(remaining.ownerUserId)}’s copy`
+
+  return (
+    <ConfirmSheet
+      open={!!copy}
+      title={last ? `Remove ${book.edition.title}?` : 'Remove this copy?'}
+      message={
+        last
+          ? 'It will be taken out of your library, along with reading statuses and Up Next for it. You can add it again later.'
+          : `${remainingOwner} stays on the shelf.`
+      }
+      confirmLabel="Remove"
+      busy={removeCopy.isPending}
+      onCancel={onCancel}
+      onConfirm={() =>
+        copy &&
+        removeCopy.mutate(copy.id, {
+          onSuccess: () => {
+            toast.show(last ? `Removed ${book.edition.title}` : 'Copy removed')
+            onRemoved(last)
+          },
+          onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+        })
+      }
+    />
   )
 }
 
