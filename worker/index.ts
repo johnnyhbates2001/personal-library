@@ -16,6 +16,7 @@ import { handleAddUpNext, handleGetUpNext, handleRemoveUpNext, handleReorderUpNe
 import { handleAddWishlist, handleGetWishlist, handleMoveWishlistToLibrary, handleRemoveWishlist } from './routes/wishlist'
 import { handleImportOpenLibraryEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
 import { handleExport } from './routes/export'
+import { handleImport } from './routes/import'
 import { handleGetStats, handleSetGoal } from './routes/stats'
 import { handleLendCopy, handleListLoans, handleReturnLoan } from './routes/loans'
 import { handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
@@ -55,6 +56,7 @@ router.post('/api/books/manual', handleManualBook)
 
 router.get('/api/export', handleExport)
 
+router.post('/api/import', handleImport)
 router.get('/api/stats', handleGetStats)
 router.put('/api/stats/goal', handleSetGoal)
 router.get('/api/loans', handleListLoans)
