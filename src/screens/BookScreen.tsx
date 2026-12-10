@@ -712,44 +712,143 @@ function canManageCopy(copy: Copy, myId: string) {
 }
 
 function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open: boolean; onClose: () => void; onRemove: (copy: Copy) => void }) {
+  const { me, others } = useMe()
+  const [lending, setLending] = useState<Copy | null>(null)
+  const n = book.copies.length
+
+  return (
+    <Sheet open={open} onClose={onClose} label={n > 1 ? 'Our copies' : 'This copy'}>
+      <div className="pb-4">
+        <div className="-mt-2 -ml-1 flex">
+          <button type="button" onClick={onClose} className="tap h-11 px-1 text-[15px] text-ink-muted">
+            Close
+          </button>
+        </div>
+        <h2 className="font-display mt-1 text-[30px] leading-tight font-[350]">{n > 1 ? 'Our copies' : others.length ? 'Our copy' : 'Your copy'}</h2>
+        <p className="mt-1 text-[14px] text-ink-muted">
+          <em className="font-display">{book.edition.title}</em>
+          {n > 1 && ` · ${n} copies`}
+        </p>
+        <div className="mt-[18px] space-y-3">
+          {book.copies.map((copy) => (
+            <CopyCard key={copy.id} book={book} copy={copy} canEdit={canManageCopy(copy, me.id)} onLend={() => setLending(copy)} onRemove={() => onRemove(copy)} />
+          ))}
+        </div>
+        {others.length > 0 && <AddAnotherCopy book={book} />}
+      </div>
+      <LendSheet book={book} copy={lending} onClose={() => setLending(null)} />
+    </Sheet>
+  )
+}
+
+/** One line of a copy card: a small label, the value, and an action on the right. */
+function CopyRow({ label, children, action, className = '' }: { label: string; children: ReactNode; action?: ReactNode; className?: string }) {
+  return (
+    <div className={`grid min-h-[52px] grid-cols-[76px_1fr_auto] items-center gap-2.5 border-t border-line py-1.5 text-[15px] first:border-t-0 ${className}`}>
+      <span className="text-[12px] text-ink-faint">{label}</span>
+      <div className={`min-w-0 ${action ? '' : 'col-span-2'}`}>{children}</div>
+      {action}
+    </div>
+  )
+}
+
+const rowAction = 'tap min-h-11 text-[14px] text-accent'
+
+function CopyCard({ book, copy, canEdit, onLend, onRemove }: { book: BookDetail; copy: Copy; canEdit: boolean; onLend: () => void; onRemove: () => void }) {
   const { me, others, nameOf } = useMe()
   const toast = useToast()
   const changeOwner = useChangeOwner(book.edition.id)
-  const canEdit = (c: Copy) => canManageCopy(c, me.id)
+  const giveBack = useReturnLoan(book.edition.id)
+  const [welcome, setWelcome] = useState(false)
+  const value: OwnerChoice = copy.ownerUserId === null ? 'ours' : copy.ownerUserId === me.id ? 'me' : `member:${copy.ownerUserId}`
+  const options: { value: OwnerChoice; label: string }[] = [
+    { value: 'me', label: 'Mine' },
+    ...others.map((m) => ({ value: `member:${m.id}` as OwnerChoice, label: `${m.displayName}’s` })),
+    { value: 'ours', label: 'Ours' },
+  ]
 
   return (
-    <Sheet open={open} onClose={onClose} title={book.copies.length > 1 ? 'Your copies' : 'Who owns this book?'}>
-      <div className="space-y-4 pt-1 pb-4">
-        {book.copies.map((copy) => (
-          <div key={copy.id} className="rounded-[20px] bg-raised p-4">
-            {canEdit(copy) && others.length > 0 ? (
-              <OwnerPicker
-                value={copy.ownerUserId === null ? 'ours' : copy.ownerUserId === me.id ? 'me' : `member:${copy.ownerUserId}`}
-                onChange={(owner) =>
-                  changeOwner.mutate({ copyId: copy.id, owner }, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
+    <article className="rounded-[22px] bg-raised px-4 pt-1 pb-2">
+      <CopyRow label="Owner">
+        {canEdit && others.length > 0 ? (
+          <div role="radiogroup" aria-label="Owner of this copy" className="grid gap-1 rounded-xl bg-paper p-[3px]" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+            {options.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={o.value === value}
+                onClick={() =>
+                  o.value !== value && changeOwner.mutate({ copyId: copy.id, owner: o.value }, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
                 }
-              />
-            ) : (
-              <p className="text-[16px] font-medium">{copy.ownerUserId === null ? 'Both of you' : `${nameOf(copy.ownerUserId)}’s copy`}</p>
-            )}
-            {!copy.loan && <LocationControls book={book} copy={copy} />}
-            <SpecialControls book={book} copy={copy} />
-            <LoanControls book={book} copy={copy} />
-            <div className="mt-3 flex items-center justify-between">
-              <span className="text-[13px] text-ink-faint">Added {formatDate(copy.addedAt)}</span>
-              {canEdit(copy) ? (
-                <Button variant="quiet-danger" className="-mr-3" onClick={() => onRemove(copy)}>
-                  Remove
-                </Button>
-              ) : (
-                <span className="text-[13px] text-ink-faint">Only {nameOf(copy.ownerUserId)} can change this</span>
-              )}
-            </div>
+                className={`h-9 truncate rounded-[9px] px-1 text-[13px] transition-colors duration-200 ${o.value === value ? 'bg-line-strong font-semibold text-ink' : 'text-ink-muted'}`}
+              >
+                {o.label}
+              </button>
+            ))}
           </div>
-        ))}
-        {others.length > 0 && <AddAnotherCopy book={book} />}
-      </div>
-    </Sheet>
+        ) : (
+          <span className="flex items-center gap-2">
+            <OwnerDot userId={copy.ownerUserId} />
+            {copy.ownerUserId === null ? 'Ours' : copy.ownerUserId === me.id ? 'Your copy' : `${nameOf(copy.ownerUserId)}’s copy`}
+          </span>
+        )}
+      </CopyRow>
+
+      {copy.loan ? (
+        <CopyRow
+          label="Loan"
+          className="py-3"
+          action={
+            <button
+              type="button"
+              disabled={giveBack.isPending}
+              onClick={() =>
+                giveBack.mutate(copy.loan!.id, {
+                  onSuccess: () => setWelcome(true),
+                  onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+                })
+              }
+              className="tap h-10 rounded-full bg-ink px-3.5 text-[14px] font-semibold text-paper disabled:opacity-60"
+            >
+              Returned
+            </button>
+          }
+        >
+          <span className="block">Lent to {copy.loan.borrower}</span>
+          <span className="block text-[12px] text-ink-muted">
+            {formatDate(copy.loan.lentAt)} · {timeSince(copy.loan.lentAt) === 'today' ? 'today' : `${timeSince(copy.loan.lentAt)} ago`}
+          </span>
+          {copy.loan.note && <span className="font-display mt-0.5 block text-[13px] text-ink-muted italic">“{copy.loan.note}”</span>}
+        </CopyRow>
+      ) : welcome ? (
+        <CopyRow label="Loan" className="anim-pop">
+          <span role="status" className="text-good">
+            Welcome back, <em className="font-display">{book.edition.title}</em>
+          </span>
+        </CopyRow>
+      ) : null}
+
+      {!copy.loan && <LocationControls book={book} copy={copy} />}
+      <SpecialControls book={book} copy={copy} />
+      {!copy.loan && !welcome && (
+        <CopyRow label="Loan">
+          <button type="button" onClick={onLend} className={rowAction}>
+            Lend it to someone
+          </button>
+        </CopyRow>
+      )}
+      <CopyRow label="Added">
+        <span className="text-ink-soft">{formatDate(copy.addedAt)}</span>
+      </CopyRow>
+      {canEdit ? (
+        <button type="button" onClick={onRemove} className="tap mt-1.5 h-[46px] w-full rounded-[14px] bg-danger-tint text-[15px] text-danger">
+          Remove this copy
+        </button>
+      ) : (
+        <p className="mt-1.5 border-t border-line pt-3 pb-1 text-[13px] text-ink-faint">Only {nameOf(copy.ownerUserId)} can change the owner or remove this copy.</p>
+      )}
+    </article>
   )
 }
 
@@ -814,28 +913,37 @@ function SpecialControls({ book, copy }: { book: BookDetail; copy: Copy }) {
 
   if (!editing) {
     return (
-      <div className="mt-1 flex min-h-11 items-center gap-2">
-        <RosetteIcon className={`size-5 shrink-0 ${copy.special ? 'text-brass' : 'text-ink-faint'}`} />
-        <span className={`min-w-0 flex-1 truncate text-[15px] ${copy.special ? 'font-medium' : 'text-ink-faint'}`}>
-          {copy.special ? copy.special.tags.map((t) => SPECIAL_TAG_LABEL[t]).join(' · ') || copy.special.note : 'An ordinary copy'}
-        </span>
-        <Button
-          variant="ghost"
-          className="-mr-3 shrink-0"
-          onClick={() => {
-            setTags(copy.special?.tags ?? [])
-            setNote(copy.special?.note ?? '')
-            setEditing(true)
-          }}
-        >
-          {copy.special ? 'Edit' : 'Mark special'}
-        </Button>
-      </div>
+      <CopyRow
+        label="Special"
+        className="py-2.5"
+        action={
+          <button
+            type="button"
+            className={rowAction}
+            onClick={() => {
+              setTags(copy.special?.tags ?? [])
+              setNote(copy.special?.note ?? '')
+              setEditing(true)
+            }}
+          >
+            {copy.special ? 'Edit' : 'Mark'}
+          </button>
+        }
+      >
+        {copy.special ? (
+          <>
+            {copy.special.tags.length > 0 && <span className="block text-brass">{copy.special.tags.map((t) => SPECIAL_TAG_LABEL[t]).join(' · ')}</span>}
+            {copy.special.note && <span className="font-display block text-[13px] text-ink-muted italic">“{copy.special.note}”</span>}
+          </>
+        ) : (
+          <span className="text-ink-muted">An ordinary copy</span>
+        )}
+      </CopyRow>
     )
   }
   return (
     <form
-      className="mt-3 space-y-3"
+      className="space-y-3 border-t border-line py-3"
       onSubmit={(e) => {
         e.preventDefault()
         save({ tags, note: note.trim() || null })
@@ -884,25 +992,28 @@ function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
 
   if (!editing) {
     return (
-      <div className="mt-3 flex min-h-11 items-center gap-2">
-        <PinIcon className={`size-5 shrink-0 ${copy.location ? 'text-ink-muted' : 'text-ink-faint'}`} />
-        <span className={`min-w-0 flex-1 truncate text-[15px] ${copy.location ? 'font-medium' : 'text-ink-faint'}`}>{copy.location ?? 'Not sure where it is'}</span>
-        <Button
-          variant="ghost"
-          className="-mr-3 shrink-0"
-          onClick={() => {
-            setValue(copy.location ?? '')
-            setEditing(true)
-          }}
-        >
-          {copy.location ? 'Move' : 'Set place'}
-        </Button>
-      </div>
+      <CopyRow
+        label="Where"
+        action={
+          <button
+            type="button"
+            className={rowAction}
+            onClick={() => {
+              setValue(copy.location ?? '')
+              setEditing(true)
+            }}
+          >
+            {copy.location ? 'Move' : 'Set'}
+          </button>
+        }
+      >
+        <span className={`block truncate ${copy.location ? '' : 'text-ink-muted'}`}>{copy.location ?? 'Not sure where it is'}</span>
+      </CopyRow>
     )
   }
   return (
     <form
-      className="mt-3 space-y-3"
+      className="space-y-3 border-t border-line py-3"
       onSubmit={(e) => {
         e.preventDefault()
         save(value.trim() || null)
@@ -927,93 +1038,111 @@ function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
   )
 }
 
-/** Lent out to a friend: who has it and since when. Anyone in the household can lend or take back. */
-function LoanControls({ book, copy }: { book: BookDetail; copy: Copy }) {
+/** Lending a copy to a friend, written out like a library slip. Anyone in the household can lend. */
+function LendSheet({ book, copy, onClose }: { book: BookDetail; copy: Copy | null; onClose: () => void }) {
   const toast = useToast()
+  const { household } = useMe()
   const lend = useLendCopy(book.edition.id)
-  const giveBack = useReturnLoan(book.edition.id)
   const loans = useLoans()
-  const [form, setForm] = useState(false)
   const [borrower, setBorrower] = useState('')
   const [note, setNote] = useState('')
-  const listId = `borrowers-${copy.id}`
+  const [lentTo, setLentTo] = useState<string | null>(null)
+  const [openFor, setOpenFor] = useState<string | null>(null)
+  if ((copy?.id ?? null) !== openFor) {
+    setOpenFor(copy?.id ?? null)
+    setBorrower('')
+    setNote('')
+    setLentTo(null)
+  }
+  const name = borrower.trim()
+  const [today] = useState(() => new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))
 
-  if (copy.loan) {
-    return (
-      <div className="mt-3 flex items-center gap-3 rounded-xl bg-accent-tint px-3.5 py-2.5">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-semibold">Lent to {copy.loan.borrower}</p>
-          <p className="truncate text-[13px] text-ink-muted">
-            {formatDate(copy.loan.lentAt)} · {timeSince(copy.loan.lentAt) === 'today' ? 'today' : `${timeSince(copy.loan.lentAt)} ago`}
-            {copy.loan.note ? ` · ${copy.loan.note}` : ''}
-          </p>
-        </div>
-        <Button
-          variant="secondary"
-          className="min-h-10 shrink-0 !px-3 text-[14px]"
-          busy={giveBack.isPending}
-          onClick={() =>
-            giveBack.mutate(copy.loan!.id, {
-              onSuccess: () => toast.show(`Welcome back, ${book.edition.title}`),
-              onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-            })
-          }
-        >
-          Returned
-        </Button>
-      </div>
-    )
-  }
-  if (!form) {
-    return (
-      <Button variant="ghost" className="mt-2 -ml-3" onClick={() => setForm(true)}>
-        Lend it to someone
-      </Button>
-    )
-  }
   return (
-    <form
-      className="mt-3 space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (!borrower.trim()) return
-        lend.mutate(
-          { copyId: copy.id, borrower: borrower.trim(), note: note.trim() || null },
-          {
-            onSuccess: () => {
-              setForm(false)
-              toast.show(`Lent to ${borrower.trim()}`)
+    <Sheet open={!!copy} onClose={onClose} title="Lend it to someone">
+      <form
+        className="pb-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!name || !copy || lentTo) return
+          lend.mutate(
+            { copyId: copy.id, borrower: name, note: note.trim() || null },
+            {
+              onSuccess: () => {
+                setLentTo(name)
+                setTimeout(onClose, 900)
+              },
+              onError: (err) => toast.show(errorMessage(err), { tone: 'error' }),
             },
-            onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-          },
-        )
-      }}
-    >
-      <TextField label="Who’s borrowing it?" value={borrower} onChange={(e) => setBorrower(e.target.value)} list={listId} autoComplete="off" maxLength={80} autoFocus />
-      <datalist id={listId}>
-        {loans.data?.borrowers.map((b) => (
-          <option key={b} value={b} />
-        ))}
-      </datalist>
-      {!!loans.data?.borrowers.length && (
-        <div className="scroll-x -mx-1 flex gap-2 px-1">
-          {loans.data.borrowers.slice(0, 6).map((b) => (
-            <button key={b} type="button" onClick={() => setBorrower(b)} className="tap min-h-9 shrink-0 rounded-full bg-sunken px-3.5 text-[14px] font-medium">
-              {b}
-            </button>
-          ))}
+          )
+        }}
+      >
+        <div aria-hidden="true" className="relative mx-auto mt-2 w-[250px] rotate-[1.5deg] rounded-md bg-[#e9dfcb] px-4 py-3.5 text-[#3a2e24] shadow-[0_20px_40px_-14px_rgb(0_0_0/0.8)]">
+          <p className="truncate pr-14 text-[9px] tracking-[0.2em] uppercase opacity-70">Folio · {household.name}</p>
+          <p className="font-display mt-1.5 line-clamp-2 text-[17px] leading-[1.1]">{book.edition.title}</p>
+          <div className="mt-2.5 grid grid-cols-[1fr_64px] text-[11px]">
+            <span className="font-display min-h-[29px] truncate border-b border-[rgb(58_46_36/0.3)] py-1 text-[14px] italic">{name || '\u00a0'}</span>
+            <span className="border-b border-[rgb(58_46_36/0.3)] py-1.5 text-right">{today}</span>
+            <span className="h-[27px] border-b border-[rgb(58_46_36/0.3)]" />
+            <span className="border-b border-[rgb(58_46_36/0.3)]" />
+          </div>
+          {lentTo && (
+            <span className="anim-stamp absolute top-3 right-2.5 rounded-md border-2 border-[#a8432b] px-2.5 py-1 text-[12px] font-bold tracking-[0.12em] text-[#a8432b] uppercase">
+              Lent
+            </span>
+          )}
         </div>
-      )}
-      <TextField label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Back after the holidays" />
-      <div className="flex gap-2">
-        <Button variant="secondary" className="flex-1" onClick={() => setForm(false)}>
-          Cancel
+
+        <label className="mt-6 block">
+          <span className="mx-1 mb-1.5 block text-[13px] text-ink-muted">Who’s borrowing it?</span>
+          <input
+            value={borrower}
+            onChange={(e) => {
+              setBorrower(e.target.value)
+              setLentTo(null)
+            }}
+            maxLength={80}
+            autoComplete="off"
+            autoFocus
+            className="block h-[52px] w-full rounded-[14px] border border-line bg-surface px-3.5 text-[16px] outline-none focus:border-accent"
+          />
+        </label>
+        {!!loans.data?.borrowers.length && (
+          <div aria-label="Recent borrowers" role="group" className="mt-2.5 flex flex-wrap gap-1.5">
+            {loans.data.borrowers.slice(0, 6).map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setBorrower(b)}
+                className={`tap h-[38px] rounded-full border px-3.5 text-[14px] ${b === name ? 'border-ink bg-ink text-paper' : 'border-line-strong'}`}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+        )}
+        <label className="mt-4 block">
+          <span className="mx-1 mb-1.5 block text-[13px] text-ink-muted">
+            Note <span className="text-ink-faint">· optional</span>
+          </span>
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={300}
+            placeholder="e.g. Back after the holidays"
+            className="block h-[52px] w-full rounded-[14px] border border-line bg-surface px-3.5 text-[16px] outline-none placeholder:text-ink-faint focus:border-accent"
+          />
+        </label>
+        <Button
+          type="submit"
+          size="lg"
+          className={`mt-6 !min-h-14 w-full transition-colors duration-300 ${lentTo ? '!bg-good !text-paper' : ''}`}
+          busy={lend.isPending}
+          disabled={!name}
+        >
+          {lentTo ? `Lent to ${lentTo}` : 'Lend'}
         </Button>
-        <Button type="submit" className="flex-1" busy={lend.isPending} disabled={!borrower.trim()}>
-          Lend
-        </Button>
-      </div>
-    </form>
+      </form>
+    </Sheet>
   )
 }
 
@@ -1060,15 +1189,14 @@ function AddAnotherCopy({ book }: { book: BookDetail }) {
   if (book.copies.some((c) => c.ownerUserId === me.id) && book.copies.some((c) => c.ownerUserId === null)) return null
   if (!adding) {
     return (
-      <Button variant="ghost" icon={<PlusIcon />} className="w-full" onClick={() => setAdding(true)}>
+      <button type="button" onClick={() => setAdding(true)} className="tap mt-3.5 h-[52px] w-full rounded-2xl border border-dashed border-line-strong text-[15px]">
         We have another copy
-      </Button>
+      </button>
     )
   }
   return (
-    <div className="rounded-[20px] bg-raised p-4">
-      <p className="mb-3 text-[15px] font-medium">Whose is the other copy?</p>
-      <OwnerPicker value={owner} onChange={setOwner} />
+    <div className="mt-3.5 rounded-[22px] bg-raised p-4">
+      <OwnerPicker value={owner} onChange={setOwner} label="Whose is the other copy?" />
       <Button
         className="mt-3 w-full"
         busy={isPending}

@@ -72,7 +72,7 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   Library has a **Where** filter (including *No place set*), and search matches
   places too. In the scanner's shelf mode, say which shelf you're scanning and every
   book you add is filed there. A lent copy shows who has it instead.
-- **Pick our next read.** On Up Next, Folio picks a random book from the shelf that
+- **Pick our next read.** From Up Next, the pick screen chooses a random book from the shelf that
   you haven't read or started, or that neither of you has. You can narrow it by length
   (short is under 250 pages, long over 450) and by place. It skips copies that are lent
   out, and books partway through a series when you haven't read an earlier one. Then
@@ -98,7 +98,8 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   rating, or year first published. The year is the household's corrected date if
   there is one, else Open Library's first publication year for the book, else the
   edition's date, so a 1991 reprint of Pride and Prejudice sorts under 1813.
-- **Shelf view.** The library can show covers or a bookshelf of spines. A spine's
+- **Shelf view.** The library opens on a bookshelf of spines (grouped by when books
+  were added, or by series) and can switch to covers. A spine's
   thickness follows the page count and its colour comes from the cover (darkened
   where needed so the lettering stays readable). The title runs from the top and the
   author's surname sits at the foot. The choice of view is remembered on each phone.
@@ -107,7 +108,8 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   subjects, then well-rated books from Open Library. Each says why ("Also by…",
   "Also about…").
 - **Lending.** Mark a copy as lent to a friend, with an optional note, and mark it
-  returned later. Lent books show a badge, and the **Lent out** filter lists them.
+  returned later. Lent books show a badge, the **Lent out** filter lists them, and
+  **You → Lent out** shows each loan as a library slip, longest out first.
   Either of you can lend or take back any copy on the household shelf.
 - **Year in Books.** **You → Year in Books** shows books and pages read per year, a
   reading goal, books per month, your ratings, favourite authors and subjects, and

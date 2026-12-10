@@ -71,7 +71,7 @@ export function SettingsScreen() {
         <LinkRow to="/world" label="Around the world" detail={countries === null ? null : plural(countries, 'country', 'countries')} />
         <LinkRow to="/tags" label="Collections" detail={tagCount === null ? null : plural(tagCount, 'tag')} />
         <LinkRow
-          to="/?owner=lent"
+          to="/lent"
           label="Lent out"
           detail={lent ? null : 'Nothing right now'}
           badge={lent ? <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-accent px-[7px] text-[12px] font-semibold text-accent-ink">{lent}</span> : null}
@@ -163,9 +163,10 @@ function YearCard() {
   const share = goal ? Math.min(1, read / goal) : 0
   const R = 24
   const C = 2 * Math.PI * R
+  const [today] = useState(() => Date.now())
   let line = 'Year in Books'
   if (goal && data) {
-    const now = new Date()
+    const now = new Date(today)
     const start = new Date(now.getFullYear(), 0, 1).getTime()
     const end = new Date(now.getFullYear() + 1, 0, 1).getTime()
     const due = Math.floor((goal * (now.getTime() - start)) / (end - start))

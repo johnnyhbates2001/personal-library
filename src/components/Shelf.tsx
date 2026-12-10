@@ -34,7 +34,8 @@ export interface ShelfGroup {
  * like a bookcase, under a small label for each group when there are groups.
  */
 export function Shelf({ groups, showOwners }: { groups: ShelfGroup[]; showOwners: boolean }) {
-  let index = 0
+  // Where each group starts in the shelf as a whole, so the rise is staggered across groups.
+  const starts = groups.map((_, g) => groups.slice(0, g).reduce((n, x) => n + x.books.length, 0))
   return (
     <div className="px-4">
       {groups.map((group, g) => (
@@ -48,8 +49,8 @@ export function Shelf({ groups, showOwners }: { groups: ShelfGroup[]; showOwners
               backgroundSize: `100% ${ROW}px`,
             }}
           >
-            {group.books.map((book) => (
-              <Spine key={book.editionId} book={book} showOwners={showOwners} delay={index < STAGGER ? index++ * 28 : 0} />
+            {group.books.map((book, i) => (
+              <Spine key={book.editionId} book={book} showOwners={showOwners} delay={starts[g]! + i < STAGGER ? (starts[g]! + i) * 28 : 0} />
             ))}
           </ul>
         </section>

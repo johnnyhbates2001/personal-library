@@ -64,7 +64,8 @@ export default function PickScreen() {
 
   // A first pick straight away.
   useEffect(() => {
-    void pick(filters, [])
+    const t = setTimeout(() => void pick(filters, []), 0)
+    return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

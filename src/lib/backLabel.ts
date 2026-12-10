@@ -17,6 +17,7 @@ export function screenName(pathname: string): string | null {
   if (pathname.startsWith('/add/work/')) return 'Editions'
   if (pathname.startsWith('/book/')) return 'Book'
   if (pathname === '/import') return 'Import'
+  if (pathname === '/lent') return 'Lent out'
   return null
 }
 

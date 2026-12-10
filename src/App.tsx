@@ -29,6 +29,7 @@ const ImportScreen = lazy(() => import('./screens/ImportScreen'))
 // Brings the world map (d3-geo and a 100 KB atlas).
 const WorldScreen = lazy(() => import('./screens/WorldScreen'))
 const PickScreen = lazy(() => import('./screens/PickScreen'))
+const LentScreen = lazy(() => import('./screens/LentScreen'))
 const TagsScreen = lazy(() => import('./screens/TagsScreen'))
 const TagScreen = lazy(() => import('./screens/TagsScreen').then((m) => ({ default: m.TagScreen })))
 
@@ -113,6 +114,7 @@ const router = createBrowserRouter([
       { path: '/tags', element: <TagsScreen /> },
       { path: '/tags/:name', element: <TagScreen /> },
       { path: '/import', element: <ImportScreen /> },
+      { path: '/lent', element: <LentScreen /> },
       { path: '*', element: <NotFoundScreen /> },
     ],
   },

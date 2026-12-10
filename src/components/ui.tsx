@@ -322,7 +322,8 @@ export function Sheet({
   useEffect(() => {
     if (!open) return
     const previous = document.activeElement as HTMLElement | null
-    panelRef.current?.focus()
+    // Leave focus on a field that asked for it (autoFocus); otherwise take it so Escape and screen readers land here.
+    if (!panelRef.current?.contains(document.activeElement)) panelRef.current?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && dismissible) onClose()
     }

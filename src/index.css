@@ -410,6 +410,57 @@
     transform: translateX(6px);
   }
 }
+@keyframes grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+.anim-grow {
+  transform-origin: bottom;
+  animation: grow 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes slip-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) rotate(-1deg);
+  }
+}
+.anim-slip {
+  animation: slip-in 500ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes glow {
+  0%,
+  100% {
+    opacity: 0.7;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.anim-glow {
+  animation: glow 6s ease-in-out infinite;
+}
+@keyframes stamp {
+  from {
+    transform: scale(1.8) rotate(-14deg);
+    opacity: 0;
+  }
+  to {
+    transform: rotate(-8deg);
+  }
+}
+.anim-stamp {
+  animation: stamp 500ms cubic-bezier(0.3, 1.8, 0.5, 1) both;
+}
+@keyframes step-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+.anim-step {
+  animation: step-in 450ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
 .anim-shake {
   animation: shake 400ms;
 }

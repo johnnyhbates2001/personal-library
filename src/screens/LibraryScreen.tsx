@@ -54,7 +54,7 @@ const MONTH = new Intl.DateTimeFormat(undefined, { month: 'long' })
 const MONTH_YEAR = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
 
 /** Recently added, shelved by when: this week, earlier this month, then month by month. */
-export function groupByAdded(books: LibraryBook[], now = new Date()): ShelfGroup[] {
+function groupByAdded(books: LibraryBook[], now = new Date()): ShelfGroup[] {
   const weekAgo = now.getTime() - 7 * 86_400_000
   const labelFor = (at: number) => {
     const d = new Date(at)

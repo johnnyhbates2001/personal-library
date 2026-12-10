@@ -7,6 +7,7 @@ import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
 import { Button, Chip, EmptyState, ErrorNotice, NavBar, PageSpinner, Sheet, TextField } from '../components/ui'
 import { ChartIcon, StarIcon } from '../components/icons'
+import { CLOTH } from '../lib/cloth'
 import { useToast } from '../components/Toast'
 import { formatDate } from '../lib/format'
 
@@ -19,11 +20,10 @@ export function StatsScreen() {
   const stats = useStats(year)
 
   return (
-    <main className="pb-16">
+    <main className="relative overflow-x-clip pb-16">
+      <div aria-hidden="true" className="pointer-events-none absolute top-[60px] left-1/2 -ml-[250px] size-[500px] rounded-full bg-[radial-gradient(circle,var(--glow),transparent_65%)]" />
       <NavBar />
-      <header className="px-5 pb-1">
-        <h1 className="page-title">Year in Books</h1>
-      </header>
+      <h1 className="sr-only">Year in Books</h1>
       {stats.isPending ? (
         <PageSpinner />
       ) : stats.isError && !stats.data ? (
@@ -41,7 +41,7 @@ function StatsView({ stats, onYear, loading }: { stats: StatsResponse; onYear: (
   return (
     <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
       {stats.years.length > 1 && (
-        <div className="scroll-x mt-2 flex gap-2 px-5" role="group" aria-label="Year">
+        <div className="scroll-x relative flex gap-1.5 px-5 pt-1" role="group" aria-label="Year">
           {stats.years.map((y) => (
             <Chip key={y} active={y === stats.year} onClick={() => onYear(y)}>
               {y}
@@ -77,7 +77,7 @@ function StatsView({ stats, onYear, loading }: { stats: StatsResponse; onYear: (
 
       {stats.library && stats.library.books > 0 && <LibraryAtAGlance library={stats.library} year={stats.year} />}
 
-      <p className="mt-10 px-8 text-center text-[13px] text-ink-faint">
+      <p className="mt-6 px-5 text-[12px] text-ink-faint">
         All time: {plural(stats.allTime.booksRead, 'book')} read
         {stats.allTime.pagesRead ? `, ${plural(stats.allTime.pagesRead, 'page')}` : ''}.
         {stats.undated.length > 0 && ` ${plural(stats.undated.length, 'book')} without a finish date ${stats.undated.length === 1 ? 'isn’t' : 'aren’t'} in any year.`}
@@ -99,50 +99,67 @@ function Hero({ stats, isThisYear }: { stats: StatsResponse; isThisYear: boolean
   })
   const expected = goal && isThisYear ? Math.floor((goal * dayOfYear) / 365) : null
 
+  const schedule =
+    expected === null || !goal || stats.booksRead >= goal
+      ? null
+      : stats.booksRead > expected
+        ? `${plural(stats.booksRead - expected, 'book')} ahead of schedule`
+        : stats.booksRead === expected
+          ? 'Right on schedule'
+          : `${plural(expected - stats.booksRead, 'book')} behind schedule`
+
   return (
-    <section className="mx-5 mt-5 rounded-[20px] bg-surface p-5">
-      <p className="text-[56px] leading-none font-semibold tracking-tight">{stats.booksRead.toLocaleString()}</p>
-      <p className="mt-1.5 text-[16px] text-ink-muted">
+    <section aria-label={`Books read in ${stats.year}`} className="relative px-5 pt-[26px] text-center">
+      <p className="font-display text-[96px] leading-[0.9] font-light">{stats.booksRead.toLocaleString()}</p>
+      <p className="font-display mt-1.5 text-[20px]">
         {stats.booksRead === 1 ? 'book' : 'books'} read in {stats.year}
       </p>
 
       {goal ? (
-        <div className="mt-5">
-          <div
-            className="h-2.5 overflow-hidden rounded-full bg-accent-tint"
-            role="meter"
-            aria-valuemin={0}
-            aria-valuemax={goal}
-            aria-valuenow={Math.min(stats.booksRead, goal)}
-            aria-label={`Reading goal: ${stats.booksRead} of ${goal} books`}
-          >
-            <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${share * 100}%` }} />
-          </div>
-          <div className="mt-2 flex items-baseline justify-between gap-3 text-[14px]">
-            <span className="font-medium">
-              {stats.booksRead >= goal ? `Goal reached: ${goal} books` : `${stats.booksRead} of ${goal} · ${Math.round(share * 100)}%`}
-            </span>
-            <button type="button" className="min-h-11 shrink-0 font-semibold text-accent" onClick={() => setEditing(true)}>
-              Change goal
-            </button>
-          </div>
-          {expected !== null && stats.booksRead < goal && (
-            <p className="text-[13px] text-ink-faint">
-              {stats.booksRead >= expected
-                ? stats.booksRead > expected
-                  ? `${plural(stats.booksRead - expected, 'book')} ahead of schedule`
-                  : 'Right on schedule'
-                : `${plural(expected - stats.booksRead, 'book')} behind schedule`}
-            </p>
-          )}
-        </div>
+        <>
+          <GoalShelf read={stats.booksRead} goal={goal} />
+          <p className="mt-3.5 text-[14px] text-ink-soft">
+            {stats.booksRead >= goal ? `Goal reached: ${plural(goal, 'book')}` : `${stats.booksRead} of ${goal} · ${Math.round(share * 100)}%`}
+            {schedule && (
+              <>
+                {' · '}
+                <span className="text-accent">{schedule}</span>
+              </>
+            )}
+          </p>
+          <button type="button" className="inline-flex h-10 items-center text-[14px] text-accent" onClick={() => setEditing(true)}>
+            Change goal
+          </button>
+        </>
       ) : (
-        <Button variant="secondary" className="mt-4" onClick={() => setEditing(true)}>
+        <Button variant="secondary" size="md" className="mt-5" onClick={() => setEditing(true)}>
           Set a reading goal for {stats.year}
         </Button>
       )}
       <GoalSheet open={editing} year={stats.year} current={goal} onClose={() => setEditing(false)} />
     </section>
+  )
+}
+
+/** The goal as a shelf: one spine per book, the ones still to read drawn as dashed gaps. */
+function GoalShelf({ read, goal }: { read: number; goal: number }) {
+  // Past about 40, each spine stands for several books so the row still fits.
+  const per = Math.max(1, Math.ceil(goal / 40))
+  const slots = Math.ceil(goal / per)
+  const filled = Math.min(slots, Math.floor(read / per))
+  return (
+    <div role="img" aria-label={`Goal: ${Math.min(read, goal)} of ${goal} books`} className="mt-[22px]">
+      <div className="flex h-16 items-end justify-center gap-0.5">
+        {Array.from({ length: slots }, (_, i) => (
+          <span
+            key={i}
+            className={`anim-spine block w-[9px] rounded-[1px] ${i < filled ? '' : 'border border-dashed border-ink-faint/60'}`}
+            style={{ height: 44 + ((i * 7) % 5) * 4, background: i < filled ? CLOTH[(i * 5) % CLOTH.length][0] : undefined, animationDelay: `${i * 30}ms` }}
+          />
+        ))}
+      </div>
+      <div className="h-[7px] rounded-[2px] bg-plank shadow-[0_12px_18px_-8px_rgb(0_0_0/0.8)]" />
+    </div>
   )
 }
 
@@ -197,89 +214,73 @@ function GoalSheet({ open, year, current, onClose }: { open: boolean; year: numb
 
 function Tiles({ stats }: { stats: StatsResponse }) {
   const { nameOf } = useMe()
+  const ratings = stats.ratings.reduce((a, b) => a + b, 0)
   return (
-    <section className="mx-5 mt-3 grid grid-cols-2 gap-3">
-      <Tile label="Pages read" value={stats.pagesRead.toLocaleString()} note={stats.booksWithoutPages ? `${plural(stats.booksWithoutPages, 'book')} without a page count` : undefined} />
-      <Tile
-        label="Average rating"
-        value={stats.averageRating === null ? '–' : stats.averageRating.toFixed(1)}
-        note={stats.averageRating === null ? 'Rate books to see this' : `from ${plural(stats.ratings.reduce((a, b) => a + b, 0), 'rating')}`}
-        star={stats.averageRating !== null}
-      />
+    <dl className="mx-5 mt-[18px] grid grid-cols-3 gap-2">
+      <Tile label="Pages" value={stats.pagesRead.toLocaleString()} />
+      <Tile label="Rating" value={stats.averageRating === null ? '–' : stats.averageRating.toFixed(1)} note={ratings ? `from ${ratings}` : undefined} />
       {stats.household.map((h) => (
-        <Tile key={h.memberId} label={`${nameOf(h.memberId)} read`} value={plural(h.booksRead, 'book')} note={h.pagesRead ? `${h.pagesRead.toLocaleString()} pages` : undefined} />
+        <Tile key={h.memberId} label={nameOf(h.memberId)} value={h.booksRead.toLocaleString()} note={h.booksRead === 1 ? 'book' : 'books'} />
       ))}
-    </section>
+      {stats.booksWithoutPages > 0 && (
+        <p className="col-span-3 px-1 text-[12px] text-ink-faint">Pages leave out {plural(stats.booksWithoutPages, 'book')} without a page count.</p>
+      )}
+    </dl>
   )
 }
 
-function Tile({ label, value, note, star }: { label: string; value: string; note?: string; star?: boolean }) {
+function Tile({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="rounded-[20px] bg-surface p-4">
-      <p className="text-[13px] text-ink-muted">{label}</p>
-      <p className="mt-1 flex items-center gap-1 text-[26px] leading-tight font-semibold">
+    <div className="min-w-0 rounded-[18px] bg-surface px-3 py-3.5">
+      <dt className="eyebrow truncate">{label}</dt>
+      <dd className="font-display mt-1.5 text-[24px] leading-tight">
         {value}
-        {star && <StarIcon filled className="size-5 text-brass" />}
-      </p>
-      {note && <p className="mt-0.5 text-[12px] text-ink-faint">{note}</p>}
+        {note && <span className="font-sans text-[11px] text-ink-faint"> {note}</span>}
+      </dd>
     </div>
   )
 }
 
 // ─── Books per month ─────────────────────────────────────────────────────────────
 
-const CHART_H = 132
+const CHART_H = 118
 
 function MonthChart({ stats }: { stats: StatsResponse }) {
-  const [active, setActive] = useState<number | null>(null)
   const max = Math.max(1, ...stats.byMonth)
-  // A clean top tick: the max rounded up to an even number (or 1).
-  const top = max <= 2 ? max : Math.ceil(max / 2) * 2
   const busiest = stats.byMonth.indexOf(max)
-  const caption =
-    active === null
-      ? `Busiest: ${MONTHS[busiest]}, ${plural(max, 'book')}`
-      : `${MONTHS[active]}: ${plural(stats.byMonth[active], 'book')}`
+  const [active, setActive] = useState(busiest)
+  const caption = active === busiest ? `Busiest: ${MONTHS[busiest]}, ${plural(max, 'book')}` : `${MONTHS[active]}: ${plural(stats.byMonth[active], 'book')}`
 
   return (
-    <section className="mx-5 mt-6 rounded-[20px] bg-surface p-4">
-      <h2 className="eyebrow">Books each month</h2>
-      <p className="mt-1 min-h-5 text-[15px] font-medium" aria-live="polite">
+    <section aria-labelledby="months-h" className="mx-5 mt-[26px]">
+      <h2 id="months-h" className="eyebrow">
+        Books each month
+      </h2>
+      <div role="radiogroup" aria-label="Choose a month" className="mt-3.5 grid grid-cols-12 items-end gap-[5px]" style={{ height: CHART_H }}>
+        {stats.byMonth.map((count, m) => {
+          const on = m === active
+          return (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              aria-label={`${MONTHS[m]}, ${plural(count, 'book')}`}
+              onClick={() => setActive(m)}
+              className="flex h-full flex-col justify-end gap-1.5 outline-none focus-visible:rounded focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <span
+                className={`anim-grow block rounded-[3px] transition-colors duration-200 ${on ? 'bg-accent' : 'bg-line-strong'}`}
+                style={{ height: count ? Math.max(4, (count / max) * (CHART_H - 26)) : 2, animationDelay: `${m * 40}ms` }}
+              />
+              <span className={`text-center text-[11px] ${on ? 'font-semibold text-accent' : 'text-ink-faint'}`}>{MONTHS[m][0]}</span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="font-display mt-3 text-[17px]" aria-live="polite">
         {caption}
       </p>
-      <div className="relative mt-3" onPointerLeave={() => setActive(null)}>
-        {/* Recessive hairline grid: the top tick and the baseline. */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 border-t border-line" style={{ top: 0 }} aria-hidden="true">
-          <span className="absolute -top-2.5 right-0 bg-surface pl-1 text-[11px] text-ink-faint tabular-nums">{top}</span>
-        </div>
-        <ol className="relative flex items-end border-b border-line" style={{ height: CHART_H }} aria-label="Books finished each month">
-          {stats.byMonth.map((count, m) => (
-            <li key={m} className="flex h-full flex-1 justify-center">
-              <button
-                type="button"
-                aria-label={`${MONTHS[m]}: ${plural(count, 'book')}`}
-                aria-pressed={active === m}
-                onPointerEnter={(e) => e.pointerType === 'mouse' && setActive(m)}
-                onClick={() => setActive(active === m ? null : m)}
-                onFocus={() => setActive(m)}
-                className="group flex h-full w-full items-end justify-center outline-none"
-              >
-                <span
-                  className={`block w-full max-w-[22px] rounded-t-[4px] transition-[height,opacity] duration-500 ${active === null || active === m ? 'bg-accent' : 'bg-accent opacity-35'} group-focus-visible:ring-2 group-focus-visible:ring-accent group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-surface`}
-                  style={{ height: count ? `${(count / top) * (CHART_H - 8)}px` : 0, marginInline: '1px' }}
-                />
-              </button>
-            </li>
-          ))}
-        </ol>
-        <ol className="mt-1.5 flex text-center text-[11px] text-ink-faint" aria-hidden="true">
-          {MONTHS.map((name, m) => (
-            <li key={name} className={`flex-1 ${active === m ? 'font-semibold text-ink' : ''}`}>
-              {name[0]}
-            </li>
-          ))}
-        </ol>
-      </div>
     </section>
   )
 }
@@ -304,6 +305,7 @@ const dayLabel = (iso: string) => {
 
 function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) {
   const [active, setActive] = useState<string | null>(null)
+  const [list, setList] = useState(false)
   const [today] = useState(() => {
     const d = new Date()
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -314,69 +316,70 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
   const caption = chosen
     ? `${dayLabel(chosen.date)}: ${describeDay(chosen)}`
     : days.length
-      ? `${plural(days.length, 'day')} with a book started or finished, ${finishedDays} with a finish`
+      ? `${plural(days.length, 'day')} with a book started or finished, ${finishedDays} with a finish.`
       : 'No start or finish dates this year yet'
 
+  // A year strip: one column per week, Monday at the top.
+  const jan1 = new Date(year, 0, 1)
+  const lead = (jan1.getDay() + 6) % 7
+  const length = (new Date(year + 1, 0, 1).getTime() - jan1.getTime()) / 86_400_000
+  const cells = Array.from({ length: lead + Math.round(length) }, (_, i) => {
+    if (i < lead) return null
+    const d = new Date(year, 0, 1 + i - lead)
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  })
+
   return (
-    <section className="mx-5 mt-6 rounded-[20px] bg-surface p-4">
-      <h2 className="eyebrow">Reading days</h2>
-      <p className="mt-1 min-h-10 text-[15px] font-medium" aria-live="polite">
+    <section aria-labelledby="days-h" className="mx-5 mt-7">
+      <div className="flex items-center justify-between">
+        <h2 id="days-h" className="eyebrow">
+          Reading days
+        </h2>
+        {days.length > 0 && (
+          <button type="button" onClick={() => setList(!list)} aria-expanded={list} className="min-h-11 text-[13px] text-accent">
+            {list ? 'Show as a calendar' : 'Show as a list'}
+          </button>
+        )}
+      </div>
+      {!list && (
+        <>
+          <div className="mt-1 grid grid-flow-col gap-[1.6px]" style={{ gridTemplateRows: 'repeat(7, 5px)', gridAutoColumns: 'minmax(0, 1fr)' }} onPointerLeave={() => setActive(null)}>
+            {cells.map((iso, i) => {
+              if (!iso) return <span key={i} aria-hidden="true" />
+              const d = byDate.get(iso)
+              return (
+                <span
+                  key={iso}
+                  aria-hidden="true"
+                  onPointerEnter={() => d && setActive(iso)}
+                  className={`block rounded-[1px] ${iso > today ? 'bg-surface' : ''}`}
+                  style={{
+                    background: iso > today ? undefined : dayFill(d),
+                    boxShadow: iso === today ? 'inset 0 0 0 1.2px var(--accent)' : undefined,
+                  }}
+                />
+              )
+            })}
+          </div>
+          <div className="mt-2.5 flex gap-3.5 text-[11px] text-ink-muted" aria-hidden="true">
+            {[
+              ['var(--map-2)', 'Started'],
+              ['var(--map-4)', 'Finished'],
+              ['var(--map-5)', 'Finished 2+'],
+            ].map(([fill, label]) => (
+              <span key={label} className="flex items-center gap-[5px]">
+                <span className="size-2 rounded-[2px]" style={{ background: fill }} />
+                {label}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+      <p className="mt-2 text-[13px] text-ink-soft" aria-live="polite">
         {caption}
       </p>
-      <div className="mt-3 grid grid-cols-3 gap-x-4 gap-y-3" onPointerLeave={() => setActive(null)}>
-        {MONTHS.map((name, m) => {
-          const lead = (new Date(year, m, 1).getDay() + 6) % 7
-          const length = new Date(year, m + 1, 0).getDate()
-          return (
-            <div key={name}>
-              <p className="mb-1 text-[11px] font-medium text-ink-muted">{name.slice(0, 3)}</p>
-              <ol className="grid grid-cols-7 gap-[2px]" aria-label={name}>
-                {Array.from({ length: lead }, (_, i) => (
-                  <li key={`lead${i}`} aria-hidden="true" />
-                ))}
-                {Array.from({ length }, (_, i) => {
-                  const iso = `${year}-${pad(m + 1)}-${pad(i + 1)}`
-                  const d = byDate.get(iso)
-                  const cell = `block aspect-square w-full rounded-[2px] ${iso > today ? 'opacity-40' : ''} ${iso === today ? 'ring-1 ring-ink-muted' : ''}`
-                  return (
-                    <li key={iso}>
-                      {d ? (
-                        <button
-                          type="button"
-                          aria-label={`${dayLabel(iso)}: ${describeDay(d)}`}
-                          aria-pressed={active === iso}
-                          onPointerEnter={(e) => e.pointerType === 'mouse' && setActive(iso)}
-                          onClick={() => setActive(iso)}
-                          onFocus={() => setActive(iso)}
-                          className={`${cell} outline-none focus-visible:ring-2 focus-visible:ring-accent ${active === iso ? 'ring-2 ring-ink' : ''}`}
-                          style={{ background: dayFill(d) }}
-                        />
-                      ) : (
-                        <span className={cell} style={{ background: dayFill(undefined) }} aria-hidden="true" />
-                      )}
-                    </li>
-                  )
-                })}
-              </ol>
-            </div>
-          )
-        })}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-muted" aria-hidden="true">
-        {[
-          ['var(--map-2)', 'Started'],
-          ['var(--map-4)', 'Finished'],
-          ['var(--map-5)', '2+ finished'],
-        ].map(([fill, label]) => (
-          <span key={label} className="flex items-center gap-1.5">
-            <span className="size-3 rounded-[2px]" style={{ background: fill }} />
-            {label}
-          </span>
-        ))}
-      </div>
-      {days.length > 0 && (
-        <details className="mt-3 border-t border-line pt-2">
-          <summary className="min-h-11 content-center text-[14px] font-semibold text-accent">Show as a list</summary>
+      {list && (
+        <div className="mt-2">
           <ul className="divide-y divide-line">
             {[...days].reverse().map((d) => (
               <li key={d.date} className="py-2 text-[14px]">
@@ -394,7 +397,7 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
               </li>
             ))}
           </ul>
-        </details>
+        </div>
       )}
     </section>
   )
@@ -413,16 +416,26 @@ function Highlights({ stats }: { stats: StatsResponse }) {
   ].filter((x): x is { label: string; book: StatsBook; detail: string } => !!x)
 
   return (
-    <section className="mt-7">
-      <h2 className="font-display px-5 text-[22px]">Highlights</h2>
-      <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
+    <section aria-labelledby="hl-h" className="mt-7">
+      <h2 id="hl-h" className="eyebrow px-5">
+        Highlights
+      </h2>
+      <ul className="scroll-x mt-3 flex gap-2.5 px-5 pb-1">
         {items.map(({ label, book, detail }) => (
-          <li key={label} className="w-[112px] shrink-0">
-            <Link to={`/book/${book.editionId}`} className="tap block">
-              <p className="mb-1.5 eyebrow">{label}</p>
-              <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
-              <p className="font-display mt-1.5 line-clamp-2 text-[14px] leading-tight">{book.title}</p>
-              <p className="mt-0.5 text-[12px] text-ink-muted">{detail}</p>
+          <li key={label} className="w-[140px] shrink-0">
+            <Link to={`/book/${book.editionId}`} className="tap block h-full rounded-[18px] bg-surface p-3">
+              <p className="eyebrow">{label}</p>
+              <div className="mt-2.5 w-[60px]">
+                <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
+              </div>
+              <p className="font-display mt-2 line-clamp-2 text-[15px] leading-tight">{book.title}</p>
+              {label === 'Favourite' && book.rating ? (
+                <p className="text-[12px] text-accent" aria-label={`${book.rating} stars`}>
+                  {'★'.repeat(book.rating)}
+                </p>
+              ) : (
+                <p className="text-[12px] text-ink-muted">{detail}</p>
+              )}
             </Link>
           </li>
         ))}
@@ -438,7 +451,7 @@ function RatingBars({ stats }: { stats: StatsResponse }) {
   if (!total) return null
   const max = Math.max(...stats.ratings)
   return (
-    <section className="mx-5 mt-6 rounded-[20px] bg-surface p-4">
+    <section className="mx-5 mt-7 rounded-[20px] bg-surface p-4">
       <h2 className="eyebrow">How you rated them</h2>
       <ul className="mt-3 space-y-2">
         {Array.from({ length: MAX_RATING }, (_, i) => MAX_RATING - i).map((stars) => {
@@ -447,7 +460,7 @@ function RatingBars({ stats }: { stats: StatsResponse }) {
             <li key={stars} className="flex items-center gap-3" aria-label={`${stars} stars: ${plural(count, 'book')}`}>
               <span className="flex w-[72px] shrink-0 text-brass" aria-hidden="true">
                 {Array.from({ length: stars }, (_, j) => (
-                  <StarIcon key={j} filled className="size-3.5" />
+                  <StarIcon key={j} filled className="size-3.5 text-accent" />
                 ))}
               </span>
               <span className="flex flex-1 items-center gap-2" aria-hidden="true">
@@ -507,9 +520,9 @@ function LibraryAtAGlance({ library, year }: { library: LibraryGlance; year: num
   const unread = Math.max(0, library.books - you!.read - you!.reading)
   return (
     <section className="mt-8">
-      <h2 className="font-display px-5 text-[22px]">Your library</h2>
+      <h2 className="eyebrow px-5">Your library</h2>
       <div className="mx-5 mt-3 rounded-[20px] bg-surface p-5">
-        <p className="text-[40px] leading-none font-semibold tracking-tight">{library.books.toLocaleString()}</p>
+        <p className="font-display text-[48px] leading-none font-light">{library.books.toLocaleString()}</p>
         <p className="mt-1.5 text-[15px] text-ink-muted">
           {library.books === 1 ? 'book' : 'books'} on the shelf
           {library.copies > library.books && ` · ${plural(library.copies, 'copy', 'copies')}`}
@@ -520,12 +533,12 @@ function LibraryAtAGlance({ library, year }: { library: LibraryGlance; year: num
           ))}
         </div>
       </div>
-      <div className="mx-5 mt-3 grid grid-cols-2 gap-3">
+      <dl className="mx-5 mt-2 grid grid-cols-2 gap-2">
         <Tile label="Unread by you" value={unread.toLocaleString()} note={you!.reading ? `and ${you!.reading} on the go` : undefined} />
         <Tile label="Special copies" value={library.special.toLocaleString()} note={library.special ? 'signed, firsts and keepsakes' : 'mark one on a book’s page'} />
         <Tile label="Average length" value={library.averagePages === null ? '–' : `${library.averagePages.toLocaleString()}`} note={library.averagePages === null ? 'no page counts yet' : 'pages'} />
         <Tile label={`Added in ${year}`} value={library.addedInYear.toLocaleString()} note={library.addedInYear === 1 ? 'book' : 'books'} />
-      </div>
+      </dl>
     </section>
   )
 }
@@ -558,9 +571,9 @@ function ShareRead({ who, read, total }: { who: string; read: number; total: num
 
 function CoverWall({ books, year }: { books: StatsBook[]; year: number }) {
   return (
-    <section className="mt-8">
-      <h2 className="font-display px-5 text-[22px]">Your {year} in covers</h2>
-      <ul className="mt-3 grid grid-cols-4 gap-2.5 px-5 sm:grid-cols-6">
+    <section className="mt-7">
+      <h2 className="eyebrow px-5">Your {year} in covers</h2>
+      <ul className="mt-3 grid grid-cols-6 gap-1 px-5 sm:grid-cols-9">
         {books.map((b) => (
           <li key={b.editionId}>
             <Link
