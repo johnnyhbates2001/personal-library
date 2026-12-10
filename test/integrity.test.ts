@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
+import type { BookDetail } from '../shared/api'
 import type { FolioExportV1 } from '../shared/export'
 import { api, createWorld, seedEdition } from './helpers'
 import { newId } from '../worker/lib/ids'
@@ -106,6 +107,8 @@ describe('export', () => {
     await api(alex, 'POST', '/api/wishlist', { editionId: wished })
     await api(sam, 'POST', '/api/wishlist', { editionId: samsWish })
     await api(alex, 'PATCH', `/api/library/books/${ours}`, { title: 'Ours (corrected)' })
+    const oursCopy = (await api<BookDetail>(alex, 'GET', `/api/library/books/${ours}`)).body.copies[0]
+    await api(sam, 'POST', `/api/library/copies/${oursCopy.id}/loans`, { borrower: 'Kasia', note: 'Back by June' })
 
     const res = await api<FolioExportV1>(alex, 'GET', '/api/export')
     expect(res.status).toBe(200)
@@ -126,6 +129,7 @@ describe('export', () => {
       ['Sams', 'reading', null],
     ])
     expect(data.upNext.map((u) => title(u.book))).toEqual(['Ours (corrected)'])
+    expect(data.loans.map((l) => [title(l.book), l.borrower, l.note])).toEqual([['Ours (corrected)', 'Kasia', 'Back by June']])
     expect(data.wishlist.map((w) => title(w.book))).toEqual(['Wished'])
     expect(data.books.map((b) => b.title)).not.toContain('Eves')
     expect(data.books.map((b) => b.title)).not.toContain('Sams Wish')

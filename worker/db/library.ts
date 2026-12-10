@@ -15,13 +15,30 @@ interface CopyRow {
   owner_user_id: string | null
   added_by_user_id: string | null
   added_at: number
+  loan_id?: string | null
+  borrower?: string | null
+  lent_at?: number | null
+  lent_by_user_id?: string | null
+  loan_note?: string | null
 }
 
-const toCopy = (r: CopyRow): Copy => ({ id: r.id, ownerUserId: r.owner_user_id, addedByUserId: r.added_by_user_id, addedAt: r.added_at })
+const toCopy = (r: CopyRow): Copy => ({
+  id: r.id,
+  ownerUserId: r.owner_user_id,
+  addedByUserId: r.added_by_user_id,
+  addedAt: r.added_at,
+  loan: r.loan_id ? { id: r.loan_id, borrower: r.borrower!, lentAt: r.lent_at!, lentByUserId: r.lent_by_user_id ?? null, note: r.loan_note ?? null } : null,
+})
 
 export async function listCopies(db: D1Database, householdId: string, editionId: string): Promise<Copy[]> {
   const { results } = await db
-    .prepare('SELECT id, owner_user_id, added_by_user_id, added_at FROM library_items WHERE household_id = ? AND edition_id = ? ORDER BY added_at')
+    .prepare(
+      `SELECT li.id, li.owner_user_id, li.added_by_user_id, li.added_at,
+         l.id AS loan_id, l.borrower, l.lent_at, l.lent_by_user_id, l.note AS loan_note
+       FROM library_items li
+       LEFT JOIN loans l ON l.copy_id = li.id AND l.returned_at IS NULL
+       WHERE li.household_id = ? AND li.edition_id = ? ORDER BY li.added_at`,
+    )
     .bind(householdId, editionId)
     .all<CopyRow>()
   return results.map(toCopy)
@@ -73,7 +90,7 @@ export async function getHouseholdPresence(db: D1Database, user: SessionUser, ed
 
 export interface LibraryQuery {
   search: string
-  owner: { kind: 'all' } | { kind: 'ours' } | { kind: 'user'; userId: string }
+  owner: { kind: 'all' } | { kind: 'ours' } | { kind: 'lent' } | { kind: 'user'; userId: string }
   status: StatusFilter
   sort: LibrarySort
   offset: number
@@ -99,6 +116,7 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
   let having = ''
   if (query.owner.kind === 'ours') having = 'HAVING SUM(li.owner_user_id IS NULL) > 0'
   else if (query.owner.kind === 'user') having = `HAVING SUM(li.owner_user_id = ${param(query.owner.userId)}) > 0`
+  else if (query.owner.kind === 'lent') having = 'HAVING SUM(EXISTS (SELECT 1 FROM loans l WHERE l.copy_id = li.id AND l.returned_at IS NULL)) > 0'
 
   const title = effective('title')
   const authors = effective('authors_text')
@@ -131,7 +149,8 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
   const base = `
     WITH he AS (
       SELECT li.edition_id, MIN(li.added_at) AS added_at,
-        json_group_array(json_object('id', li.id, 'ownerUserId', li.owner_user_id)) AS copies
+        json_group_array(json_object('id', li.id, 'ownerUserId', li.owner_user_id,
+          'lentTo', (SELECT l.borrower FROM loans l WHERE l.copy_id = li.id AND l.returned_at IS NULL))) AS copies
       FROM library_items li
       WHERE li.household_id = ?1
       GROUP BY li.edition_id
@@ -146,7 +165,7 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
 
   const columns = `
     he.edition_id, he.added_at, he.copies,
-    ${title} AS title, ${authors} AS authors, ${effective('cover_url')} AS cover_url, e.isbn_13,
+    ${title} AS title, ${authors} AS authors, ${effective('cover_url')} AS cover_url, e.isbn_13, ${effective('page_count')} AS page_count,
     (SELECT json_group_array(json_object('userId', r.user_id, 'status', r.status))
        FROM reading_states r JOIN users u ON u.id = r.user_id
        WHERE r.edition_id = he.edition_id AND u.household_id = ?1) AS readers,
@@ -170,6 +189,7 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
       authors: (r.authors as string | null) ?? null,
       coverUrl: (r.cover_url as string | null) ?? null,
       isbn13: (r.isbn_13 as string | null) ?? null,
+      pageCount: (r.page_count as number | null) ?? null,
       addedAt: r.added_at as number,
       copies: JSON.parse(r.copies as string),
       readers: JSON.parse(r.readers as string),

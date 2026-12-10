@@ -14,22 +14,28 @@ const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOStrin
 export async function buildExport(env: Env, user: SessionUser): Promise<FolioExportV1> {
   const db = env.DB
   const household = await getHousehold(db, user.householdId)
-  const [copies, reading, upNext, wishlist] = await db.batch<Record<string, unknown>>([
+  const [copies, reading, upNext, wishlist, loans] = await db.batch<Record<string, unknown>>([
       db
         .prepare('SELECT edition_id, owner_user_id, added_at FROM library_items WHERE household_id = ? AND (owner_user_id = ? OR owner_user_id IS NULL) ORDER BY added_at')
         .bind(user.householdId, user.id),
       db
         .prepare(
-          `SELECT r.edition_id, r.status, r.started_at, r.finished_at, r.rating FROM reading_states r
-           WHERE r.user_id = ? AND EXISTS (SELECT 1 FROM library_items li WHERE li.household_id = ? AND li.edition_id = r.edition_id)`,
+          // Your whole reading history, including books read but not owned.
+          'SELECT r.edition_id, r.status, r.started_at, r.finished_at, r.rating FROM reading_states r WHERE r.user_id = ?',
         )
-        .bind(user.id, user.householdId),
+        .bind(user.id),
       db.prepare('SELECT edition_id, position, added_at FROM up_next_entries WHERE user_id = ? ORDER BY position').bind(user.id),
       db.prepare('SELECT edition_id, added_at FROM wishlist_items WHERE user_id = ? ORDER BY added_at').bind(user.id),
+      db
+        .prepare(
+          `SELECT li.edition_id, l.borrower, l.lent_at, l.note FROM loans l JOIN library_items li ON li.id = l.copy_id
+           WHERE l.household_id = ? AND l.returned_at IS NULL AND (li.owner_user_id = ? OR li.owner_user_id IS NULL) ORDER BY l.lent_at`,
+        )
+        .bind(user.householdId, user.id),
   ])
 
   const editionIds = new Set<string>()
-  for (const result of [copies, reading, upNext, wishlist]) for (const row of result.results) editionIds.add(row.edition_id as string)
+  for (const result of [copies, reading, upNext, wishlist, loans]) for (const row of result.results) editionIds.add(row.edition_id as string)
 
   const books: ExportBook[] = []
   const ids = [...editionIds]
@@ -87,5 +93,6 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
     })),
     upNext: upNext.results.map((r, index) => ({ book: r.edition_id as string, position: index + 1, addedAt: iso(r.added_at as number)! })),
     wishlist: wishlist.results.map((r) => ({ book: r.edition_id as string, addedAt: iso(r.added_at as number)! })),
+    loans: loans.results.map((r) => ({ book: r.edition_id as string, borrower: r.borrower as string, lentAt: iso(r.lent_at as number)!, note: (r.note as string | null) ?? null })),
   }
 }

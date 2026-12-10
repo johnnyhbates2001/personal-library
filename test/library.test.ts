@@ -115,9 +115,17 @@ describe('privacy between households', () => {
     expect((await list(eve)).total).toBe(0)
     expect((await api(eve, 'GET', `/api/library/books/${editionId}`)).status).toBe(404)
     expect((await api(eve, 'DELETE', `/api/library/copies/${body.copy.id}`)).status).toBe(404)
-    expect((await api(eve, 'PUT', `/api/library/books/${editionId}/status`, { status: 'read' })).status).toBe(404)
     expect((await api(eve, 'PATCH', `/api/library/books/${editionId}`, { title: 'Hacked' })).status).toBe(404)
     expect((await api(eve, 'PATCH', `/api/library/copies/${body.copy.id}`, { owner: 'me' })).status).toBe(404)
+
+    // Eve can log the same book in her own reading history, but sees nothing of Alex's
+    // copy, and Alex sees nothing of her reading.
+    const evesView = await api<BookDetail>(eve, 'PUT', `/api/library/books/${editionId}/status`, { status: 'read' })
+    expect(evesView.status).toBe(200)
+    expect(evesView.body.copies).toEqual([])
+    expect(evesView.body.readers.map((r) => r.userId)).toEqual([eve.id])
+    expect((await api<BookDetail>(alex, 'GET', `/api/library/books/${editionId}`)).body.readers).toEqual([])
+    expect((await list(eve)).total).toBe(0)
   })
 
   it('lets two households own the same edition independently', async () => {
@@ -181,11 +189,21 @@ describe('changing and removing copies', () => {
     expect(await count('SELECT COUNT(*) AS n FROM up_next_entries WHERE edition_id = ?')).toBe(2)
     expect(await count('SELECT COUNT(*) AS n FROM reading_states WHERE edition_id = ?')).toBe(1)
 
-    // Last copy gone: Up Next, statuses and corrections go with it.
+    // An unread, unrated state means nothing once the book has gone.
+    await env.DB.prepare("INSERT INTO reading_states (user_id, edition_id, status, updated_at) VALUES (?, ?, 'unread', 0)").bind(sam.id, editionId).run()
+
+    // Last copy gone: Up Next goes, but Alex's reading stays as history (with the
+    // household's corrections, so it keeps its corrected title).
     await api(sam, 'DELETE', `/api/library/copies/${samCopy.id}`)
     expect(await count('SELECT COUNT(*) AS n FROM up_next_entries WHERE edition_id = ?')).toBe(0)
+    expect(await count('SELECT COUNT(*) AS n FROM reading_states WHERE edition_id = ?')).toBe(1)
+    expect(await count('SELECT COUNT(*) AS n FROM household_edition_overrides WHERE edition_id = ?')).toBe(1)
+    expect((await api<BookDetail>(alex, 'GET', `/api/library/books/${editionId}`)).body.edition.title).toBe('Corrected')
+
+    // Once that history is cleared too, the corrections go.
+    await api(alex, 'PUT', `/api/library/books/${editionId}/status`, { status: 'unread' })
     expect(await count('SELECT COUNT(*) AS n FROM reading_states WHERE edition_id = ?')).toBe(0)
-    expect(await count('SELECT COUNT(*) AS n FROM household_edition_overrides WHERE edition_id = ?')).toBe(0)
+    expect((await api(alex, 'GET', `/api/library/books/${editionId}`)).status).toBe(404)
     expect(await count('SELECT COUNT(*) AS n FROM editions WHERE id = ?')).toBe(1)
   })
 })
@@ -277,22 +295,24 @@ describe('ratings', () => {
     expect((await rate(alex, editionId, 1)).status).toBe(200)
   })
 
-  it('need the book on the household shelf, and stay inside the household', async () => {
-    const { alex, eve } = await createWorld()
+  it('work for books you don’t own, and stay inside the household', async () => {
+    const { alex, sam, eve } = await createWorld()
     const editionId = await seedEdition()
-    expect((await rate(alex, editionId, 3)).status).toBe(404)
-    await add(alex, editionId)
-    expect((await rate(eve, editionId, 3)).status).toBe(404)
+    expect((await rate(alex, editionId, 3)).status).toBe(200)
+    expect((await rate(eve, editionId, 1)).status).toBe(200)
+    const asSam = await api<BookDetail>(sam, 'GET', `/api/library/books/${editionId}`)
+    expect(asSam.body.readers).toEqual([expect.objectContaining({ userId: alex.id, rating: 3 })])
+    expect((await rate(alex, crypto.randomUUID(), 3)).status).toBe(404)
   })
 
-  it('go when the household’s last copy is removed', async () => {
+  it('stay as reading history when the household’s last copy is removed', async () => {
     const { alex } = await createWorld()
     const editionId = await seedEdition()
     const copy = (await add(alex, editionId)).body.copy
     await rate(alex, editionId, 3)
     await api(alex, 'DELETE', `/api/library/copies/${copy.id}`)
-    const left = await env.DB.prepare('SELECT COUNT(*) AS n FROM reading_states WHERE edition_id = ?').bind(editionId).first<{ n: number }>()
-    expect(left!.n).toBe(0)
+    const left = await env.DB.prepare('SELECT rating FROM reading_states WHERE edition_id = ?').bind(editionId).all<{ rating: number }>()
+    expect(left.results).toEqual([{ rating: 3 }])
   })
 })
 

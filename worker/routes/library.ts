@@ -22,6 +22,7 @@ export const handleListLibrary = withAuth(async ({ env, url, user }) => {
   let owner: LibraryQuery['owner']
   if (ownerParam === 'all') owner = { kind: 'all' }
   else if (ownerParam === 'ours') owner = { kind: 'ours' }
+  else if (ownerParam === 'lent') owner = { kind: 'lent' }
   else if (ownerParam === 'mine') owner = { kind: 'user', userId: user.id }
   else if (ownerParam.startsWith('member:')) owner = { kind: 'user', userId: requiredId(ownerParam.slice(7), 'owner') }
   else throw badRequest('Unknown owner filter.')

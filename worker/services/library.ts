@@ -26,7 +26,7 @@ export async function resolveOwner(db: D1Database, user: SessionUser, owner: Own
   return memberId
 }
 
-export async function getBookDetail(env: Env, user: SessionUser, editionId: string): Promise<BookDetail> {
+export async function getBookDetail(env: Env, user: SessionUser, editionId: string, options: { force?: boolean } = {}): Promise<BookDetail> {
   const [view, copies, readers, upNextUserIds, wishlistUserIds] = await Promise.all([
     getEditionForHousehold(env.DB, user.householdId, editionId),
     listCopies(env.DB, user.householdId, editionId),
@@ -34,9 +34,35 @@ export async function getBookDetail(env: Env, user: SessionUser, editionId: stri
     householdUserIdsWith(env.DB, 'up_next_entries', user.householdId, editionId),
     householdUserIdsWith(env.DB, 'wishlist_items', user.householdId, editionId),
   ])
-  // Only books the household owns or wishes for are visible: never an arbitrary edition id.
-  if (!view || (copies.length === 0 && wishlistUserIds.length === 0)) throw notFound('That book isn’t in your library.')
+  // Only books the household owns, wishes for or has read are visible: never an arbitrary edition id.
+  if (!view || (!options.force && copies.length === 0 && wishlistUserIds.length === 0 && readers.length === 0)) {
+    throw notFound('That book isn’t in your library.')
+  }
   return { ...view, copies, readers, upNextUserIds, wishlistUserIds }
+}
+
+/** Reading status and ratings are your own history, so any book Folio knows can have one. */
+async function requireEdition(env: Env, editionId: string) {
+  const row = await env.DB.prepare('SELECT 1 AS ok FROM editions WHERE id = ?').bind(editionId).first()
+  if (!row) throw notFound('We couldn’t find that book.')
+}
+
+/** An "unread", unrated state on a book nobody in the household owns says nothing: drop it. */
+async function tidyHistory(env: Env, user: SessionUser, editionId: string) {
+  await env.DB.prepare(
+    `DELETE FROM reading_states WHERE user_id = ?1 AND edition_id = ?2 AND status = 'unread' AND rating IS NULL
+       AND NOT EXISTS (SELECT 1 FROM library_items WHERE household_id = ?3 AND edition_id = ?2)`,
+  )
+    .bind(user.id, editionId, user.householdId)
+    .run()
+  // The household's corrections stay while anyone still has the book in their history.
+  await env.DB.prepare(
+    `DELETE FROM household_edition_overrides WHERE household_id = ?1 AND edition_id = ?2
+       AND NOT EXISTS (SELECT 1 FROM library_items WHERE household_id = ?1 AND edition_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM reading_states r JOIN users u ON u.id = r.user_id WHERE u.household_id = ?1 AND r.edition_id = ?2)`,
+  )
+    .bind(user.householdId, editionId)
+    .run()
 }
 
 async function requireInLibrary(env: Env, user: SessionUser, editionId: string) {
@@ -136,7 +162,7 @@ export async function changeCopyOwner(env: Env, user: SessionUser, copyId: strin
  */
 /** Sets (1–5) or clears (null) your star rating. Kept if your status changes later. */
 export async function setRating(env: Env, user: SessionUser, editionId: string, rating: number | null): Promise<BookDetail> {
-  await requireInLibrary(env, user, editionId)
+  await requireEdition(env, editionId)
   const now = Date.now()
   await env.DB.prepare(
     `INSERT INTO reading_states (user_id, edition_id, status, rating, updated_at) VALUES (?1, ?2, 'unread', ?3, ?4)
@@ -144,11 +170,12 @@ export async function setRating(env: Env, user: SessionUser, editionId: string, 
   )
     .bind(user.id, editionId, rating, now)
     .run()
-  return getBookDetail(env, user, editionId)
+  await tidyHistory(env, user, editionId)
+  return getBookDetail(env, user, editionId, { force: true })
 }
 
 export async function setReadingStatus(env: Env, user: SessionUser, editionId: string, status: ReadingStatus): Promise<BookDetail> {
-  await requireInLibrary(env, user, editionId)
+  await requireEdition(env, editionId)
   const now = Date.now()
   await env.DB.prepare(
     `INSERT INTO reading_states (user_id, edition_id, status, started_at, finished_at, updated_at)
@@ -167,7 +194,8 @@ export async function setReadingStatus(env: Env, user: SessionUser, editionId: s
   )
     .bind(user.id, editionId, status, now)
     .run()
-  return getBookDetail(env, user, editionId)
+  await tidyHistory(env, user, editionId)
+  return getBookDetail(env, user, editionId, { force: true })
 }
 
 /**

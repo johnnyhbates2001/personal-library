@@ -87,6 +87,16 @@ export interface Copy {
   ownerUserId: string | null
   addedByUserId: string | null
   addedAt: number
+  /** Set while the copy is lent to someone outside the household. */
+  loan: CopyLoan | null
+}
+
+export interface CopyLoan {
+  id: string
+  borrower: string
+  lentAt: number
+  lentByUserId: string | null
+  note: string | null
 }
 
 export interface ReaderState {
@@ -103,7 +113,7 @@ export const MAX_RATING = 5
 // ─── Library ─────────────────────────────────────────────────────────────────────
 
 export type LibrarySort = 'added' | 'title' | 'author'
-export type OwnerFilter = 'all' | 'mine' | 'ours' | `member:${string}`
+export type OwnerFilter = 'all' | 'mine' | 'ours' | 'lent' | `member:${string}`
 export type StatusFilter = 'all' | ReadingStatus
 
 /** One tile in the library grid: an edition the household owns, however many copies. */
@@ -114,7 +124,8 @@ export interface LibraryBook {
   coverUrl: string | null
   isbn13: string | null
   addedAt: number
-  copies: Pick<Copy, 'id' | 'ownerUserId'>[]
+  copies: (Pick<Copy, 'id' | 'ownerUserId'> & { lentTo: string | null })[]
+  pageCount: number | null
   /** Reading status for every household member who has one (absent = unread). */
   readers: Pick<ReaderState, 'userId' | 'status'>[]
   inMyUpNext: boolean
@@ -264,4 +275,76 @@ export interface RecommendationsResponse {
   personalised: boolean
   /** New picks are being worked out in the background; ask again shortly. */
   refreshing: boolean
+}
+
+// ─── Lending ─────────────────────────────────────────────────────────────────────
+
+export interface LendRequest {
+  borrower: string
+  /** When it was lent (ms); defaults to now. */
+  lentAt?: number
+  note?: string | null
+}
+
+export interface LoanEntry extends CopyLoan {
+  copyId: string
+  editionId: string
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  ownerUserId: string | null
+}
+
+export interface LoansResponse {
+  /** Copies out on loan right now, longest-out first. */
+  active: LoanEntry[]
+  /** Names lent to before, most recent first, for quick entry. */
+  borrowers: string[]
+}
+
+// ─── Reading stats ───────────────────────────────────────────────────────────────
+
+export interface StatsBook {
+  editionId: string
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  /** When it was finished (ms), if known. */
+  finishedAt: number | null
+  rating: number | null
+  pageCount: number | null
+  /** Whether the household owns a copy (otherwise it's reading history only). */
+  owned: boolean
+}
+
+export interface StatsResponse {
+  year: number
+  /** Years with finished books, newest first (always includes this year). */
+  years: number[]
+  goal: number | null
+  booksRead: number
+  pagesRead: number
+  /** Books finished this year whose page count is unknown (pagesRead leaves them out). */
+  booksWithoutPages: number
+  averageRating: number | null
+  /** How many books got 1, 2, 3, 4 and 5 stars. */
+  ratings: [number, number, number, number, number]
+  /** Books finished in each month, January first. */
+  byMonth: number[]
+  topAuthors: { name: string; count: number }[]
+  topSubjects: { name: string; count: number }[]
+  highlights: {
+    longest: StatsBook | null
+    shortest: StatsBook | null
+    favourite: StatsBook | null
+    first: StatsBook | null
+    latest: StatsBook | null
+  }
+  /** Finished this year, most recent first. */
+  books: StatsBook[]
+  /** Read, but with no date (often from an import): counted in allTime only. */
+  undated: StatsBook[]
+  allTime: { booksRead: number; pagesRead: number }
+  /** Your housemates' totals for the same year (their reading is visible to you). */
+  household: { memberId: string; booksRead: number; pagesRead: number }[]
 }
