@@ -29,14 +29,22 @@ function stubProviders(options: { wikidataDown?: boolean } = {}) {
           { ol: 'OL902W', series: 'http://www.wikidata.org/entity/Q900', ord: '2', en: 'The Trilogy' },
         ])
       }
-      // The members of Q900.
+      if (q.includes('VALUES ?t')) {
+        // By title: "Book Five" exists twice, by different authors.
+        return sparql([
+          { t: 'Book Five', series: 'http://www.wikidata.org/entity/Q777', ord: '1', en: 'Wrong Series', an: 'Someone Else' },
+          { t: 'Book Five', series: 'http://www.wikidata.org/entity/Q900', ord: '5', en: 'The Trilogy', an: 'Ann Author' },
+        ])
+      }
+      // The members of Q900 (one row per item, Open Library work and author).
+      const item = (q: string) => `http://www.wikidata.org/entity/${q}`
       return sparql([
-        { ol: 'OL901W', ord: '1', en: 'Book One', sen: 'The Trilogy' },
-        { ol: 'OL902W', ord: '2', en: 'Book Two', sen: 'The Trilogy' },
-        { ol: 'OL903W', ord: '3', en: 'Book Three', sen: 'The Trilogy' },
-        { ol: 'OL903M', ord: '3', en: 'An edition, not a work' },
-        { ol: 'OL909W', ord: '3', en: 'Duplicate of book three' },
-        { ol: 'OL904W', ord: '2.5', mul: 'A Novella' },
+        { work: item('Q901'), ol: 'OL901W', ord: '1', en: 'Book One', sen: 'The Trilogy', an: 'Ann Author' },
+        { work: item('Q902'), ol: 'OL902W', ord: '2', en: 'Book Two', sen: 'The Trilogy', an: 'Ann Author' },
+        { work: item('Q903'), ol: 'OL903W', ord: '3', en: 'Book Three', sen: 'The Trilogy', an: 'Ann Author' },
+        { work: item('Q903'), ol: 'OL909W', ord: '3', en: 'Book Three', sen: 'The Trilogy', an: 'Ann Author' },
+        { work: item('Q904'), ord: '2.5', mul: 'A Novella', an: 'Ann Author' },
+        { work: item('Q905'), ord: '3', en: 'Another item numbered three' },
       ])
     },
     'https://openlibrary.org/search.json': (url: URL) => {
@@ -45,7 +53,7 @@ function stubProviders(options: { wikidataDown?: boolean } = {}) {
         { key: '/works/OL901W', title: 'Book One', number_of_pages_median: 410, author_name: ['Ann Author'], cover_i: 11, cover_edition_key: 'OL1M' },
         { key: '/works/OL902W', title: 'Book Two', number_of_pages_median: 520, author_name: ['Ann Author'], cover_i: 12, cover_edition_key: 'OL2M' },
         { key: '/works/OL903W', title: 'Book Three', author_name: ['Ann Author'], cover_i: 13, cover_edition_key: 'OL3M', first_publish_year: 2020 },
-      ].filter((d) => q.includes(d.key))
+      ].filter((d) => (q.startsWith('key:') ? q.includes(d.key) : q.includes(JSON.stringify(d.title)) && q.includes('"author"')))
       return Response.json({ docs })
     },
   })
@@ -83,6 +91,15 @@ describe('series lookups', () => {
     expect(await enrichWorks(env)).toBe(0)
   })
 
+  it('matches by title and author when Wikidata has a different Open Library work', async () => {
+    const { alex } = await createWorld()
+    stubProviders()
+    const five = await seedEdition({ title: 'Book Five', openLibraryWorkId: 'OL905W', authors: [{ name: 'A. Author', openLibraryId: null }] })
+    await api(alex, 'POST', '/api/library', { editionId: five, owner: 'me' })
+    await enrichWorks(env)
+    expect((await api<BookDetail>(alex, 'GET', `/api/library/books/${five}`)).body.edition).toMatchObject({ series: 'The Trilogy', seriesNumber: '5' })
+  })
+
   it('asks again later if Wikidata is down, instead of recording "no series"', async () => {
     stubProviders({ wikidataDown: true })
     await seedSeriesBooks()
@@ -95,11 +112,11 @@ describe('series lookups', () => {
     stubProviders()
     const { name, members } = await seriesMembers('Q900', { userAgent: 'test' })
     expect(name).toBe('The Trilogy')
-    expect(members.map((m) => [m.olWorkId, m.position])).toEqual([
-      ['OL901W', '1'],
-      ['OL902W', '2'],
-      ['OL903W', '3'],
-      ['OL904W', '2.5'],
+    expect(members.map((m) => [m.item, m.olWorkId, m.position])).toEqual([
+      ['Q901', 'OL901W', '1'],
+      ['Q902', 'OL902W', '2'],
+      ['Q903', 'OL903W', '3'],
+      ['Q904', null, '2.5'],
     ])
   })
 })

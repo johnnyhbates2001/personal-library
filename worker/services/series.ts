@@ -17,7 +17,7 @@ import { notFound } from '../lib/http'
 import { asArray, asRecord, getJson, type ProviderContext } from '../providers/http'
 import { cleanText } from '../providers/normalise'
 import { coverUrlFromId, olId } from '../providers/openLibrary'
-import { seriesForWorks, seriesMembers } from '../providers/wikidata'
+import { seriesForTitles, seriesForWorks, seriesMembers, surname, type SeriesMember } from '../providers/wikidata'
 import { providerContext } from './catalog'
 
 const DAY = 86_400_000
@@ -42,11 +42,12 @@ async function pageMedians(olWorkIds: string[], ctx: ProviderContext): Promise<M
 /** Asks Wikidata and Open Library about works not checked recently. Returns how many were checked. */
 export async function enrichWorks(env: Env, now = Date.now()): Promise<number> {
   const { results } = await env.DB.prepare(
-    `SELECT id, ol_work_id FROM works WHERE ol_work_id IS NOT NULL AND (enriched_at IS NULL OR enriched_at < ?)
-     ORDER BY enriched_at IS NOT NULL, enriched_at LIMIT ${BATCH}`,
+    `SELECT w.id, w.ol_work_id, w.title, (SELECT e.authors_text FROM editions e WHERE e.work_id = w.id AND e.authors_text IS NOT NULL LIMIT 1) AS authors
+     FROM works w WHERE w.ol_work_id IS NOT NULL AND (w.enriched_at IS NULL OR w.enriched_at < ?)
+     ORDER BY w.enriched_at IS NOT NULL, w.enriched_at LIMIT ${BATCH}`,
   )
     .bind(now - RECHECK_AFTER)
-    .all<{ id: string; ol_work_id: string }>()
+    .all<{ id: string; ol_work_id: string; title: string; authors: string | null }>()
   if (!results.length) return 0
   const ctx = providerContext(env)
   const ids = results.map((r) => r.ol_work_id)
@@ -56,6 +57,14 @@ export async function enrichWorks(env: Env, now = Date.now()): Promise<number> {
   ])
   // If Wikidata couldn't be reached, try again next time rather than recording "no series".
   if (!series) return 0
+  // Wikidata often has a different Open Library work for the same book: try title and author.
+  const unmatched = results.filter((w) => !series.has(w.ol_work_id))
+  const byTitle = await seriesForTitles(
+    unmatched.map((w) => ({ key: w.ol_work_id, title: w.title, author: w.authors?.split(',')[0] ?? null })),
+    ctx,
+  ).catch(() => null)
+  if (!byTitle) return 0
+  for (const [key, value] of byTitle) series.set(key, value)
 
   const statements = results.flatMap((w) => {
     const s = series.get(w.ol_work_id) ?? null
@@ -122,41 +131,29 @@ async function refreshSeriesBooks(env: Env, qid: string) {
   const ctx = providerContext(env)
   const { name, members } = await seriesMembers(qid, ctx)
   const list = members.slice(0, 60)
-  const details = new Map<string, Record<string, unknown>>()
-  if (list.length) {
-    const q = `key:(${list.map((m) => `/works/${m.olWorkId}`).join(' OR ')})`
-    const data = asRecord(
-      await getJson(
-        `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&fields=key,title,author_name,cover_i,cover_edition_key,first_publish_year&limit=${list.length}`,
-        ctx,
-        9000,
-      ).catch(() => null),
-    )
-    for (const doc of asArray(data?.docs).map(asRecord)) {
-      const id = olId(doc?.key, 'W')
-      if (id && doc) details.set(id, doc)
-    }
-  }
+  const docs = await findOnOpenLibrary(list, ctx)
   const now = Date.now()
   await env.DB.batch([
     env.DB.prepare('DELETE FROM series_books WHERE series_qid = ?').bind(qid),
     ...list.map((m) => {
-      const doc = details.get(m.olWorkId)
+      const doc = docs.get(m.item)
       const authors = asArray(doc?.author_name)
         .map((a) => cleanText(a, 200))
         .filter(Boolean)
         .slice(0, 3)
         .join(', ')
+      // The Open Library work we found, else Wikidata's, else just the Wikidata item.
+      const workId = olId(doc?.key, 'W') ?? m.olWorkId ?? `wd:${m.item}`
       return env.DB.prepare(
-        `INSERT INTO series_books (series_qid, ol_work_id, position, sort_key, title, authors, cover_url, ol_edition_id, first_publish_year)
+        `INSERT OR REPLACE INTO series_books (series_qid, ol_work_id, position, sort_key, title, authors, cover_url, ol_edition_id, first_publish_year)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         qid,
-        m.olWorkId,
+        workId,
         m.position,
         m.position === null ? null : Number(m.position),
         cleanText(doc?.title) ?? m.title,
-        authors || null,
+        authors || m.author,
         coverUrlFromId(doc?.cover_i),
         olId(doc?.cover_edition_key, 'M'),
         typeof doc?.first_publish_year === 'number' ? doc.first_publish_year : null,
@@ -167,6 +164,51 @@ async function refreshSeriesBooks(env: Env, qid: string) {
        ON CONFLICT (series_qid) DO UPDATE SET name = COALESCE(excluded.name, series_fetches.name), fetched_at = excluded.fetched_at`,
     ).bind(qid, name, now),
   ])
+}
+
+const squash = (s: unknown) =>
+  String(s ?? '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '')
+
+/**
+ * Covers and authors for a series' books, from Open Library: one search by title and
+ * author (Open Library has duplicate works, so the best-known one wins), then by
+ * Wikidata's work ids for any left over. Keyed by Wikidata item.
+ */
+async function findOnOpenLibrary(members: SeriesMember[], ctx: ProviderContext): Promise<Map<string, Record<string, unknown>>> {
+  const found = new Map<string, Record<string, unknown>>()
+  const fields = 'key,title,author_name,cover_i,cover_edition_key,first_publish_year,edition_count'
+  const search = async (q: string, limit: number) => {
+    const data = asRecord(await getJson(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&fields=${fields}&limit=${limit}`, ctx, 9000).catch(() => null))
+    return asArray(data?.docs)
+      .map(asRecord)
+      .filter((d): d is Record<string, unknown> => !!d)
+  }
+  const author = members.map((m) => surname(m.author)).find(Boolean)
+  if (author && members.length) {
+    const titles = members.map((m) => JSON.stringify(m.title.split(':')[0]!.trim())).join(' OR ')
+    const docs = (await search(`title:(${titles}) AND author:${JSON.stringify(author)}`, 100)).sort(
+      (a, b) => (Number(b.edition_count) || 0) + (b.cover_i ? 1000 : 0) - ((Number(a.edition_count) || 0) + (a.cover_i ? 1000 : 0)),
+    )
+    for (const m of members) {
+      const t = squash(m.title)
+      const short = squash(m.title.split(':')[0])
+      const doc = docs.find((d) => squash(d.title) === t) ?? docs.find((d) => squash(d.title) === short)
+      if (doc) found.set(m.item, doc)
+    }
+  }
+  const byId = members.filter((m) => !found.has(m.item) && m.olWorkId)
+  if (byId.length) {
+    const docs = await search(`key:(${byId.map((m) => `/works/${m.olWorkId}`).join(' OR ')})`, byId.length)
+    for (const m of byId) {
+      const doc = docs.find((d) => olId(d.key, 'W') === m.olWorkId)
+      if (doc) found.set(m.item, doc)
+    }
+  }
+  return found
 }
 
 // ─── What the household has from a series ────────────────────────────────────────
@@ -246,7 +288,8 @@ function mergeSeries(name: string, members: MemberRow[], household: HouseholdBoo
             authors: m.authors,
             coverUrl: m.cover_url,
             editionId: null,
-            workId: m.ol_work_id,
+            // Only a Wikidata item (no Open Library work found): the app offers a search instead.
+            workId: /^OL\d+W$/.test(m.ol_work_id) ? m.ol_work_id : null,
             openLibraryEditionId: m.ol_edition_id,
             owned: false,
             myStatus: 'unread',
