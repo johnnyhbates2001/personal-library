@@ -86,6 +86,17 @@ describe('wishing for a book, not an edition', () => {
     expect((await api(alex, 'POST', '/api/wishlist/works', { workId: 'OL66554W' })).status).toBe(409)
   })
 
+  it('brings in a typical edition for adding or marking read without choosing one', async () => {
+    const { alex } = await createWorld()
+    stubOpenLibrary()
+    const res = await api<{ edition: { id: string; openLibraryEditionId: string } }>(alex, 'POST', '/api/books/works/OL66554W/typical')
+    expect(res.status).toBe(200)
+    expect(res.body.edition.openLibraryEditionId).toBe('OL3M')
+    // Asking again reuses the stored edition.
+    expect((await api<{ edition: { id: string } }>(alex, 'POST', '/api/books/works/OL66554W/typical')).body.edition.id).toBe(res.body.edition.id)
+    expect((await api(alex, 'POST', '/api/books/works/bad/typical')).status).toBe(400)
+  })
+
   it('keeps an edition-specific wish when a different edition is bought', async () => {
     const { alex, sam } = await createWorld()
     stubOpenLibrary()

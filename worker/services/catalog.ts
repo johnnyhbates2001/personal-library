@@ -201,12 +201,17 @@ export async function getWorkDetail(env: Env, user: SessionUser, workId: string)
   return { ...work, owned: owned!.results.length > 0, onMyWishlist: wished!.results.length > 0 }
 }
 
+/** Brings in a typical edition of a book (English, with an ISBN and a cover if
+ *  possible), for when you don't mind which edition. */
+export async function importTypicalEdition(env: Env, user: SessionUser, workId: string): Promise<LookupResponse> {
+  const typical = typicalEdition(await listWorkEditions(env, user, workId))
+  if (!typical) throw notFound('We couldn’t find an edition of that book.')
+  return importOpenLibraryEdition(env, user, typical.openLibraryEditionId)
+}
+
 /** Wishlists a book without choosing an edition: a typical edition stands for it. */
 export async function wishlistWork(env: Env, user: SessionUser, workId: string): Promise<WishlistResponse> {
-  const editions = await listWorkEditions(env, user, workId)
-  const typical = typicalEdition(editions)
-  if (!typical) throw notFound('We couldn’t find an edition of that book to show.')
-  const { edition } = await importOpenLibraryEdition(env, user, typical.openLibraryEditionId)
+  const { edition } = await importTypicalEdition(env, user, workId)
   return addToWishlist(env, user, edition.id, true)
 }
 

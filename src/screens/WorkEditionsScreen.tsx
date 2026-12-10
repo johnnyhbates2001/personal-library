@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { EditionCandidate, LookupResponse } from '../../shared/api'
-import { importOpenLibraryEdition, useWishlistWork, useWork, useWorkEditions } from '../api/queries'
+import { importOpenLibraryEdition, useWishlistWork, useWork, useWorkEditions, useWorkWithoutEdition } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { BookCover } from '../components/BookCover'
 import { BookResult } from '../components/BookResult'
@@ -120,6 +120,7 @@ export default function WorkEditionsScreen() {
 function WorkOverview({ workId, fallback, forWishlist }: { workId: string; fallback: WorkFallback | null; forWishlist: boolean }) {
   const work = useWork(workId)
   const wish = useWishlistWork()
+  const quick = useWorkWithoutEdition()
   const toast = useToast()
   const navigate = useNavigate()
   const [more, setMore] = useState(false)
@@ -171,6 +172,34 @@ function WorkOverview({ workId, fallback, forWishlist }: { workId: string; fallb
             </Button>
           )}
           {!d.owned && !d.onMyWishlist && <p className="mt-2 text-center text-[13px] text-ink-faint">Any edition: choose one when you buy it.</p>}
+          {!d.owned && (
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              {(['own', 'read'] as const).map((action) => (
+                <Button
+                  key={action}
+                  variant="secondary"
+                  icon={action === 'own' ? <LibraryIcon /> : <CheckIcon />}
+                  busy={quick.isPending && quick.variables?.action === action}
+                  disabled={quick.isPending}
+                  onClick={() =>
+                    quick.mutate(
+                      { workId, action },
+                      {
+                        onSuccess: (editionId) => {
+                          toast.show(action === 'own' ? `${d.title} added to your library` : `${d.title} marked as read`)
+                          navigate(`/book/${editionId}`)
+                        },
+                        onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+                      },
+                    )
+                  }
+                >
+                  {action === 'own' ? 'I have it' : 'I’ve read it'}
+                </Button>
+              ))}
+            </div>
+          )}
+          {!d.owned && <p className="mt-2 text-center text-[13px] text-ink-faint">Adds a typical edition. Want the exact one? Pick it below.</p>}
         </div>
       )}
 

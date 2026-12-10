@@ -326,6 +326,11 @@ export function lookupIsbn(isbn: string) {
   return api.get<LookupResponse>(`/books/isbn/${encodeURIComponent(isbn)}`)
 }
 
+/** A typical edition of a book, for adding it without choosing an edition. */
+export function importTypicalEdition(workId: string) {
+  return api.post<LookupResponse>(`/books/works/${workId}/typical`)
+}
+
 export function importOpenLibraryEdition(olEditionId: string) {
   return api.post<LookupResponse>(`/books/openlibrary/${olEditionId}`)
 }
@@ -373,6 +378,24 @@ export function useWishlistWork() {
     mutationFn: (workId: string) => api.post<WishlistResponse>('/wishlist/works', { workId }),
     onSuccess: (data, workId) => {
       qc.setQueryData(keys.wishlist, data)
+      void qc.invalidateQueries({ queryKey: keys.work(workId) })
+    },
+  })
+}
+
+/** "I have it" or "I've read it" without choosing an edition: a typical edition is
+ *  brought in and added to the shelf, or marked read. Resolves to its edition id. */
+export function useWorkWithoutEdition() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ workId, action }: { workId: string; action: 'own' | 'read' }) => {
+      const { edition } = await importTypicalEdition(workId)
+      if (action === 'own') await api.post<AddToLibraryResponse>('/library', { editionId: edition.id, owner: 'me' })
+      else await api.put<BookDetail>(`/library/books/${edition.id}/status`, { status: 'read' })
+      return edition.id
+    },
+    onSuccess: (editionId, { workId }) => {
+      invalidateBooks(qc, editionId)
       void qc.invalidateQueries({ queryKey: keys.work(workId) })
     },
   })
