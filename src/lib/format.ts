@@ -40,3 +40,14 @@ export function formatDate(ms: number): string {
 export function initials(name: string): string {
   return name.trim().charAt(0).toUpperCase() || '?'
 }
+
+/** "today", "3 days", "2 weeks", "5 months": how long since a moment. */
+export function timeSince(ms: number, now = Date.now()): string {
+  const days = Math.floor((now - ms) / 86_400_000)
+  if (days < 1) return 'today'
+  if (days < 14) return `${days} day${days === 1 ? '' : 's'}`
+  if (days < 61) return `${Math.floor(days / 7)} weeks`
+  const months = Math.floor(days / 30.44)
+  if (months < 24) return `${months} months`
+  return `${Math.floor(days / 365.25)} years`
+}

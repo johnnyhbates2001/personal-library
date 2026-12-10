@@ -154,3 +154,37 @@ export const CameraOffIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M10 10.5a3 3 0 0 0 3.6 3.6" />
   </Icon>
 )
+
+export const GridIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1.2" />
+    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" />
+    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" />
+  </Icon>
+)
+
+/** Spines standing on a shelf. */
+export const ShelfIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M3 20h18M5.5 20V6.5M9 20V4.5M12.5 20V8M16 20 19 7.5" />
+  </Icon>
+)
+
+export const ChartIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M4 20h16M7 16.5V11M12 16.5V6M17 16.5v-3.5" />
+  </Icon>
+)
+
+export const UploadIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14" />
+  </Icon>
+)
+
+export const HandoffIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M4 7h11M11.5 3.5 15 7l-3.5 3.5M20 17H9M12.5 13.5 9 17l3.5 3.5" />
+  </Icon>
+)

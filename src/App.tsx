@@ -23,6 +23,8 @@ const AddBookScreen = lazy(() => import('./screens/AddBookScreen'))
 const WorkEditionsScreen = lazy(() => import('./screens/WorkEditionsScreen'))
 const ManualEntryScreen = lazy(() => import('./screens/ManualEntryScreen'))
 const DiscoverScreen = lazy(() => import('./screens/DiscoverScreen'))
+const StatsScreen = lazy(() => import('./screens/StatsScreen'))
+const ImportScreen = lazy(() => import('./screens/ImportScreen'))
 
 const TAB_PATHS = new Set(['/', '/up-next', '/wishlist', '/settings'])
 
@@ -98,6 +100,8 @@ const router = createBrowserRouter([
       { path: '/add/work/:workId', element: <WorkEditionsScreen /> },
       { path: '/add/manual', element: <ManualEntryScreen /> },
       { path: '/discover', element: <DiscoverScreen /> },
+      { path: '/stats', element: <StatsScreen /> },
+      { path: '/import', element: <ImportScreen /> },
       { path: '*', element: <NotFoundScreen /> },
     ],
   },

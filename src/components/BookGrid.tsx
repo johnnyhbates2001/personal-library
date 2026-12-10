@@ -15,6 +15,7 @@ export const BookTile = memo(function BookTile({ book, showOwners }: { book: Lib
   const { me, household } = useMe()
   const myStatus = book.readers.find((r) => r.userId === me.id)?.status ?? 'unread'
   const owners = book.copies.map((c) => c.ownerUserId)
+  const lentTo = book.copies.find((c) => c.lentTo)?.lentTo
   const ownerLabel = owners
     .map((id) => (id === null ? 'both of you' : id === me.id ? 'you' : (household.members.find((m) => m.id === id)?.displayName ?? 'someone')))
     .join(' and ')
@@ -32,6 +33,11 @@ export const BookTile = memo(function BookTile({ book, showOwners }: { book: Lib
           {myStatus === 'read' && (
             <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent shadow-card" title="Read">
               <CheckIcon className="size-3.5" strokeWidth={2.6} />
+            </span>
+          )}
+          {lentTo && (
+            <span className="absolute bottom-1.5 left-1.5 max-w-[70%] truncate rounded-full bg-paper/90 px-1.5 py-0.5 text-[10px] font-bold text-ink shadow-card" title={`Lent to ${lentTo}`}>
+              Lent
             </span>
           )}
           {showOwners && (

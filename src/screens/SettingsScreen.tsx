@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { useLoans } from '../api/queries'
 import { useAuth, useMe } from '../auth/AuthProvider'
 import { Button, ConfirmSheet, PageHeader, Segmented } from '../components/ui'
-import { ShareIcon } from '../components/icons'
+import { ChartIcon, ChevronRightIcon, HandoffIcon, ShareIcon, UploadIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { OFFLINE_MESSAGE } from '../api/client'
 import { useTheme, type ThemePreference } from '../lib/theme'
@@ -16,6 +18,8 @@ export function SettingsScreen() {
   const [sound, setSound] = useState(isSoundEnabled)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const loans = useLoans()
+  const lent = loans.data?.active.length ?? 0
 
   async function exportData() {
     setExporting(true)
@@ -57,6 +61,12 @@ export function SettingsScreen() {
           </div>
         </section>
 
+        <Group title="Reading">
+          <LinkRow to="/stats" icon={<ChartIcon />} label="Year in Books" detail="Stats and goals" />
+          <LinkRow to="/?owner=lent" icon={<HandoffIcon />} label="Lent out" detail={lent ? plural(lent, 'book') : 'Nothing right now'} />
+          <LinkRow to="/import" icon={<UploadIcon />} label="Import" detail="Goodreads or StoryGraph" />
+        </Group>
+
         <Group title="Household">
           <Row label={household.name} detail={others.length ? `Shared with ${others.map((m) => m.displayName).join(', ')}` : 'Just you for now'} />
         </Group>
@@ -97,7 +107,9 @@ export function SettingsScreen() {
 
         <Group title="Your data">
           <div className="space-y-3 p-4">
-            <p className="text-[14px] text-ink-muted">Download your books, reading statuses, Up Next and wishlist as a JSON file. It includes your own and shared books, but not your housemate’s.</p>
+            <p className="text-[14px] text-ink-muted">
+              Download your books, reading history, ratings, Up Next, wishlist and loans as a JSON file. It includes your own and shared books, but not your housemate’s.
+            </p>
             <Button variant="secondary" className="w-full" icon={<ShareIcon />} busy={exporting} onClick={() => void exportData()}>
               Export library
             </Button>
@@ -133,6 +145,19 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
       <h2 className="mb-2 px-1 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">{title}</h2>
       <div className="divide-y divide-line overflow-hidden rounded-2xl bg-surface shadow-card">{children}</div>
     </section>
+  )
+}
+
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+
+function LinkRow({ to, icon, label, detail }: { to: string; icon: ReactNode; label: string; detail: string }) {
+  return (
+    <Link to={to} className="tap flex min-h-13 items-center gap-3 px-4 py-3">
+      <span className="text-accent [&_svg]:size-5.5">{icon}</span>
+      <span className="flex-1 text-[16px]">{label}</span>
+      <span className="truncate text-right text-[15px] text-ink-muted">{detail}</span>
+      <ChevronRightIcon className="size-5 shrink-0 text-ink-faint" />
+    </Link>
   )
 }
 

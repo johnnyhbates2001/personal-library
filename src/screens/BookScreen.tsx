@@ -1,7 +1,21 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { MAX_RATING, type BookDetail, type Copy, type EditableEditionFields, type OwnerChoice, type ReadingStatus } from '../../shared/api'
-import { useAddToLibrary, useBook, useChangeOwner, useMoveToLibrary, useRemoveCopy, useSetRating, useSetStatus, useToggleUpNext, useUpdateBook, useWishlist } from '../api/queries'
+import {
+  useAddToLibrary,
+  useBook,
+  useChangeOwner,
+  useLendCopy,
+  useLoans,
+  useMoveToLibrary,
+  useRemoveCopy,
+  useReturnLoan,
+  useSetRating,
+  useSetStatus,
+  useToggleUpNext,
+  useUpdateBook,
+  useWishlist,
+} from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
@@ -9,7 +23,7 @@ import { OwnerDot } from '../components/BookGrid'
 import { Button, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
 import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PlusIcon, StarIcon, TrashIcon, UpNextIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
-import { formatDate, languageName, STATUS_LABEL } from '../lib/format'
+import { formatDate, languageName, STATUS_LABEL, timeSince } from '../lib/format'
 import { OwnerPicker } from '../components/OwnerPicker'
 
 export function BookScreen() {
@@ -29,7 +43,7 @@ export function BookScreen() {
     return (
       <>
         <NavBar />
-        <ErrorNotice message={gone ? 'This book isn’t in your library any more.' : errorMessage(book.error)} onRetry={gone ? undefined : () => void book.refetch()} />
+        <ErrorNotice message={gone ? 'This book isn’t in your library or reading history any more.' : errorMessage(book.error)} onRetry={gone ? undefined : () => void book.refetch()} />
       </>
     )
   }
@@ -56,10 +70,16 @@ function BookView({ book }: { book: BookDetail }) {
   // You can remove your own copies and shared ones, not your housemate's.
   const removable = book.copies.filter((c) => canManageCopy(c, me.id))
 
+  // A book off the shelf that's only in your history: "Unread" takes it out of it.
+  const leavesHistory = (status: ReadingStatus) => !owned && status === 'unread' && myRating === null && book.wishlistUserIds.length === 0
   const changeStatus = (status: ReadingStatus) =>
     setStatus.mutate(status, {
       onSuccess: () => {
         if (status === 'read' && inMyUpNext) toast.show('Marked as read and taken off Up Next')
+        if (leavesHistory(status)) {
+          toast.show('Taken out of your reading history')
+          navigate(-1)
+        }
       },
       onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
     })
@@ -88,8 +108,12 @@ function BookView({ book }: { book: BookDetail }) {
         {edition.authors && <p className="mt-2.5 text-[16px] font-medium">{edition.authors}</p>}
       </section>
 
-      {owned ? (
-        <section className="space-y-3 px-5">
+      <section className="space-y-3 px-5">
+          {!owned && (
+            <p className="text-center text-[14px] text-ink-muted">
+              {myStatus === 'unread' && myRating === null ? 'Not on your shelf. Read it somewhere else?' : 'Not on your shelf · in your reading history'}
+            </p>
+          )}
           <Segmented<ReadingStatus>
             label="Your reading status"
             value={myStatus}
@@ -105,9 +129,13 @@ function BookView({ book }: { book: BookDetail }) {
                   setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
                 }
               />
-              <p className="text-[13px] text-ink-faint">{myRating ? RATING_WORDS[myRating] : 'How did you like it?'}</p>
+              <p className="text-[13px] text-ink-faint">
+                {myRating ? RATING_WORDS[myRating] : 'How did you like it?'}
+                {myStatus === 'read' && mine?.finishedAt ? ` · Finished ${formatDate(mine.finishedAt)}` : ''}
+              </p>
             </div>
           )}
+          {owned && (
           <Button
             variant={inMyUpNext ? 'secondary' : 'primary'}
             size="lg"
@@ -126,6 +154,7 @@ function BookView({ book }: { book: BookDetail }) {
           >
             {inMyUpNext ? 'In your Up Next' : 'Add to Up Next'}
           </Button>
+          )}
           {housemateReaders.length > 0 && (
             <p className="pt-1 text-center text-[14px] text-ink-muted">
               {housemateReaders.map((r, i) => (
@@ -142,9 +171,7 @@ function BookView({ book }: { book: BookDetail }) {
             </p>
           )}
         </section>
-      ) : (
-        <WishlistOnlyPanel book={book} />
-      )}
+      {!owned && <NotOwnedPanel book={book} />}
 
       {owned && (
         <section className="mx-5 mt-6">
@@ -157,6 +184,13 @@ function BookView({ book }: { book: BookDetail }) {
             <span className="min-w-0 flex-1">
               <span className="block text-[13px] font-semibold tracking-wide text-ink-faint uppercase">{others.length ? 'Belongs to' : 'Your copy'}</span>
               <span className="block truncate text-[16px] font-medium">{ownershipSummary(book.copies, nameOf)}</span>
+              {book.copies
+                .filter((c) => c.loan)
+                .map((c) => (
+                  <span key={c.id} className="block truncate text-[14px] font-medium text-accent">
+                    Lent to {c.loan!.borrower} · {timeSince(c.loan!.lentAt) === 'today' ? 'today' : `${timeSince(c.loan!.lentAt)} ago`}
+                  </span>
+                ))}
             </span>
             <ChevronRightIcon className="size-5 text-ink-faint" />
           </button>
@@ -239,8 +273,8 @@ function ownershipSummary(copies: Copy[], nameOf: (id: string | null) => string)
   return `${copies.length} copies: ${copies.map((c) => (c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId))).join(', ')}`
 }
 
-/** For a book someone in the household wishes for, but nobody owns yet. */
-function WishlistOnlyPanel({ book }: { book: BookDetail }) {
+/** For a book nobody in the household owns: on a wishlist, or in someone's reading history. */
+function NotOwnedPanel({ book }: { book: BookDetail }) {
   const { me, nameOf } = useMe()
   const wishlist = useWishlist()
   const move = useMoveToLibrary()
@@ -248,9 +282,10 @@ function WishlistOnlyPanel({ book }: { book: BookDetail }) {
   const [owner, setOwner] = useState<OwnerChoice>('me')
   const myItem = wishlist.data?.mine.find((e) => e.edition.id === book.edition.id)
   const wishers = book.wishlistUserIds.filter((id) => id !== me.id)
+  if (!myItem && !wishers.length) return <AddOwnedCopy book={book} />
 
   return (
-    <section className="mx-5 space-y-3 rounded-2xl bg-surface p-4 shadow-card">
+    <section className="mx-5 mt-5 space-y-3 rounded-2xl bg-surface p-4 shadow-card">
       <p className="text-center text-[15px] text-ink-muted">
         {myItem ? 'On your wishlist' : ''}
         {myItem && wishers.length ? ' · ' : ''}
@@ -278,6 +313,42 @@ function WishlistOnlyPanel({ book }: { book: BookDetail }) {
           </Button>
         </>
       )}
+    </section>
+  )
+}
+
+/** A book from your reading history that's actually on the shelf after all. */
+function AddOwnedCopy({ book }: { book: BookDetail }) {
+  const toast = useToast()
+  const [open, setOpen] = useState(false)
+  const [owner, setOwner] = useState<OwnerChoice>('me')
+  const add = useAddToLibrary()
+  if (!open) {
+    return (
+      <section className="mx-5 mt-4">
+        <Button variant="ghost" icon={<PlusIcon />} className="w-full" onClick={() => setOpen(true)}>
+          We own a copy
+        </Button>
+      </section>
+    )
+  }
+  return (
+    <section className="mx-5 mt-4 space-y-3 rounded-2xl bg-surface p-4 shadow-card">
+      <p className="text-[15px] font-medium">Whose copy is it?</p>
+      <OwnerPicker value={owner} onChange={setOwner} />
+      <Button
+        className="w-full"
+        icon={<BagIcon />}
+        busy={add.isPending}
+        onClick={() =>
+          add.mutate(
+            { editionId: book.edition.id, owner },
+            { onSuccess: () => toast.show('Added to your library'), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) },
+          )
+        }
+      >
+        Add to library
+      </Button>
     </section>
   )
 }
@@ -361,6 +432,7 @@ function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open
             ) : (
               <p className="text-[16px] font-medium">{copy.ownerUserId === null ? 'Both of you' : `${nameOf(copy.ownerUserId)}’s copy`}</p>
             )}
+            <LoanControls book={book} copy={copy} />
             <div className="mt-3 flex items-center justify-between">
               <span className="text-[13px] text-ink-faint">Added {formatDate(copy.addedAt)}</span>
               {canEdit(copy) ? (
@@ -379,6 +451,96 @@ function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open
   )
 }
 
+/** Lent out to a friend: who has it and since when. Anyone in the household can lend or take back. */
+function LoanControls({ book, copy }: { book: BookDetail; copy: Copy }) {
+  const toast = useToast()
+  const lend = useLendCopy(book.edition.id)
+  const giveBack = useReturnLoan(book.edition.id)
+  const loans = useLoans()
+  const [form, setForm] = useState(false)
+  const [borrower, setBorrower] = useState('')
+  const [note, setNote] = useState('')
+  const listId = `borrowers-${copy.id}`
+
+  if (copy.loan) {
+    return (
+      <div className="mt-3 flex items-center gap-3 rounded-xl bg-accent-tint px-3.5 py-2.5">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15px] font-semibold">Lent to {copy.loan.borrower}</p>
+          <p className="truncate text-[13px] text-ink-muted">
+            {formatDate(copy.loan.lentAt)} · {timeSince(copy.loan.lentAt) === 'today' ? 'today' : `${timeSince(copy.loan.lentAt)} ago`}
+            {copy.loan.note ? ` · ${copy.loan.note}` : ''}
+          </p>
+        </div>
+        <Button
+          variant="secondary"
+          className="min-h-10 shrink-0 !px-3 text-[14px]"
+          busy={giveBack.isPending}
+          onClick={() =>
+            giveBack.mutate(copy.loan!.id, {
+              onSuccess: () => toast.show(`Welcome back, ${book.edition.title}`),
+              onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+            })
+          }
+        >
+          Returned
+        </Button>
+      </div>
+    )
+  }
+  if (!form) {
+    return (
+      <Button variant="ghost" className="mt-2 -ml-3" onClick={() => setForm(true)}>
+        Lend it to someone
+      </Button>
+    )
+  }
+  return (
+    <form
+      className="mt-3 space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!borrower.trim()) return
+        lend.mutate(
+          { copyId: copy.id, borrower: borrower.trim(), note: note.trim() || null },
+          {
+            onSuccess: () => {
+              setForm(false)
+              toast.show(`Lent to ${borrower.trim()}`)
+            },
+            onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+          },
+        )
+      }}
+    >
+      <TextField label="Who’s borrowing it?" value={borrower} onChange={(e) => setBorrower(e.target.value)} list={listId} autoComplete="off" maxLength={80} autoFocus />
+      <datalist id={listId}>
+        {loans.data?.borrowers.map((b) => (
+          <option key={b} value={b} />
+        ))}
+      </datalist>
+      {!!loans.data?.borrowers.length && (
+        <div className="scroll-x -mx-1 flex gap-2 px-1">
+          {loans.data.borrowers.slice(0, 6).map((b) => (
+            <button key={b} type="button" onClick={() => setBorrower(b)} className="tap min-h-9 shrink-0 rounded-full bg-sunken px-3.5 text-[14px] font-medium">
+              {b}
+            </button>
+          ))}
+        </div>
+      )}
+      <TextField label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Back after the holidays" />
+      <div className="flex gap-2">
+        <Button variant="secondary" className="flex-1" onClick={() => setForm(false)}>
+          Cancel
+        </Button>
+        <Button type="submit" className="flex-1" busy={lend.isPending} disabled={!borrower.trim()}>
+          Lend
+        </Button>
+      </div>
+    </form>
+  )
+}
+
 function RemoveCopyConfirm({ book, copy, onCancel, onRemoved }: { book: BookDetail; copy: Copy | null; onCancel: () => void; onRemoved: (last: boolean) => void }) {
   const { me, nameOf } = useMe()
   const toast = useToast()
@@ -393,7 +555,7 @@ function RemoveCopyConfirm({ book, copy, onCancel, onRemoved }: { book: BookDeta
       title={last ? `Remove ${book.edition.title}?` : 'Remove this copy?'}
       message={
         last
-          ? 'It will be taken out of your library, along with reading statuses and Up Next for it. You can add it again later.'
+          ? 'It will be taken off your shelf and out of Up Next. What you’ve read and rated stays in your reading history.'
           : `${remainingOwner} stays on the shelf.`
       }
       confirmLabel="Remove"

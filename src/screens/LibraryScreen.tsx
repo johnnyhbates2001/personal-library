@@ -1,14 +1,40 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { LibrarySort, OwnerFilter, StatusFilter } from '../../shared/api'
-import { useLibrary, type LibraryFilters } from '../api/queries'
+import { useLibrary, useLoans, type LibraryFilters } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
+import { Shelf } from '../components/Shelf'
 import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
-import { CheckIcon, CloseIcon, LibraryIcon, PlusIcon, ScanIcon, SearchIcon, SortIcon, SparkleIcon } from '../components/icons'
+import { CheckIcon, CloseIcon, GridIcon, LibraryIcon, PlusIcon, ScanIcon, SearchIcon, ShelfIcon, SortIcon, SparkleIcon } from '../components/icons'
 
 const SORT_LABEL: Record<LibrarySort, string> = { added: 'Recently added', title: 'Title', author: 'Author' }
+
+type LibraryView = 'grid' | 'shelf'
+const VIEW_KEY = 'folio-library-view'
+
+/** Covers or spines: remembered on this phone. */
+function useLibraryView(): [LibraryView, (view: LibraryView) => void] {
+  const [view, setView] = useState<LibraryView>(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) === 'shelf' ? 'shelf' : 'grid'
+    } catch {
+      return 'grid'
+    }
+  })
+  return [
+    view,
+    (next) => {
+      setView(next)
+      try {
+        localStorage.setItem(VIEW_KEY, next)
+      } catch {
+        // Private browsing: just don't remember it.
+      }
+    },
+  ]
+}
 
 export function LibraryScreen() {
   const { others } = useMe()
@@ -17,6 +43,8 @@ export function LibraryScreen() {
   const [search, setSearch] = useState(params.get('q') ?? '')
   const deferredSearch = useDeferredValue(search)
   const [sortOpen, setSortOpen] = useState(false)
+  const [view, setView] = useLibraryView()
+  const loans = useLoans()
 
   const filters: LibraryFilters = {
     q: deferredSearch,
@@ -67,6 +95,13 @@ export function LibraryScreen() {
         subtitle={subtitle}
         actions={
           <>
+            <IconButton
+              label={view === 'shelf' ? 'Show covers' : 'Show as a bookshelf'}
+              onClick={() => setView(view === 'shelf' ? 'grid' : 'shelf')}
+              className="text-accent"
+            >
+              {view === 'shelf' ? <GridIcon /> : <ShelfIcon />}
+            </IconButton>
             <IconButton label="Discover books" onClick={() => navigate('/discover')} className="text-accent">
               <SparkleIcon />
             </IconButton>
@@ -122,6 +157,11 @@ export function LibraryScreen() {
               {status === 'unread' ? 'Unread' : status === 'reading' ? 'Reading' : 'Read'}
             </Chip>
           ))}
+          {(filters.owner === 'lent' || !!loans.data?.active.length) && (
+            <Chip active={filters.owner === 'lent'} onClick={() => setParam('owner', filters.owner === 'lent' ? 'all' : 'lent', 'all')}>
+              Lent out{loans.data?.active.length ? ` · ${loans.data.active.length}` : ''}
+            </Chip>
+          )}
           <button type="button" onClick={() => setSortOpen(true)} className="tap ml-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2 text-[14px] font-semibold text-accent">
             <SortIcon className="size-4.5" />
             {SORT_LABEL[filters.sort]}
@@ -154,6 +194,8 @@ export function LibraryScreen() {
               }
             />
           )
+        ) : view === 'shelf' ? (
+          <Shelf books={books} showOwners={others.length > 0 && filters.owner === 'all'} />
         ) : (
           <BookGrid>
             {books.map((book) => (

@@ -8,6 +8,9 @@ import type {
   EditionCandidate,
   LibraryPage,
   LibrarySort,
+  LendRequest,
+  LoansResponse,
+  StatsResponse,
   LookupResponse,
   ManualBookRequest,
   OwnerChoice,
@@ -18,6 +21,7 @@ import type {
   WishlistResponse,
   WorkSearchResult,
 } from '../../shared/api'
+import type { ImportRequest, ImportResponse } from '../../shared/importCsv'
 import { api } from './client'
 
 export const keys = {
@@ -30,6 +34,8 @@ export const keys = {
   search: (by: string, q: string) => ['search', by, q] as const,
   workEditions: (workId: string) => ['workEditions', workId] as const,
   recommendations: ['recommendations'] as const,
+  loans: ['loans'] as const,
+  stats: (year: number | null) => ['stats', year] as const,
 }
 
 // ─── Library ─────────────────────────────────────────────────────────────────────
@@ -67,8 +73,10 @@ function invalidateBooks(qc: QueryClient, editionId?: string) {
   void qc.invalidateQueries({ queryKey: keys.upNext })
   void qc.invalidateQueries({ queryKey: keys.wishlist })
   if (editionId) void qc.invalidateQueries({ queryKey: keys.book(editionId) })
-  // Ratings, statuses and lists shape recommendations.
+  // Ratings, statuses and lists shape recommendations and stats.
   void qc.invalidateQueries({ queryKey: keys.recommendations })
+  void qc.invalidateQueries({ queryKey: ['stats'] })
+  void qc.invalidateQueries({ queryKey: keys.loans })
 }
 
 export function useSetStatus(editionId: string, myId: string) {
@@ -123,6 +131,7 @@ export function useSetRating(editionId: string, myId: string) {
     onSuccess: (book) => {
       qc.setQueryData(keys.book(editionId), book)
       void qc.invalidateQueries({ queryKey: keys.recommendations })
+      void qc.invalidateQueries({ queryKey: ['stats'] })
     },
   })
 }
@@ -341,4 +350,69 @@ export function useWantRecommendation() {
     },
     onSuccess: (data) => qc.setQueryData(keys.wishlist, data),
   })
+}
+
+// ─── Lending ─────────────────────────────────────────────────────────────────────
+
+export function useLoans() {
+  return useQuery({ queryKey: keys.loans, queryFn: () => api.get<LoansResponse>('/loans') })
+}
+
+export function useLendCopy(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ copyId, ...body }: LendRequest & { copyId: string }) => api.post<BookDetail>(`/library/copies/${copyId}/loans`, body),
+    onSuccess: (book) => {
+      qc.setQueryData(keys.book(editionId), book)
+      void qc.invalidateQueries({ queryKey: keys.library })
+      void qc.invalidateQueries({ queryKey: keys.loans })
+    },
+  })
+}
+
+export function useReturnLoan(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (loanId: string) => api.post<BookDetail>(`/loans/${loanId}/return`),
+    onSuccess: (book) => {
+      qc.setQueryData(keys.book(editionId), book)
+      void qc.invalidateQueries({ queryKey: keys.library })
+      void qc.invalidateQueries({ queryKey: keys.loans })
+    },
+  })
+}
+
+// ─── Stats ───────────────────────────────────────────────────────────────────────
+
+/** null = this year. */
+export function useStats(year: number | null) {
+  return useQuery({
+    queryKey: keys.stats(year),
+    queryFn: () => {
+      const params = new URLSearchParams({ tz: String(new Date().getTimezoneOffset()) })
+      if (year !== null) params.set('year', String(year))
+      return api.get<StatsResponse>(`/stats?${params}`)
+    },
+    placeholderData: keepPreviousData,
+  })
+}
+
+export function useSetGoal() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { year: number; target: number | null }) => api.put('/stats/goal', input),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['stats'] }),
+  })
+}
+
+// ─── Import ──────────────────────────────────────────────────────────────────────
+
+export function importBatch(request: ImportRequest) {
+  return api.post<ImportResponse>('/import', request)
+}
+
+/** After an import, everything may have changed. */
+export function useRefreshAfterImport() {
+  const qc = useQueryClient()
+  return () => invalidateBooks(qc)
 }

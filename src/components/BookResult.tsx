@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { LookupResponse, OwnerChoice } from '../../shared/api'
-import { useAddToLibrary, useAddToWishlist, useMoveToLibrary } from '../api/queries'
+import { useAddToLibrary, useAddToWishlist, useMoveToLibrary, useSetStatus } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from './BookCover'
@@ -23,7 +23,8 @@ export function BookResult({ result, onDone, prefer = 'library' }: { result: Loo
   const addToLibrary = useAddToLibrary()
   const addToWishlist = useAddToWishlist()
   const moveToLibrary = useMoveToLibrary()
-  const busy = addToLibrary.isPending || addToWishlist.isPending || moveToLibrary.isPending
+  const markRead = useSetStatus(edition.id, me.id)
+  const busy = addToLibrary.isPending || addToWishlist.isPending || moveToLibrary.isPending || markRead.isPending
 
   const fail = (e: unknown) => setError(errorMessage(e))
   const done = (kind: ResultOutcome['kind']) => onDone({ kind, editionId: edition.id, title: edition.title })
@@ -136,6 +137,10 @@ export function BookResult({ result, onDone, prefer = 'library' }: { result: Loo
               )
               return prefer === 'library' ? [library, wishlist] : [wishlist, library]
             })()}
+            {/* Borrowed or from the library: it goes in your reading history, not on the shelf. */}
+            <Button variant="ghost" className="w-full" disabled={busy} busy={markRead.isPending} onClick={() => markRead.mutate('read', { onSuccess: () => done('view'), onError: fail })}>
+              I’ve read it, but don’t own it
+            </Button>
           </>
         )}
         {error && (
