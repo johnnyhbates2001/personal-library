@@ -223,6 +223,21 @@ export interface WorkSearchResult {
   editionCount: number
 }
 
+/** A book (an Open Library work), before choosing an edition. */
+export interface WorkDetail {
+  openLibraryWorkId: string
+  title: string
+  authors: string | null
+  description: string | null
+  firstPublishYear: number | null
+  coverUrl: string | null
+  subjects: string[]
+  /** Someone in the household owns an edition of it. */
+  owned: boolean
+  /** It's on your wishlist, as this book or as one of its editions. */
+  onMyWishlist: boolean
+}
+
 export interface EditionCandidate {
   openLibraryEditionId: string
   title: string
@@ -267,8 +282,10 @@ export interface WishlistEntry {
   id: string
   addedAt: number
   edition: Edition
-  /** True once someone in the household owns a copy. */
+  /** True once someone in the household owns a copy (of any edition, for anyEdition). */
   inLibrary: boolean
+  /** Wished for as a book, not this edition: any edition will do. */
+  anyEdition: boolean
 }
 
 export interface WishlistResponse {

@@ -128,7 +128,7 @@ function WishlistRow({ entry, editing, onBuy }: { entry: WishlistEntry; editing:
   const remove = useRemoveFromWishlist()
   const toast = useToast()
   const { edition } = entry
-  const details = editionLine(edition)
+  const details = entry.anyEdition ? 'Any edition' : editionLine(edition)
   return (
     <li className="anim-fade rounded-2xl bg-surface p-3 shadow-card">
       <div className="flex items-center gap-3.5">
@@ -159,7 +159,7 @@ function WishlistRow({ entry, editing, onBuy }: { entry: WishlistEntry; editing:
       </div>
       {!editing && !entry.inLibrary && (
         <div className="mt-2.5 border-t border-line pt-2.5">
-          <BuyLinks compact book={{ title: edition.title, authors: edition.authors, isbn13: edition.isbn13 }} />
+          <BuyLinks compact book={{ title: edition.title, authors: edition.authors, isbn13: entry.anyEdition ? null : edition.isbn13 }} />
         </div>
       )}
     </li>
@@ -196,6 +196,22 @@ function BuySheet({ entry, onClose }: { entry: WishlistEntry; onClose: () => voi
         <p className="text-[15px] text-ink-muted">
           <span className="font-display font-medium text-ink">{entry.edition.title}</span> will join your library as unread and leave your wishlist.
         </p>
+        {entry.anyEdition && (
+          <div className="rounded-xl bg-sunken px-4 py-3 text-[15px]">
+            <p>Which edition did you get?</p>
+            <div className="mt-2 flex flex-wrap gap-x-4">
+              <Link to="/scan" onClick={onClose} className="min-h-11 content-center font-semibold text-accent">
+                Scan its barcode
+              </Link>
+              {entry.edition.openLibraryWorkId && (
+                <Link to={`/add/work/${entry.edition.openLibraryWorkId}`} onClick={onClose} className="min-h-11 content-center font-semibold text-accent">
+                  Choose from the list
+                </Link>
+              )}
+            </div>
+            <p className="mt-1 text-[13px] text-ink-muted">It leaves your wishlist when you add it. Or just add the edition shown:</p>
+          </div>
+        )}
         {others.length > 0 && <OwnerPicker value={owner} onChange={setOwner} />}
         {duplicate ? (
           <>

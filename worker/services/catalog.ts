@@ -1,4 +1,4 @@
-import type { EditionCandidate, HouseholdPresence, LookupResponse, ManualBookRequest, WorkSearchResult } from '../../shared/api'
+import type { EditionCandidate, HouseholdPresence, LookupResponse, ManualBookRequest, WishlistResponse, WorkDetail, WorkSearchResult } from '../../shared/api'
 import { parseIsbn } from '../../shared/isbn'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
@@ -10,12 +10,16 @@ import { getHouseholdPresence } from '../db/library'
 import { ProviderError, type ProviderContext } from '../providers/http'
 import {
   getOpenLibraryEdition,
+  getOpenLibraryWork,
+  rankEditions,
+  typicalEdition,
   listOpenLibraryWorkEditions,
   lookupOpenLibraryIsbn,
   searchOpenLibraryWorks,
   type SearchField,
 } from '../providers/openLibrary'
 import { lookupGoogleBooksIsbn } from '../providers/googleBooks'
+import { addToWishlist } from './wishlist'
 import { fillGaps, type NormalisedEdition } from '../providers/normalise'
 
 const unavailable = () =>
@@ -165,11 +169,45 @@ export async function listWorkEditions(env: Env, user: SessionUser, workId: stri
   try {
     const editions = await cached(`work-editions/${workId}`, () => listOpenLibraryWorkEditions(workId, providerContext(env)))
     if (!editions) throw notFound('We couldn’t find editions for that book.')
-    return editions
+    // Ranked after the cache, so a change to the ranking shows at once.
+    return rankEditions(editions)
   } catch (error) {
     if (error instanceof ProviderError) throw unavailable()
     throw error
   }
+}
+
+/** A book before choosing an edition: what it is, and whether you have it or want it. */
+export async function getWorkDetail(env: Env, user: SessionUser, workId: string): Promise<WorkDetail> {
+  await enforceRateLimit(env, `search:${user.id}`, 120, 10 * 60, 'That’s a lot of searches at once. Give it a minute and try again.')
+  let work: Awaited<ReturnType<typeof getOpenLibraryWork>>
+  try {
+    work = await cached(`work/${workId}`, () => getOpenLibraryWork(workId, providerContext(env)))
+  } catch (error) {
+    if (error instanceof ProviderError) throw unavailable()
+    throw error
+  }
+  if (!work) throw notFound('We couldn’t find that book.')
+  const [owned, wished] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT 1 AS yes FROM library_items li JOIN editions e ON e.id = li.edition_id JOIN works w ON w.id = e.work_id
+       WHERE li.household_id = ? AND w.ol_work_id = ? LIMIT 1`,
+    ).bind(user.householdId, workId),
+    env.DB.prepare(
+      `SELECT 1 AS yes FROM wishlist_items wi JOIN editions e ON e.id = wi.edition_id JOIN works w ON w.id = e.work_id
+       WHERE wi.user_id = ? AND w.ol_work_id = ? LIMIT 1`,
+    ).bind(user.id, workId),
+  ])
+  return { ...work, owned: owned!.results.length > 0, onMyWishlist: wished!.results.length > 0 }
+}
+
+/** Wishlists a book without choosing an edition: a typical edition stands for it. */
+export async function wishlistWork(env: Env, user: SessionUser, workId: string): Promise<WishlistResponse> {
+  const editions = await listWorkEditions(env, user, workId)
+  const typical = typicalEdition(editions)
+  if (!typical) throw notFound('We couldn’t find an edition of that book to show.')
+  const { edition } = await importOpenLibraryEdition(env, user, typical.openLibraryEditionId)
+  return addToWishlist(env, user, edition.id, true)
 }
 
 // ─── Manual entry ────────────────────────────────────────────────────────────────

@@ -25,6 +25,7 @@ import type {
   StatusFilter,
   UpNextResponse,
   WishlistResponse,
+  WorkDetail,
   WorkSearchResult,
 } from '../../shared/api'
 import type { ImportRequest, ImportResponse } from '../../shared/importCsv'
@@ -39,6 +40,7 @@ export const keys = {
   wishlist: ['wishlist'] as const,
   search: (by: string, q: string) => ['search', by, q] as const,
   workEditions: (workId: string) => ['workEditions', workId] as const,
+  work: (workId: string) => ['work', workId] as const,
   recommendations: ['recommendations'] as const,
   loans: ['loans'] as const,
   series: (editionId: string) => ['series', editionId] as const,
@@ -355,6 +357,27 @@ export function useWorkEditions(workId: string) {
   })
 }
 
+/** A book before choosing an edition. Public details, plus whether you have it. */
+export function useWork(workId: string) {
+  return useQuery({
+    queryKey: keys.work(workId),
+    queryFn: () => api.get<WorkDetail>(`/books/works/${workId}`),
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
+/** Wishlist a book in any edition, without choosing one. */
+export function useWishlistWork() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (workId: string) => api.post<WishlistResponse>('/wishlist/works', { workId }),
+    onSuccess: (data, workId) => {
+      qc.setQueryData(keys.wishlist, data)
+      void qc.invalidateQueries({ queryKey: keys.work(workId) })
+    },
+  })
+}
+
 // ─── Recommendations ─────────────────────────────────────────────────────────────
 
 export function useRecommendations() {
@@ -403,7 +426,8 @@ export function useWantRecommendation() {
     mutationFn: async (pick: RecommendedBook) => {
       if (!pick.openLibraryEditionId) throw new Error('no edition')
       const { edition } = await importOpenLibraryEdition(pick.openLibraryEditionId)
-      return api.post<WishlistResponse>('/wishlist', { editionId: edition.id })
+      // Any edition will do: this one just stands for the book.
+      return api.post<WishlistResponse>('/wishlist', { editionId: edition.id, anyEdition: true })
     },
     onMutate: async (pick) => {
       await qc.cancelQueries({ queryKey: keys.recommendations })

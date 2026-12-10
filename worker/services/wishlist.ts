@@ -10,28 +10,33 @@ import { addToLibrary } from './library'
 async function entriesFor(db: D1Database, householdId: string, userId: string): Promise<WishlistEntry[]> {
   const { results } = await db
     .prepare(
-      `${EDITION_SELECT.replace('SELECT e.*', 'SELECT w_item.id AS item_id, w_item.added_at AS item_added_at, e.*')}
+      `${EDITION_SELECT.replace('SELECT e.*', 'SELECT w_item.id AS item_id, w_item.added_at AS item_added_at, w_item.any_edition AS item_any_edition, e.*')}
        JOIN wishlist_items w_item ON w_item.edition_id = e.id
        WHERE w_item.user_id = ?2
        ORDER BY w_item.added_at DESC`,
     )
     .bind(householdId, userId)
-    .all<EditionRow & OverrideColumns & { item_id: string; item_added_at: number }>()
+    .all<EditionRow & OverrideColumns & { item_id: string; item_added_at: number; item_any_edition: number }>()
 
   const owned = new Set<string>()
+  const ownedWorks = new Set<string>()
   if (results.length) {
     const { results: ownedRows } = await db
-      .prepare('SELECT DISTINCT edition_id FROM library_items WHERE household_id = ?')
+      .prepare('SELECT DISTINCT li.edition_id, e.work_id FROM library_items li JOIN editions e ON e.id = li.edition_id WHERE li.household_id = ?')
       .bind(householdId)
-      .all<{ edition_id: string }>()
-    for (const r of ownedRows) owned.add(r.edition_id)
+      .all<{ edition_id: string; work_id: string | null }>()
+    for (const r of ownedRows) {
+      owned.add(r.edition_id)
+      if (r.work_id) ownedWorks.add(r.work_id)
+    }
   }
 
   return results.map((row) => ({
     id: row.item_id,
     addedAt: row.item_added_at,
     edition: toEditionView(row).edition,
-    inLibrary: owned.has(row.id),
+    inLibrary: owned.has(row.id) || (row.item_any_edition === 1 && !!row.work_id && ownedWorks.has(row.work_id)),
+    anyEdition: row.item_any_edition === 1,
   }))
 }
 
@@ -45,16 +50,34 @@ export async function getWishlist(env: Env, user: SessionUser): Promise<Wishlist
   }
 }
 
-export async function addToWishlist(env: Env, user: SessionUser, editionId: string): Promise<WishlistResponse> {
-  const edition = await env.DB.prepare('SELECT id FROM editions WHERE id = ?').bind(editionId).first()
+/** Adds a book to your wishlist: this edition, or (anyEdition) the book in any
+ *  edition, with this one standing for it. */
+export async function addToWishlist(env: Env, user: SessionUser, editionId: string, anyEdition = false): Promise<WishlistResponse> {
+  const edition = await env.DB.prepare('SELECT id, work_id FROM editions WHERE id = ?').bind(editionId).first<{ id: string; work_id: string | null }>()
   if (!edition) throw notFound('We couldn’t find that book.')
   if (await isInHouseholdLibrary(env.DB, user.householdId, editionId)) {
     throw new HttpError(409, 'already_owned', 'This book is already in your library.', { editionId })
   }
+  if (anyEdition && edition.work_id) {
+    const [owned, wished] = await env.DB.batch([
+      env.DB.prepare('SELECT 1 AS yes FROM library_items li JOIN editions e ON e.id = li.edition_id WHERE li.household_id = ? AND e.work_id = ? LIMIT 1').bind(
+        user.householdId,
+        edition.work_id,
+      ),
+      env.DB.prepare('SELECT 1 AS yes FROM wishlist_items w JOIN editions e ON e.id = w.edition_id WHERE w.user_id = ? AND e.work_id = ? AND w.any_edition = 1 LIMIT 1').bind(
+        user.id,
+        edition.work_id,
+      ),
+    ])
+    if (owned!.results.length) throw new HttpError(409, 'already_owned', 'Your household already has this book.', { editionId })
+    if (wished!.results.length) throw new HttpError(409, 'already_on_wishlist', 'This book is already on your wishlist.', { editionId })
+  }
   try {
-    await env.DB.prepare('INSERT INTO wishlist_items (id, user_id, edition_id, added_at) VALUES (?, ?, ?, ?)')
-      .bind(newId(), user.id, editionId, Date.now())
-      .run()
+    // Asking for any edition when this one is already wished for widens the wish.
+    const insert = anyEdition
+      ? 'INSERT INTO wishlist_items (id, user_id, edition_id, added_at, any_edition) VALUES (?, ?, ?, ?, 1) ON CONFLICT (user_id, edition_id) DO UPDATE SET any_edition = 1'
+      : 'INSERT INTO wishlist_items (id, user_id, edition_id, added_at) VALUES (?, ?, ?, ?)'
+    await env.DB.prepare(insert).bind(newId(), user.id, editionId, Date.now()).run()
   } catch (error) {
     if (error instanceof Error && /UNIQUE constraint failed/i.test(error.message)) {
       throw new HttpError(409, 'already_on_wishlist', 'This book is already on your wishlist.', { editionId })

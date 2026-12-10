@@ -19,8 +19,8 @@ import {
   handlePickNextRead,
 } from './routes/library'
 import { handleAddUpNext, handleGetUpNext, handleRemoveUpNext, handleReorderUpNext } from './routes/upNext'
-import { handleAddWishlist, handleGetWishlist, handleMoveWishlistToLibrary, handleRemoveWishlist } from './routes/wishlist'
-import { handleImportOpenLibraryEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
+import { handleAddWishlist, handleAddWorkToWishlist, handleGetWishlist, handleMoveWishlistToLibrary, handleRemoveWishlist } from './routes/wishlist'
+import { handleGetWork, handleImportOpenLibraryEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
 import { handleExport } from './routes/export'
 import { handleImport } from './routes/import'
 import { handleGetCountries, handleGetStats, handleSetGoal } from './routes/stats'
@@ -57,11 +57,13 @@ router.delete('/api/up-next/:editionId', handleRemoveUpNext)
 
 router.get('/api/wishlist', handleGetWishlist)
 router.post('/api/wishlist', handleAddWishlist)
+router.post('/api/wishlist/works', handleAddWorkToWishlist)
 router.delete('/api/wishlist/:itemId', handleRemoveWishlist)
 router.post('/api/wishlist/:itemId/move-to-library', handleMoveWishlistToLibrary)
 
 router.get('/api/books/isbn/:isbn', handleLookupIsbn)
 router.get('/api/books/search', handleSearch)
+router.get('/api/books/works/:workId', handleGetWork)
 router.get('/api/books/works/:workId/editions', handleWorkEditions)
 router.post('/api/books/openlibrary/:editionId', handleImportOpenLibraryEdition)
 router.post('/api/books/manual', handleManualBook)

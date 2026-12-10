@@ -104,13 +104,13 @@ export async function addToLibrary(
   const now = Date.now()
   const copyId = newId()
   const place = await householdPlace(env.DB, user.householdId, location)
+  // Buying a book fulfils wishes for this edition, and for "any edition" of the same work.
+  const fulfilled = `(edition_id = ?1 OR (any_edition = 1 AND edition_id IN (
+      SELECT o.id FROM editions o JOIN editions t ON t.id = ?1 WHERE t.work_id IS NOT NULL AND o.work_id = t.work_id)))`
   const removeWishlist =
     ownerId === null
-      ? env.DB.prepare('DELETE FROM wishlist_items WHERE edition_id = ? AND user_id IN (SELECT id FROM users WHERE household_id = ?)').bind(
-          editionId,
-          user.householdId,
-        )
-      : env.DB.prepare('DELETE FROM wishlist_items WHERE edition_id = ? AND user_id = ?').bind(editionId, ownerId)
+      ? env.DB.prepare(`DELETE FROM wishlist_items WHERE ${fulfilled} AND user_id IN (SELECT id FROM users WHERE household_id = ?2)`).bind(editionId, user.householdId)
+      : env.DB.prepare(`DELETE FROM wishlist_items WHERE ${fulfilled} AND user_id = ?2`).bind(editionId, ownerId)
 
   try {
     await env.DB.batch([

@@ -111,7 +111,7 @@ export default function AddBookScreen() {
                       type="button"
                       className="tap flex w-full items-center gap-3.5 py-3 text-left"
                       onClick={() =>
-                        navigate(`/add/work/${work.openLibraryWorkId}${suffix}`, { state: { title: work.title, authors: work.authors } })
+                        navigate(`/add/work/${work.openLibraryWorkId}${suffix}`, { state: { title: work.title, authors: work.authors, firstPublishYear: work.firstPublishYear, coverUrl: work.coverUrl } })
                       }
                     >
                       <div className="w-[52px] shrink-0">

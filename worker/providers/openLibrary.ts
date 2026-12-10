@@ -1,4 +1,4 @@
-import type { EditionCandidate, WorkSearchResult } from '../../shared/api'
+import type { EditionCandidate, WorkDetail, WorkSearchResult } from '../../shared/api'
 import { parseIsbn } from '../../shared/isbn'
 import { asArray, asRecord, getJson, type ProviderContext } from './http'
 import {
@@ -192,10 +192,47 @@ export async function listOpenLibraryWorkEditions(workId: string, ctx: ProviderC
   const candidates = asArray(data.entries)
     .map(editionCandidate)
     .filter((c): c is EditionCandidate => c !== null)
-  // Editions with an ISBN and a cover first: they're the ones people are likely holding.
-  return candidates.sort((a, b) => score(b) - score(a))
+  return rankEditions(candidates)
 }
 
-function score(c: EditionCandidate): number {
-  return (c.isbn13 ? 2 : 0) + (c.coverUrl ? 1 : 0)
+/** English editions with an ISBN and a cover first: they're the ones people here are
+ *  likely holding. Editions with no language recorded come after English ones. */
+export function rankEditions(candidates: EditionCandidate[]): EditionCandidate[] {
+  const score = (c: EditionCandidate) => (c.language === 'en' ? 8 : c.language === null ? 4 : 0) + (c.isbn13 ? 2 : 0) + (c.coverUrl ? 1 : 0)
+  return [...candidates].sort((a, b) => score(b) - score(a))
+}
+
+/** A work's own details: what the book is, whichever edition. */
+export async function getOpenLibraryWork(workId: string, ctx: ProviderContext): Promise<Omit<WorkDetail, 'owned' | 'onMyWishlist'> | null> {
+  // The search index's first publication year is the earliest across all editions,
+  // and more reliable than the work record's own (often a later printing's) date.
+  const [work, search] = await Promise.all([
+    getJson(`${BASE}/works/${workId}.json`, ctx, 8000).then(asRecord),
+    getJson(`${BASE}/search.json?q=${encodeURIComponent(`key:/works/${workId}`)}&fields=key,first_publish_year&limit=1`, ctx, 8000)
+      .then((d) => asRecord(asArray(asRecord(d)?.docs)[0]))
+      .catch(() => null),
+  ])
+  const title = cleanText(work?.title)
+  if (!work || !title) return null
+  const keys = asArray(work.authors)
+    .map((a) => olId(asRecord(asRecord(a)?.author)?.key, 'A'))
+    .filter((k): k is string => !!k)
+  const names = await fetchAuthorNames(keys.slice(0, 3), ctx)
+  const authors = keys.map((k) => names.get(k)).filter(Boolean)
+  const year = /\b(\d{4})\b/.exec(typeof work.first_publish_date === 'string' ? work.first_publish_date : '')?.[1]
+  return {
+    openLibraryWorkId: workId,
+    title,
+    authors: authors.length ? authors.join(', ') : null,
+    description: cleanDescription(work.description),
+    firstPublishYear: typeof search?.first_publish_year === 'number' ? search.first_publish_year : year ? Number(year) : null,
+    coverUrl: coverUrlFromId(asArray(work.covers).find((c) => typeof c === 'number' && c > 0), 'L'),
+    subjects: workSubjects(work).slice(0, 8),
+  }
+}
+
+/** The edition to stand for a work, e.g. on a wishlist: English (or unknown
+ *  language) with an ISBN and a cover if possible, else the best there is. */
+export function typicalEdition(candidates: EditionCandidate[]): EditionCandidate | null {
+  return rankEditions(candidates)[0] ?? null
 }

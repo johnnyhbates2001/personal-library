@@ -3,7 +3,7 @@ import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { oneOf, optionalString } from '../lib/validate'
 import { isOlEditionId, isOlWorkId, type SearchField } from '../providers/openLibrary'
-import { createManualEdition, importOpenLibraryEdition, listWorkEditions, lookupIsbn, searchWorks } from '../services/catalog'
+import { createManualEdition, getWorkDetail, importOpenLibraryEdition, listWorkEditions, lookupIsbn, searchWorks } from '../services/catalog'
 import { parseEditableFields } from './library'
 
 export const handleLookupIsbn = withAuth(async ({ env, params, user }) => json(await lookupIsbn(env, user, params.isbn)))
@@ -30,4 +30,9 @@ export const handleManualBook = withAuth(async ({ request, env, user }) => {
   if (!fields.title) throw badRequest('A title is required.')
   const input: ManualBookRequest = { ...fields, title: fields.title, isbn: optionalString(body.isbn, 'ISBN', 20) ?? null }
   return json(await createManualEdition(env, user, input), { status: 201 })
+})
+
+export const handleGetWork = withAuth(async ({ env, params, user }) => {
+  if (!isOlWorkId(params.workId)) throw badRequest('Unknown work.')
+  return json(await getWorkDetail(env, user, params.workId))
 })

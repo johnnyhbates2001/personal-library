@@ -26,7 +26,7 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
         )
         .bind(user.id),
       db.prepare('SELECT edition_id, position, added_at FROM up_next_entries WHERE user_id = ? ORDER BY position').bind(user.id),
-      db.prepare('SELECT edition_id, added_at FROM wishlist_items WHERE user_id = ? ORDER BY added_at').bind(user.id),
+      db.prepare('SELECT edition_id, added_at, any_edition FROM wishlist_items WHERE user_id = ? ORDER BY added_at').bind(user.id),
       db
         .prepare(
           `SELECT li.edition_id, l.borrower, l.lent_at, l.note FROM loans l JOIN library_items li ON li.id = l.copy_id
@@ -98,7 +98,7 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
       progressPage: (r.progress_page as number | null) ?? null,
     })),
     upNext: upNext.results.map((r, index) => ({ book: r.edition_id as string, position: index + 1, addedAt: iso(r.added_at as number)! })),
-    wishlist: wishlist.results.map((r) => ({ book: r.edition_id as string, addedAt: iso(r.added_at as number)! })),
+    wishlist: wishlist.results.map((r) => ({ book: r.edition_id as string, addedAt: iso(r.added_at as number)!, anyEdition: r.any_edition === 1 })),
     loans: loans.results.map((r) => ({ book: r.edition_id as string, borrower: r.borrower as string, lentAt: iso(r.lent_at as number)!, note: (r.note as string | null) ?? null })),
   }
 }

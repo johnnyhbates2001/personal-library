@@ -1,5 +1,7 @@
 import { withAuth } from '../lib/auth'
-import { json, readJsonObject } from '../lib/http'
+import { badRequest, json, readJsonObject } from '../lib/http'
+import { isOlWorkId } from '../providers/openLibrary'
+import { wishlistWork } from '../services/catalog'
 import { optionalString, requiredId } from '../lib/validate'
 import { addToWishlist, getWishlist, moveWishlistItemToLibrary, removeFromWishlist } from '../services/wishlist'
 import { parseOwnerChoice } from './library'
@@ -8,7 +10,14 @@ export const handleGetWishlist = withAuth(async ({ env, user }) => json(await ge
 
 export const handleAddWishlist = withAuth(async ({ request, env, user }) => {
   const body = await readJsonObject(request)
-  return json(await addToWishlist(env, user, requiredId(body.editionId, 'editionId')), { status: 201 })
+  return json(await addToWishlist(env, user, requiredId(body.editionId, 'editionId'), body.anyEdition === true), { status: 201 })
+})
+
+/** Wishlists a book (an Open Library work) without choosing an edition. */
+export const handleAddWorkToWishlist = withAuth(async ({ request, env, user }) => {
+  const body = await readJsonObject(request)
+  if (typeof body.workId !== 'string' || !isOlWorkId(body.workId)) throw badRequest('Unknown work.')
+  return json(await wishlistWork(env, user, body.workId), { status: 201 })
 })
 
 export const handleRemoveWishlist = withAuth(async ({ env, params, user }) => {

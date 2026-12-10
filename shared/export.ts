@@ -37,7 +37,7 @@ export interface FolioExportV1 {
   reading: { book: string; status: ReadingStatus; startedAt: string | null; finishedAt: string | null; rating: number | null; progressPage: number | null }[]
   /** Your Up Next, in order (position 1 = read next). */
   upNext: { book: string; position: number; addedAt: string }[]
-  wishlist: { book: string; addedAt: string }[]
+  wishlist: { book: string; addedAt: string; anyEdition: boolean }[]
   /** Your own and shared copies currently lent out. */
   loans: { book: string; borrower: string; lentAt: string; note: string | null }[]
 }
