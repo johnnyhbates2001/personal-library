@@ -121,6 +121,46 @@ describe('reading stats', () => {
     expect(s.household).toEqual([{ memberId: sam.id, booksRead: 1, pagesRead: 250 }])
   })
 
+  it('shows the shelf at a glance and a calendar of reading days', async () => {
+    const { alex, sam, eve } = await createWorld()
+    const shelf = async (title: string, pages: number | null, owner: 'me' | 'ours' = 'ours', who = alex) => {
+      const editionId = await seedEdition({ title, pageCount: pages })
+      expect((await api(who, 'POST', '/api/library', { editionId, owner })).status).toBe(201)
+      return editionId
+    }
+    const a = await shelf('Glance A', 200)
+    const b = await shelf('Glance B', 400, 'me')
+    await shelf('Glance B again', null)
+    expect((await api(sam, 'POST', '/api/library', { editionId: b, owner: 'me', allowAnotherCopy: true })).status).toBe(201) // a second copy
+    await shelf('Eve’s book', 999, 'me', eve)
+    await env.DB.prepare("UPDATE library_items SET special_tags = 'signed' WHERE edition_id = ? AND owner_user_id = ?").bind(b, sam.id).run()
+    const state = (user: TestUser, editionId: string, status: string, started: number | null, finished: number | null) =>
+      env.DB.prepare('INSERT OR REPLACE INTO reading_states (user_id, edition_id, status, started_at, finished_at, updated_at) VALUES (?, ?, ?, ?, ?, 0)')
+        .bind(user.id, editionId, status, started, finished)
+        .run()
+    await state(alex, a, 'read', Date.UTC(2025, 1, 1, 9), Date.UTC(2025, 1, 14, 21))
+    await state(alex, b, 'reading', Date.UTC(2025, 1, 14, 22), null)
+    await state(sam, a, 'read', null, Date.UTC(2025, 1, 2))
+    // Read but not on the shelf: in the calendar, not in the shelf counts.
+    await finish(alex, 'Library loan', Date.UTC(2025, 5, 3, 12))
+
+    const s = (await api<StatsResponse>(alex, 'GET', '/api/stats?year=2025&tz=0')).body
+    expect(s.library).toMatchObject({ books: 3, copies: 4, special: 1, averagePages: 300 })
+    expect(s.library.readers).toEqual([
+      { memberId: alex.id, read: 1, reading: 1 },
+      { memberId: sam.id, read: 1, reading: 0 },
+    ])
+    expect(s.activity).toEqual([
+      { date: '2025-02-01', started: [{ editionId: a, title: 'Glance A' }], finished: [] },
+      { date: '2025-02-14', started: [{ editionId: b, title: 'Glance B' }], finished: [{ editionId: a, title: 'Glance A' }] },
+      { date: '2025-06-03', started: [], finished: [expect.objectContaining({ title: 'Library loan' })] },
+    ])
+    // Days follow the reader's time zone: 22:00 UTC on the 14th is the 15th in Tokyo.
+    const tokyo = (await api<StatsResponse>(alex, 'GET', '/api/stats?year=2025&tz=-540')).body
+    expect(tokyo.activity.map((d) => d.date)).toEqual(['2025-02-01', '2025-02-15', '2025-06-03'])
+    expect((await api<StatsResponse>(alex, 'GET', '/api/stats?year=2024&tz=0')).body.activity).toEqual([])
+  })
+
   it('counts a book finished late on New Year’s Eve in the reader’s own time zone', async () => {
     const { alex } = await createWorld()
     // 23:30 on 31 Dec in New York is 04:30 UTC on 1 Jan.

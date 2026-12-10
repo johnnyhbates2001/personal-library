@@ -472,6 +472,31 @@ export interface StatsResponse {
   allTime: { booksRead: number; pagesRead: number }
   /** Your housemates' totals for the same year (their reading is visible to you). */
   household: { memberId: string; booksRead: number; pagesRead: number }[]
+  /** Days in the year you started or finished a book, in date order. */
+  activity: ActivityDay[]
+  /** The household's shelf as it is now (not tied to the year, except addedInYear). */
+  library: LibraryGlance
+}
+
+export interface ActivityDay {
+  /** The day in the reader's time zone, as YYYY-MM-DD. */
+  date: string
+  finished: { editionId: string; title: string }[]
+  started: { editionId: string; title: string }[]
+}
+
+export interface LibraryGlance {
+  /** Different books on the shelf, and the copies of them (two people can each own one). */
+  books: number
+  copies: number
+  /** Copies marked signed, first edition, sentimental and so on. */
+  special: number
+  /** Average length of the books on the shelf with a known page count. */
+  averagePages: number | null
+  /** Books first added to the shelf during the stats year. */
+  addedInYear: number
+  /** For each person in the household, you first: how much of the shelf they've read. */
+  readers: { memberId: string; read: number; reading: number }[]
 }
 
 // ─── Locations ───────────────────────────────────────────────────────────────────

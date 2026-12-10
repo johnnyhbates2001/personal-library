@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { MAX_RATING, type StatsBook, type StatsResponse } from '../../shared/api'
+import { MAX_RATING, type ActivityDay, type LibraryGlance, type StatsBook, type StatsResponse } from '../../shared/api'
 import { useSetGoal, useStats } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
@@ -67,12 +67,15 @@ function StatsView({ stats, onYear, loading }: { stats: StatsResponse; onYear: (
         <>
           <Tiles stats={stats} />
           <MonthChart stats={stats} />
+          {stats.activity && <ReadingCalendar year={stats.year} days={stats.activity} />}
           <Highlights stats={stats} />
           <RatingBars stats={stats} />
           <TopLists stats={stats} />
           <CoverWall books={stats.books} year={stats.year} />
         </>
       )}
+
+      {stats.library && stats.library.books > 0 && <LibraryAtAGlance library={stats.library} year={stats.year} />}
 
       <p className="mt-10 px-8 text-center text-[13px] text-ink-faint">
         All time: {plural(stats.allTime.booksRead, 'book')} read
@@ -281,6 +284,122 @@ function MonthChart({ stats }: { stats: StatsResponse }) {
   )
 }
 
+// ─── Reading calendar ────────────────────────────────────────────────────────────
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** How much happened on a day, as a step of the map's one-hue ramp: started only, one finish, two or more. */
+const dayFill = (d: ActivityDay | undefined) =>
+  !d ? 'var(--map-empty)' : d.finished.length >= 2 ? 'var(--map-5)' : d.finished.length ? 'var(--map-4)' : 'var(--map-2)'
+
+function describeDay(d: ActivityDay) {
+  const titles = (books: { title: string }[]) => books.map((b) => b.title).join(', ')
+  return [d.finished.length && `finished ${titles(d.finished)}`, d.started.length && `started ${titles(d.started)}`].filter(Boolean).join('; ')
+}
+
+const dayLabel = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long' })
+}
+
+function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) {
+  const [active, setActive] = useState<string | null>(null)
+  const [today] = useState(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  })
+  const byDate = new Map(days.map((d) => [d.date, d]))
+  const finishedDays = days.filter((d) => d.finished.length).length
+  const chosen = active ? byDate.get(active) : undefined
+  const caption = chosen
+    ? `${dayLabel(chosen.date)}: ${describeDay(chosen)}`
+    : days.length
+      ? `${plural(days.length, 'day')} with a book started or finished, ${finishedDays} with a finish`
+      : 'No start or finish dates this year yet'
+
+  return (
+    <section className="mx-5 mt-6 rounded-2xl bg-surface p-4 shadow-card">
+      <h2 className="text-[13px] font-semibold tracking-wide text-ink-faint uppercase">Reading days</h2>
+      <p className="mt-1 min-h-10 text-[15px] font-medium" aria-live="polite">
+        {caption}
+      </p>
+      <div className="mt-3 grid grid-cols-3 gap-x-4 gap-y-3" onPointerLeave={() => setActive(null)}>
+        {MONTHS.map((name, m) => {
+          const lead = (new Date(year, m, 1).getDay() + 6) % 7
+          const length = new Date(year, m + 1, 0).getDate()
+          return (
+            <div key={name}>
+              <p className="mb-1 text-[11px] font-medium text-ink-muted">{name.slice(0, 3)}</p>
+              <ol className="grid grid-cols-7 gap-[2px]" aria-label={name}>
+                {Array.from({ length: lead }, (_, i) => (
+                  <li key={`lead${i}`} aria-hidden="true" />
+                ))}
+                {Array.from({ length }, (_, i) => {
+                  const iso = `${year}-${pad(m + 1)}-${pad(i + 1)}`
+                  const d = byDate.get(iso)
+                  const cell = `block aspect-square w-full rounded-[2px] ${iso > today ? 'opacity-40' : ''} ${iso === today ? 'ring-1 ring-ink-muted' : ''}`
+                  return (
+                    <li key={iso}>
+                      {d ? (
+                        <button
+                          type="button"
+                          aria-label={`${dayLabel(iso)}: ${describeDay(d)}`}
+                          aria-pressed={active === iso}
+                          onPointerEnter={(e) => e.pointerType === 'mouse' && setActive(iso)}
+                          onClick={() => setActive(iso)}
+                          onFocus={() => setActive(iso)}
+                          className={`${cell} outline-none focus-visible:ring-2 focus-visible:ring-accent ${active === iso ? 'ring-2 ring-ink' : ''}`}
+                          style={{ background: dayFill(d) }}
+                        />
+                      ) : (
+                        <span className={cell} style={{ background: dayFill(undefined) }} aria-hidden="true" />
+                      )}
+                    </li>
+                  )
+                })}
+              </ol>
+            </div>
+          )
+        })}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-muted" aria-hidden="true">
+        {[
+          ['var(--map-2)', 'Started'],
+          ['var(--map-4)', 'Finished'],
+          ['var(--map-5)', '2+ finished'],
+        ].map(([fill, label]) => (
+          <span key={label} className="flex items-center gap-1.5">
+            <span className="size-3 rounded-[2px]" style={{ background: fill }} />
+            {label}
+          </span>
+        ))}
+      </div>
+      {days.length > 0 && (
+        <details className="mt-3 border-t border-line pt-2">
+          <summary className="min-h-11 content-center text-[14px] font-semibold text-accent">Show as a list</summary>
+          <ul className="divide-y divide-line">
+            {[...days].reverse().map((d) => (
+              <li key={d.date} className="py-2 text-[14px]">
+                <p className="text-[12px] text-ink-faint">{dayLabel(d.date)}</p>
+                {([['Finished', d.finished], ['Started', d.started]] as const).map(([verb, books]) =>
+                  books.map((b) => (
+                    <p key={verb + b.editionId}>
+                      {verb}{' '}
+                      <Link to={`/book/${b.editionId}`} className="font-display text-accent">
+                        {b.title}
+                      </Link>
+                    </p>
+                  )),
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  )
+}
+
 // ─── Highlights ──────────────────────────────────────────────────────────────────
 
 function Highlights({ stats }: { stats: StatsResponse }) {
@@ -377,6 +496,61 @@ function TopLists({ stats }: { stats: StatsResponse }) {
         </section>
       )}
     </>
+  )
+}
+
+// ─── The shelf at a glance ────────────────────────────────────────────────────────
+
+function LibraryAtAGlance({ library, year }: { library: LibraryGlance; year: number }) {
+  const { nameOf } = useMe()
+  const [you, ...others] = library.readers
+  const unread = Math.max(0, library.books - you!.read - you!.reading)
+  return (
+    <section className="mt-8">
+      <h2 className="font-display px-5 text-[22px] font-medium">Your library</h2>
+      <div className="mx-5 mt-3 rounded-2xl bg-surface p-5 shadow-card">
+        <p className="text-[40px] leading-none font-semibold tracking-tight">{library.books.toLocaleString()}</p>
+        <p className="mt-1.5 text-[15px] text-ink-muted">
+          {library.books === 1 ? 'book' : 'books'} on the shelf
+          {library.copies > library.books && ` · ${plural(library.copies, 'copy', 'copies')}`}
+        </p>
+        <div className="mt-4 space-y-3">
+          {[you!, ...others].map((r) => (
+            <ShareRead key={r.memberId} who={r.memberId === you!.memberId ? 'You’ve' : `${nameOf(r.memberId)} has`} read={r.read} total={library.books} />
+          ))}
+        </div>
+      </div>
+      <div className="mx-5 mt-3 grid grid-cols-2 gap-3">
+        <Tile label="Unread by you" value={unread.toLocaleString()} note={you!.reading ? `and ${you!.reading} on the go` : undefined} />
+        <Tile label="Special copies" value={library.special.toLocaleString()} note={library.special ? 'signed, firsts and keepsakes' : 'mark one on a book’s page'} />
+        <Tile label="Average length" value={library.averagePages === null ? '–' : `${library.averagePages.toLocaleString()}`} note={library.averagePages === null ? 'no page counts yet' : 'pages'} />
+        <Tile label={`Added in ${year}`} value={library.addedInYear.toLocaleString()} note={library.addedInYear === 1 ? 'book' : 'books'} />
+      </div>
+    </section>
+  )
+}
+
+function ShareRead({ who, read, total }: { who: string; read: number; total: number }) {
+  const share = total ? read / total : 0
+  return (
+    <div>
+      <p className="flex items-baseline justify-between gap-3 text-[14px]">
+        <span className="font-medium">
+          {who} read {read.toLocaleString()}
+        </span>
+        <span className="text-ink-muted tabular-nums">{Math.round(share * 100)}%</span>
+      </p>
+      <div
+        className="mt-1.5 h-2 overflow-hidden rounded-full bg-accent-tint"
+        role="meter"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={read}
+        aria-label={`${who} read ${read} of ${total} books on the shelf`}
+      >
+        <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${share * 100}%` }} />
+      </div>
+    </div>
   )
 }
 

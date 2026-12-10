@@ -3,7 +3,7 @@
  * their reading states (status "read" plus finish date) in one query; even a few
  * thousand books is quick to summarise in the Worker.
  */
-import type { StatsBook, StatsResponse } from '../../shared/api'
+import type { ActivityDay, LibraryGlance, StatsBook, StatsResponse } from '../../shared/api'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
 import { effective, PAGES_SQL } from '../db/editions'
@@ -17,16 +17,18 @@ interface Row {
   authors: string | null
   cover_url: string | null
   page_count: number | null
+  status: 'read' | 'reading'
+  started_at: number | null
   finished_at: number | null
   rating: number | null
   subjects: string | null
   owned: number
 }
 
-/** The calendar year (and month) of a timestamp in the person's time zone. */
+/** The calendar year, month and day of a timestamp in the person's time zone. */
 function localDate(ms: number, tzOffsetMinutes: number) {
   const d = new Date(ms - tzOffsetMinutes * 60_000)
-  return { year: d.getUTCFullYear(), month: d.getUTCMonth() }
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth(), iso: d.toISOString().slice(0, 10) }
 }
 
 const toBook = (r: Row): StatsBook => ({
@@ -48,8 +50,8 @@ function top(counts: Map<string, number>, n: number) {
 }
 
 export async function getStats(env: Env, user: SessionUser, year: number, tzOffsetMinutes: number): Promise<StatsResponse> {
-  const { results } = await env.DB.prepare(
-    `SELECT r.user_id, r.edition_id, r.finished_at, r.rating,
+  const { results: states } = await env.DB.prepare(
+    `SELECT r.user_id, r.edition_id, r.status, r.started_at, r.finished_at, r.rating,
        ${effective('title')} AS title, ${effective('authors_text')} AS authors, ${effective('cover_url')} AS cover_url,
        ${PAGES_SQL} AS page_count, w.subjects,
        EXISTS (SELECT 1 FROM library_items li WHERE li.household_id = ?1 AND li.edition_id = e.id) AS owned
@@ -58,10 +60,11 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
      JOIN editions e ON e.id = r.edition_id
      LEFT JOIN works w ON w.id = e.work_id
      LEFT JOIN household_edition_overrides o ON o.household_id = ?1 AND o.edition_id = e.id
-     WHERE r.status = 'read'`,
+     WHERE r.status IN ('read', 'reading')`,
   )
     .bind(user.householdId)
     .all<Row>()
+  const results = states.filter((r) => r.status === 'read')
 
   const mine = results.filter((r) => r.user_id === user.id)
   const thisYear = localDate(Date.now(), tzOffsetMinutes).year
@@ -108,7 +111,28 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
     household.set(r.user_id, t)
   }
 
+  // The reading calendar: days you started or finished something this year.
+  const days = new Map<string, ActivityDay>()
+  const dayOf = (iso: string) => {
+    let d = days.get(iso)
+    if (!d) days.set(iso, (d = { date: iso, finished: [], started: [] }))
+    return d
+  }
+  for (const r of states) {
+    if (r.user_id !== user.id) continue
+    const book = { editionId: r.edition_id, title: r.title }
+    for (const [at, list] of [
+      [r.started_at, 'started'],
+      [r.status === 'read' ? r.finished_at : null, 'finished'],
+    ] as const) {
+      if (at === null) continue
+      const d = localDate(at, tzOffsetMinutes)
+      if (d.year === year) dayOf(d.iso)[list].push(book)
+    }
+  }
+
   const goal = await env.DB.prepare('SELECT target FROM reading_goals WHERE user_id = ? AND year = ?').bind(user.id, year).first<{ target: number }>()
+  const library = await libraryGlance(env, user, year, tzOffsetMinutes)
 
   return {
     year,
@@ -133,6 +157,46 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
     undated: mine.filter((r) => r.finished_at === null).map(toBook),
     allTime: { booksRead: mine.length, pagesRead: mine.reduce((s, r) => s + (r.page_count ?? 0), 0) },
     household: [...household].map(([memberId, t]) => ({ memberId, ...t })),
+    activity: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
+    library,
+  }
+}
+
+/** The household's shelf at a glance: size, special copies, length and how much each of you has read. */
+async function libraryGlance(env: Env, user: SessionUser, year: number, tzOffsetMinutes: number): Promise<LibraryGlance> {
+  const [shelf, members, states] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT e.id, ${PAGES_SQL} AS page_count, MIN(li.added_at) AS added_at,
+         COUNT(*) AS copies, SUM(li.special_tags IS NOT NULL) AS special
+       FROM library_items li
+       JOIN editions e ON e.id = li.edition_id
+       LEFT JOIN household_edition_overrides o ON o.household_id = ?1 AND o.edition_id = e.id
+       WHERE li.household_id = ?1
+       GROUP BY e.id`,
+    ).bind(user.householdId),
+    env.DB.prepare('SELECT id FROM users WHERE household_id = ? ORDER BY id').bind(user.householdId),
+    env.DB.prepare(
+      `SELECT r.user_id, r.status FROM reading_states r
+       JOIN users u ON u.id = r.user_id AND u.household_id = ?1
+       WHERE r.status IN ('read', 'reading')
+         AND EXISTS (SELECT 1 FROM library_items li WHERE li.household_id = ?1 AND li.edition_id = r.edition_id)`,
+    ).bind(user.householdId),
+  ])
+  const books = shelf.results as { id: string; page_count: number | null; added_at: number; copies: number; special: number }[]
+  const withPages = books.filter((b) => b.page_count)
+
+  const readers = new Map<string, { memberId: string; read: number; reading: number }>()
+  readers.set(user.id, { memberId: user.id, read: 0, reading: 0 })
+  for (const m of members.results as { id: string }[]) if (!readers.has(m.id)) readers.set(m.id, { memberId: m.id, read: 0, reading: 0 })
+  for (const s of states.results as { user_id: string; status: 'read' | 'reading' }[]) readers.get(s.user_id)![s.status]++
+
+  return {
+    books: books.length,
+    copies: books.reduce((n, b) => n + b.copies, 0),
+    special: books.reduce((n, b) => n + b.special, 0),
+    averagePages: withPages.length ? Math.round(withPages.reduce((n, b) => n + b.page_count!, 0) / withPages.length) : null,
+    addedInYear: books.filter((b) => localDate(b.added_at, tzOffsetMinutes).year === year).length,
+    readers: [...readers.values()],
   }
 }
 
