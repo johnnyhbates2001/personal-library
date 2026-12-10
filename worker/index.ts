@@ -12,6 +12,7 @@ import {
   handleSetStatus,
   handleUpdateBook,
   handleGetSeries,
+  handleGetRelated,
   handleSetProgress,
   handleSetReadingDates,
   handleSetCopyLocation,
@@ -46,6 +47,7 @@ router.put('/api/library/books/:editionId/rating', handleSetRating)
 router.put('/api/library/books/:editionId/progress', handleSetProgress)
 router.put('/api/library/books/:editionId/dates', handleSetReadingDates)
 router.get('/api/library/books/:editionId/series', handleGetSeries)
+router.get('/api/library/books/:editionId/related', handleGetRelated)
 router.put('/api/library/books/:editionId/tags', handleSetBookTags)
 router.patch('/api/library/copies/:copyId', handleChangeCopyOwner)
 router.put('/api/library/copies/:copyId/location', handleSetCopyLocation)

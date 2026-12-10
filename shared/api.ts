@@ -466,6 +466,30 @@ export interface LocationsResponse {
   unplaced: number
 }
 
+// ─── More like this ──────────────────────────────────────────────────────────────
+
+/** A book like the one you're looking at: in the household (editionId) or only on Open Library (workId). */
+export interface RelatedBook {
+  editionId: string | null
+  workId: string | null
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  /** e.g. "Also by Ursula K. Le Guin", "Also about dragons and magic". */
+  reason: string
+  /** Whether the household has a copy. */
+  owned: boolean
+  /** Your status, for books in the household you've touched. */
+  myStatus: ReadingStatus | null
+}
+
+export interface RelatedResponse {
+  /** From the household's books, best match first. */
+  onShelf: RelatedBook[]
+  /** From Open Library, leaving out what the household already has. */
+  elsewhere: RelatedBook[]
+}
+
 // ─── Tags ────────────────────────────────────────────────────────────────────────
 
 export const MAX_TAG_LENGTH = 40

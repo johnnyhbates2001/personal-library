@@ -22,6 +22,7 @@ import type {
   OwnerChoice,
   OwnerFilter,
   ReadingStatus,
+  RelatedResponse,
   StatusFilter,
   TagResponse,
   TagsResponse,
@@ -207,6 +208,16 @@ export function useSetReadingDates(editionId: string) {
       qc.setQueryData(keys.book(editionId), book)
       void qc.invalidateQueries({ queryKey: ['stats'] })
     },
+  })
+}
+
+/** Books like this one. Asks Open Library (cached), so only once it's wanted. */
+export function useRelated(editionId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['related', editionId] as const,
+    queryFn: () => api.get<RelatedResponse>(`/library/books/${editionId}/related`),
+    enabled,
+    staleTime: 60 * 60_000,
   })
 }
 

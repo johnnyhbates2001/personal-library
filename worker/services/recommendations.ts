@@ -27,7 +27,7 @@ const BUSY_FOR_MS = 2 * 60 * 1000
 const SUBJECT_BACKFILL_PER_RUN = 10
 
 // ISO 639-1 (Folio) → MARC (Open Library search's language filter).
-const ISO_TO_MARC: Record<string, string> = {
+export const ISO_TO_MARC: Record<string, string> = {
   en: 'eng', fr: 'fre', de: 'ger', es: 'spa', it: 'ita', pt: 'por', nl: 'dut', sv: 'swe', no: 'nor', da: 'dan',
   fi: 'fin', pl: 'pol', cs: 'cze', hu: 'hun', ru: 'rus', uk: 'ukr', el: 'gre', tr: 'tur', ar: 'ara', he: 'heb',
   hi: 'hin', ja: 'jpn', zh: 'chi', ko: 'kor', cy: 'wel', ga: 'gle',

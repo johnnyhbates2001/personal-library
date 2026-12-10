@@ -21,6 +21,8 @@ const NOISE = new Set([
   'reading level-grade 9', 'reading level-grade 10', 'reading level-grade 11', 'reading level-grade 12',
   'fiction, general', 'juvenile literature', 'children\'s fiction', 'young adult works', 'adult', 'adults',
   'man-woman relationships', 'history and criticism', 'criticism and interpretation', 'biography',
+  // The same words in other languages, from editions catalogued abroad.
+  'ficción', 'ficcion', 'fiktion', 'fiction anglaise', 'novela', 'narrativa', 'powieść', 'literatura', 'littérature', 'epic',
 ])
 
 /**
@@ -211,8 +213,11 @@ export interface ScoreOptions {
 }
 
 const JUNK_TITLE = /\b(box(ed)? set|books? (collection )?set|\d+ books?\b|collection set|summary (of|and analysis)|study guide|workbook|sparknotes|cliffs ?notes|analysis of|coloring book|colouring book|trivia|quiz book)\b/i
-const PRIOR_RATING = 3.7
-const PRIOR_WEIGHT = 15
+/** Box sets, study guides and the like: never worth suggesting. */
+export const isJunkTitle = (title: string) => JUNK_TITLE.test(title)
+
+export const PRIOR_RATING = 3.7
+export const PRIOR_WEIGHT = 15
 
 function mostlyLatin(text: string): boolean {
   const letters = text.match(/\p{L}/gu) ?? []

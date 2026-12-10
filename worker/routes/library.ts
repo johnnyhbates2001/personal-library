@@ -5,6 +5,7 @@ import { oneOf, optionalPositiveInt, optionalString, optionalUrl, requiredId, re
 import { queryLibrary, type LibraryQuery } from '../db/library'
 import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setProgress, setRating, setReadingDates, setReadingStatus, updateBookDetails } from '../services/library'
 import { getSeriesForBook, maybeEnrich } from '../services/series'
+import { getRelatedBooks } from '../services/related'
 import { listLocations, pickNextRead, setCopyLocation, setCopySpecial } from '../services/shelf'
 
 const PAGE_SIZE_MAX = 120
@@ -66,6 +67,8 @@ export const handleSetProgress = withAuth(async ({ request, env, params, user })
   }
   return json(await setProgress(env, user, requiredId(params.editionId, 'editionId'), page as number | null))
 })
+
+export const handleGetRelated = withAuth(async ({ env, params, user }) => json(await getRelatedBooks(env, user, requiredId(params.editionId, 'editionId'))))
 
 export const handleGetSeries = withAuth(async ({ env, params, user }) => json(await getSeriesForBook(env, user, requiredId(params.editionId, 'editionId'))))
 

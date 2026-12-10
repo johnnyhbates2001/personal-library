@@ -25,6 +25,7 @@ import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
 import { BookTags } from '../components/BookTags'
+import { RelatedBooks } from '../components/RelatedBooks'
 import { OwnerDot } from '../components/BookGrid'
 import { Button, Chip, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
 import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PinIcon, RosetteIcon, PlusIcon, StarIcon, TrashIcon, UpNextIcon } from '../components/icons'
@@ -218,6 +219,7 @@ function BookView({ book }: { book: BookDetail }) {
       <BookTags book={book} />
 
       {edition.series && <SeriesStrip editionId={edition.id} />}
+      <RelatedBooks key={edition.id} editionId={edition.id} />
 
       <Details book={book} />
 
