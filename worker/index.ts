@@ -14,6 +14,7 @@ import {
   handleGetSeries,
   handleSetProgress,
   handleSetCopyLocation,
+  handleSetCopySpecial,
   handleListLocations,
   handlePickNextRead,
 } from './routes/library'
@@ -44,6 +45,7 @@ router.put('/api/library/books/:editionId/progress', handleSetProgress)
 router.get('/api/library/books/:editionId/series', handleGetSeries)
 router.patch('/api/library/copies/:copyId', handleChangeCopyOwner)
 router.put('/api/library/copies/:copyId/location', handleSetCopyLocation)
+router.put('/api/library/copies/:copyId/special', handleSetCopySpecial)
 router.get('/api/library/pick', handlePickNextRead)
 router.get('/api/locations', handleListLocations)
 router.delete('/api/library/copies/:copyId', handleRemoveCopy)

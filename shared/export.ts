@@ -6,7 +6,7 @@
  * can match it to an existing edition (ISBN-13, then Open Library id, then Google
  * id) or recreate it.
  */
-import type { EditableEditionFields, ReadingStatus } from './api'
+import type { EditableEditionFields, ReadingStatus, SpecialCopy } from './api'
 
 export const EXPORT_FORMAT = 'folio-export'
 export const EXPORT_VERSION = 1
@@ -32,7 +32,7 @@ export interface FolioExportV1 {
   household: { name: string }
   books: ExportBook[]
   /** Copies you own, and copies shared by the household ("ours"). */
-  library: { book: string; ownership: 'mine' | 'ours'; addedAt: string; location: string | null }[]
+  library: { book: string; ownership: 'mine' | 'ours'; addedAt: string; location: string | null; special: SpecialCopy | null }[]
   /** Your reading history: every book with a status or rating, owned or not. */
   reading: { book: string; status: ReadingStatus; startedAt: string | null; finishedAt: string | null; rating: number | null; progressPage: number | null }[]
   /** Your Up Next, in order (position 1 = read next). */

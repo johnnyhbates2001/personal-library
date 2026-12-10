@@ -1,7 +1,7 @@
 /**
  * Around the house: where each copy lives, and picking something to read next.
  */
-import type { BookDetail, LocationsResponse, PickLength, PickResponse } from '../../shared/api'
+import { SPECIAL_TAGS, type BookDetail, type LocationsResponse, type PickLength, type PickResponse, type SpecialTag } from '../../shared/api'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
 import { getCopy, householdPlace } from '../db/library'
@@ -17,6 +17,17 @@ export async function setCopyLocation(env: Env, user: SessionUser, copyId: strin
   if (!copy) throw notFound('That copy isn’t in your library.')
   const place = await householdPlace(env.DB, user.householdId, location)
   await env.DB.prepare('UPDATE library_items SET location = ?, updated_at = ? WHERE id = ?').bind(place, Date.now(), copyId).run()
+  return getBookDetail(env, user, copy.edition_id)
+}
+
+/** Marks a copy as special (signed, a first edition…) with an optional note, or
+ *  clears it with no tags and no note. Anyone in the household can. */
+export async function setCopySpecial(env: Env, user: SessionUser, copyId: string, tags: SpecialTag[], note: string | null): Promise<BookDetail> {
+  const copy = await getCopy(env.DB, user.householdId, copyId)
+  if (!copy) throw notFound('That copy isn’t in your library.')
+  // Stored in a fixed order, so the same tags always read the same way.
+  const stored = SPECIAL_TAGS.filter((t) => tags.includes(t)).join(',') || null
+  await env.DB.prepare('UPDATE library_items SET special_tags = ?, special_note = ?, updated_at = ? WHERE id = ?').bind(stored, note, Date.now(), copyId).run()
   return getBookDetail(env, user, copy.edition_id)
 }
 

@@ -69,6 +69,39 @@ describe('where each copy lives', () => {
   })
 })
 
+describe('special copies', () => {
+  it('tags a copy with a note, filters by it, exports it and clears it', async () => {
+    const { alex, sam, eve } = await createWorld()
+    const signed = await own(alex, await seedEdition({ title: 'Signed one' }))
+    await own(alex, await seedEdition({ title: 'Ordinary' }))
+    const copyId = signed.copies[0]!.id
+    expect(signed.copies[0]!.special).toBeNull()
+
+    // Sam can mark Alex's copy (anyone in the household can); tags come back in a fixed order.
+    const marked = await api<BookDetail>(sam, 'PUT', `/api/library/copies/${copyId}/special`, { tags: ['sentimental', 'signed'], note: ' Signed at Hay, 2019 ' })
+    expect(marked.status).toBe(200)
+    expect(marked.body.copies[0]!.special).toEqual({ tags: ['signed', 'sentimental'], note: 'Signed at Hay, 2019' })
+
+    const list = await api<LibraryPage>(alex, 'GET', '/api/library?special=1')
+    expect(list.body.books.map((b) => [b.title, b.copies[0]!.special])).toEqual([['Signed one', true]])
+    expect((await api<LibraryPage>(alex, 'GET', '/api/library?sort=title')).body.books.map((b) => b.copies[0]!.special)).toEqual([false, true])
+
+    const exported = await api(alex, 'GET', '/api/export')
+    expect(exported.body.library.find((l: { special: unknown }) => l.special)?.special).toEqual({ tags: ['signed', 'sentimental'], note: 'Signed at Hay, 2019' })
+
+    // A note alone is enough to make it special.
+    const noteOnly = await api<BookDetail>(alex, 'PUT', `/api/library/copies/${copyId}/special`, { tags: [], note: 'Grandad’s copy' })
+    expect(noteOnly.body.copies[0]!.special).toEqual({ tags: [], note: 'Grandad’s copy' })
+    const cleared = await api<BookDetail>(alex, 'PUT', `/api/library/copies/${copyId}/special`, { tags: [], note: null })
+    expect(cleared.body.copies[0]!.special).toBeNull()
+
+    expect((await api(alex, 'PUT', `/api/library/copies/${copyId}/special`, { tags: ['stolen'] })).status).toBe(400)
+    expect((await api(alex, 'PUT', `/api/library/copies/${copyId}/special`, { tags: 'signed' })).status).toBe(400)
+    expect((await api(alex, 'PUT', `/api/library/copies/${copyId}/special`, { note: 'x'.repeat(301) })).status).toBe(400)
+    expect((await api(eve, 'PUT', `/api/library/copies/${copyId}/special`, { tags: ['signed'] })).status).toBe(404)
+  })
+})
+
 describe('pick our next read', () => {
   it('picks only unread books at home, honouring who, length, place and exclusions', async () => {
     const { alex, sam } = await createWorld()

@@ -7,7 +7,7 @@ import { useMe } from '../auth/AuthProvider'
 import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
 import { Shelf } from '../components/Shelf'
 import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
-import { CheckIcon, CloseIcon, GridIcon, LibraryIcon, PinIcon, PlusIcon, ScanIcon, SearchIcon, ShelfIcon, SortIcon, SparkleIcon } from '../components/icons'
+import { CheckIcon, CloseIcon, GridIcon, LibraryIcon, PinIcon, PlusIcon, RosetteIcon, ScanIcon, SearchIcon, ShelfIcon, SortIcon, SparkleIcon } from '../components/icons'
 
 const SORT_LABEL: Record<LibrarySort, string> = {
   added: 'Recently added',
@@ -68,6 +68,7 @@ export function LibraryScreen() {
     status: (params.get('status') as StatusFilter) || 'all',
     sort: (params.get('sort') as LibrarySort) || 'added',
     location: params.get('where') || null,
+    special: params.get('special') === '1',
   }
   const setParam = (key: string, value: string, fallback: string) => {
     const next = new URLSearchParams(params)
@@ -86,7 +87,7 @@ export function LibraryScreen() {
   const query = useLibrary(filters)
   const books = query.data?.pages.flatMap((p) => p.books) ?? []
   const total = query.data?.pages[0]?.total ?? 0
-  const filtered = filters.q.trim() !== '' || filters.owner !== 'all' || filters.status !== 'all' || filters.location !== null
+  const filtered = filters.q.trim() !== '' || filters.owner !== 'all' || filters.status !== 'all' || filters.location !== null || filters.special
 
   // Load the next page as the end of the shelf scrolls into view.
   const sentinel = useRef<HTMLDivElement>(null)
@@ -179,6 +180,12 @@ export function LibraryScreen() {
               Lent out{loans.data?.active.length ? ` · ${loans.data.active.length}` : ''}
             </Chip>
           )}
+          <Chip active={filters.special} onClick={() => setParam('special', filters.special ? '' : '1', '')}>
+            <span className="flex items-center gap-1">
+              <RosetteIcon className="-ml-1 size-4" />
+              Special
+            </span>
+          </Chip>
           {(filters.location !== null || !!places.data?.locations.length) && (
             <Chip active={filters.location !== null} onClick={() => setWhereOpen(true)}>
               <span className="flex items-center gap-1">

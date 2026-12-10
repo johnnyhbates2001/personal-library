@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { Link } from 'react-router-dom'
 import type { LibraryBook } from '../../shared/api'
 import { BookCover } from './BookCover'
-import { CheckIcon } from './icons'
+import { CheckIcon, RosetteIcon } from './icons'
 import { initials } from '../lib/format'
 import { useMe } from '../auth/AuthProvider'
 
@@ -27,6 +27,7 @@ export const BookTile = memo(function BookTile({
   const myStatus = book.readers.find((r) => r.userId === me.id)?.status ?? 'unread'
   const owners = book.copies.map((c) => c.ownerUserId)
   const lentTo = book.copies.find((c) => c.lentTo)?.lentTo
+  const special = book.copies.some((c) => c.special)
   const ownerLabel = owners
     .map((id) => (id === null ? 'both of you' : id === me.id ? 'you' : (household.members.find((m) => m.id === id)?.displayName ?? 'someone')))
     .join(' and ')
@@ -39,6 +40,14 @@ export const BookTile = memo(function BookTile({
           {myStatus === 'reading' && (
             <span className="absolute top-1.5 left-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-accent-ink uppercase shadow-card">
               Reading
+            </span>
+          )}
+          {special && (
+            <span
+              className={`absolute left-1.5 flex size-5 items-center justify-center rounded-full bg-brass text-white shadow-card ${myStatus === 'reading' ? 'top-7' : 'top-1.5'}`}
+              title="A special copy"
+            >
+              <RosetteIcon className="size-3.5" strokeWidth={2.2} />
             </span>
           )}
           {myStatus === 'read' && (

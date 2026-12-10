@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { MAX_RATING, type BookDetail, type Copy, type EditableEditionFields, type OwnerChoice, type ReadingStatus } from '../../shared/api'
+import { MAX_RATING, SPECIAL_TAG_LABEL, SPECIAL_TAGS, type BookDetail, type Copy, type SpecialCopy, type SpecialTag, type EditableEditionFields, type OwnerChoice, type ReadingStatus } from '../../shared/api'
 import {
   useAddToLibrary,
   useBook,
@@ -15,6 +15,7 @@ import {
   useSetRating,
   useSetStatus,
   useSetLocation,
+  useSetSpecial,
   useToggleUpNext,
   useUpdateBook,
   useWishlist,
@@ -23,8 +24,8 @@ import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
 import { OwnerDot } from '../components/BookGrid'
-import { Button, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
-import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PinIcon, PlusIcon, StarIcon, TrashIcon, UpNextIcon } from '../components/icons'
+import { Button, Chip, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
+import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PinIcon, RosetteIcon, PlusIcon, StarIcon, TrashIcon, UpNextIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { formatDate, languageName, STATUS_LABEL, timeSince } from '../lib/format'
 import { OwnerPicker } from '../components/OwnerPicker'
@@ -205,6 +206,7 @@ function BookView({ book }: { book: BookDetail }) {
                   </span>
                 ))}
               <CopyPlaces copies={book.copies} nameOf={nameOf} />
+              <CopySpecials copies={book.copies} nameOf={nameOf} />
             </span>
             <ChevronRightIcon className="size-5 text-ink-faint" />
           </button>
@@ -590,6 +592,7 @@ function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open
               <p className="text-[16px] font-medium">{copy.ownerUserId === null ? 'Both of you' : `${nameOf(copy.ownerUserId)}’s copy`}</p>
             )}
             {!copy.loan && <LocationControls book={book} copy={copy} />}
+            <SpecialControls book={book} copy={copy} />
             <LoanControls book={book} copy={copy} />
             <div className="mt-3 flex items-center justify-between">
               <span className="text-[13px] text-ink-faint">Added {formatDate(copy.addedAt)}</span>
@@ -625,6 +628,92 @@ function CopyPlaces({ copies, nameOf }: { copies: Copy[]; nameOf: (id: string | 
     return only ? line(only, 'one') : line('Add where it’s kept', 'none', true)
   }
   return <>{home.map((c) => line(`${c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId)}: ${c.location ?? 'not set'}`, c.id, !c.location))}</>
+}
+
+/** Signed, first edition…: shown on the ownership row, with the note. */
+function CopySpecials({ copies, nameOf }: { copies: Copy[]; nameOf: (id: string | null) => string }) {
+  const special = copies.filter((c) => c.special)
+  return (
+    <>
+      {special.map((c) => (
+        <span key={c.id} className="mt-1 block">
+          <span className="flex items-center gap-1 text-[14px] font-semibold text-brass">
+            <RosetteIcon className="size-4 shrink-0" />
+            <span className="truncate">
+              {copies.length > 1 ? `${c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId)}: ` : ''}
+              {c.special!.tags.map((t) => SPECIAL_TAG_LABEL[t]).join(' · ') || 'Special copy'}
+            </span>
+          </span>
+          {c.special!.note && <span className="mt-0.5 line-clamp-2 block text-[14px] text-ink-muted italic">{c.special!.note}</span>}
+        </span>
+      ))}
+    </>
+  )
+}
+
+/** Marking a copy as signed, a first edition… with an optional note. */
+function SpecialControls({ book, copy }: { book: BookDetail; copy: Copy }) {
+  const toast = useToast()
+  const setSpecial = useSetSpecial(book.edition.id)
+  const [editing, setEditing] = useState(false)
+  const [tags, setTags] = useState<SpecialTag[]>([])
+  const [note, setNote] = useState('')
+  const save = (next: SpecialCopy) =>
+    setSpecial.mutate({ copyId: copy.id, ...next }, { onSuccess: () => setEditing(false), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
+
+  if (!editing) {
+    return (
+      <div className="mt-1 flex min-h-11 items-center gap-2">
+        <RosetteIcon className={`size-5 shrink-0 ${copy.special ? 'text-brass' : 'text-ink-faint'}`} />
+        <span className={`min-w-0 flex-1 truncate text-[15px] ${copy.special ? 'font-medium' : 'text-ink-faint'}`}>
+          {copy.special ? copy.special.tags.map((t) => SPECIAL_TAG_LABEL[t]).join(' · ') || copy.special.note : 'An ordinary copy'}
+        </span>
+        <Button
+          variant="ghost"
+          className="-mr-3 shrink-0"
+          onClick={() => {
+            setTags(copy.special?.tags ?? [])
+            setNote(copy.special?.note ?? '')
+            setEditing(true)
+          }}
+        >
+          {copy.special ? 'Edit' : 'Mark special'}
+        </Button>
+      </div>
+    )
+  }
+  return (
+    <form
+      className="mt-3 space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault()
+        save({ tags, note: note.trim() || null })
+      }}
+    >
+      <div className="flex flex-wrap gap-2" role="group" aria-label="What makes it special">
+        {SPECIAL_TAGS.map((t) => (
+          <Chip key={t} active={tags.includes(t)} onClick={() => setTags(tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t])}>
+            {SPECIAL_TAG_LABEL[t]}
+          </Chip>
+        ))}
+      </div>
+      <TextField label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Signed at Hay Festival, 2019" />
+      <div className="flex gap-2">
+        {copy.special ? (
+          <Button variant="secondary" className="flex-1" disabled={setSpecial.isPending} onClick={() => save({ tags: [], note: null })}>
+            Not special
+          </Button>
+        ) : (
+          <Button variant="secondary" className="flex-1" onClick={() => setEditing(false)}>
+            Cancel
+          </Button>
+        )}
+        <Button type="submit" className="flex-1" busy={setSpecial.isPending} disabled={!tags.length && !note.trim()}>
+          Save
+        </Button>
+      </div>
+    </form>
+  )
 }
 
 /** Where a copy is kept. Anyone in the household can set it, whoever owns the copy. */

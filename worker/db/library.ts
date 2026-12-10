@@ -1,4 +1,4 @@
-import { NO_LOCATION } from '../../shared/api'
+import { NO_LOCATION, SPECIAL_TAGS, type SpecialCopy, type SpecialTag } from '../../shared/api'
 import type {
   Copy,
   HouseholdPresence,
@@ -22,6 +22,14 @@ interface CopyRow {
   lent_by_user_id?: string | null
   loan_note?: string | null
   location?: string | null
+  special_tags?: string | null
+  special_note?: string | null
+}
+
+/** Tags stored as a comma-separated list; unknown ones (from a newer version) are skipped. */
+export function toSpecial(tags: string | null, note: string | null): SpecialCopy | null {
+  const list = (tags ?? '').split(',').filter((t): t is SpecialTag => (SPECIAL_TAGS as readonly string[]).includes(t))
+  return list.length || note ? { tags: list, note } : null
 }
 
 const toCopy = (r: CopyRow): Copy => ({
@@ -30,13 +38,14 @@ const toCopy = (r: CopyRow): Copy => ({
   addedByUserId: r.added_by_user_id,
   addedAt: r.added_at,
   location: r.location ?? null,
+  special: toSpecial(r.special_tags ?? null, r.special_note ?? null),
   loan: r.loan_id ? { id: r.loan_id, borrower: r.borrower!, lentAt: r.lent_at!, lentByUserId: r.lent_by_user_id ?? null, note: r.loan_note ?? null } : null,
 })
 
 export async function listCopies(db: D1Database, householdId: string, editionId: string): Promise<Copy[]> {
   const { results } = await db
     .prepare(
-      `SELECT li.id, li.owner_user_id, li.added_by_user_id, li.added_at, li.location,
+      `SELECT li.id, li.owner_user_id, li.added_by_user_id, li.added_at, li.location, li.special_tags, li.special_note,
          l.id AS loan_id, l.borrower, l.lent_at, l.lent_by_user_id, l.note AS loan_note
        FROM library_items li
        LEFT JOIN loans l ON l.copy_id = li.id AND l.returned_at IS NULL
@@ -49,7 +58,7 @@ export async function listCopies(db: D1Database, householdId: string, editionId:
 
 export async function getCopy(db: D1Database, householdId: string, copyId: string) {
   return db
-    .prepare('SELECT id, edition_id, owner_user_id, added_by_user_id, added_at, location FROM library_items WHERE id = ? AND household_id = ?')
+    .prepare('SELECT id, edition_id, owner_user_id, added_by_user_id, added_at, location, special_tags, special_note FROM library_items WHERE id = ? AND household_id = ?')
     .bind(copyId, householdId)
     .first<CopyRow & { edition_id: string }>()
 }
@@ -104,6 +113,8 @@ export interface LibraryQuery {
   status: StatusFilter
   /** A place (any case), or NO_LOCATION for copies with none. */
   location?: string | null
+  /** Only books with a special copy. */
+  special?: boolean
   sort: LibrarySort
   offset: number
   limit: number
@@ -133,6 +144,7 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
     const where = query.location === NO_LOCATION ? 'li.location IS NULL' : `li.location = ${param(query.location)} COLLATE NOCASE`
     having = `${having ? `${having} AND` : 'HAVING'} SUM(${where}) > 0`
   }
+  if (query.special) having = `${having ? `${having} AND` : 'HAVING'} SUM(li.special_tags IS NOT NULL OR li.special_note IS NOT NULL) > 0`
 
   const title = effective('title')
   const authors = effective('authors_text')
@@ -173,6 +185,7 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
     WITH he AS (
       SELECT li.edition_id, MIN(li.added_at) AS added_at,
         json_group_array(json_object('id', li.id, 'ownerUserId', li.owner_user_id, 'location', li.location,
+          'special', json(CASE WHEN li.special_tags IS NOT NULL OR li.special_note IS NOT NULL THEN 'true' ELSE 'false' END),
           'lentTo', (SELECT l.borrower FROM loans l WHERE l.copy_id = li.id AND l.returned_at IS NULL))) AS copies
       FROM library_items li
       WHERE li.household_id = ?1

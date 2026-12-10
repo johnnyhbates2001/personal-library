@@ -6,6 +6,7 @@ import type {
   PickLength,
   PickResponse,
   RecommendationsResponse,
+  SpecialCopy,
   RecommendedBook,
   BookDetail,
   EditableEditionFields,
@@ -55,6 +56,8 @@ export interface LibraryFilters {
   sort: LibrarySort
   /** A place, NO_LOCATION for copies with none, or null for anywhere. */
   location: string | null
+  /** Only books with a special copy. */
+  special: boolean
 }
 
 const PAGE_SIZE = 60
@@ -66,6 +69,7 @@ export function useLibrary(filters: LibraryFilters) {
       const params = new URLSearchParams({ offset: String(pageParam), limit: String(PAGE_SIZE), sort: filters.sort, owner: filters.owner, status: filters.status })
       if (filters.q.trim()) params.set('q', filters.q.trim())
       if (filters.location) params.set('location', filters.location)
+      if (filters.special) params.set('special', '1')
       return api.get<LibraryPage>(`/library?${params}`)
     },
     initialPageParam: 0,
@@ -491,6 +495,17 @@ export function useSetLocation(editionId: string) {
       qc.setQueryData(keys.book(editionId), book)
       void qc.invalidateQueries({ queryKey: keys.library })
       void qc.invalidateQueries({ queryKey: keys.locations })
+    },
+  })
+}
+
+export function useSetSpecial(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ copyId, ...body }: { copyId: string } & SpecialCopy) => api.put<BookDetail>(`/library/copies/${copyId}/special`, body),
+    onSuccess: (book) => {
+      qc.setQueryData(keys.book(editionId), book)
+      void qc.invalidateQueries({ queryKey: keys.library })
     },
   })
 }

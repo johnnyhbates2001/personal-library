@@ -96,6 +96,24 @@ export interface Copy {
   loan: CopyLoan | null
   /** Where it lives at home, e.g. "Living room · shelf 2". */
   location: string | null
+  /** Signed, a first edition, sentimental…: null for an ordinary copy. */
+  special: SpecialCopy | null
+}
+
+export const SPECIAL_TAGS = ['signed', 'first_edition', 'special_edition', 'sentimental', 'gift'] as const
+export type SpecialTag = (typeof SPECIAL_TAGS)[number]
+export const SPECIAL_TAG_LABEL: Record<SpecialTag, string> = {
+  signed: 'Signed',
+  first_edition: 'First edition',
+  special_edition: 'Special edition',
+  sentimental: 'Sentimental',
+  gift: 'A gift',
+}
+
+export interface SpecialCopy {
+  tags: SpecialTag[]
+  /** e.g. "Signed at Hay Festival, 2019". */
+  note: string | null
 }
 
 export interface CopyLoan {
@@ -133,7 +151,7 @@ export interface LibraryBook {
   coverUrl: string | null
   isbn13: string | null
   addedAt: number
-  copies: (Pick<Copy, 'id' | 'ownerUserId' | 'location'> & { lentTo: string | null })[]
+  copies: (Pick<Copy, 'id' | 'ownerUserId' | 'location'> & { lentTo: string | null; special: boolean })[]
   pageCount: number | null
   series: string | null
   seriesNumber: string | null

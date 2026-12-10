@@ -1,11 +1,11 @@
-import { EDITABLE_FIELDS, MAX_RATING, READING_STATUSES, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type PickLength, type StatusFilter } from '../../shared/api'
+import { EDITABLE_FIELDS, MAX_RATING, READING_STATUSES, SPECIAL_TAGS, type SpecialTag, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type PickLength, type StatusFilter } from '../../shared/api'
 import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { oneOf, optionalPositiveInt, optionalString, optionalUrl, requiredId, requiredString } from '../lib/validate'
 import { queryLibrary, type LibraryQuery } from '../db/library'
 import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setProgress, setRating, setReadingStatus, updateBookDetails } from '../services/library'
 import { getSeriesForBook, maybeEnrich } from '../services/series'
-import { listLocations, pickNextRead, setCopyLocation } from '../services/shelf'
+import { listLocations, pickNextRead, setCopyLocation, setCopySpecial } from '../services/shelf'
 
 const PAGE_SIZE_MAX = 120
 
@@ -37,6 +37,7 @@ export const handleListLibrary = withAuth(async ({ env, ctx, url, user }) => {
     status: oneOf<StatusFilter>(p.get('status') ?? 'all', 'status', ['all', ...READING_STATUSES]),
     sort: oneOf<LibrarySort>(p.get('sort') ?? 'added', 'sort', ['added', 'title', 'author', 'series', 'rating', 'year']),
     location: p.get('location')?.trim().slice(0, 80) || null,
+    special: p.get('special') === '1',
     offset,
     limit,
   })
@@ -150,4 +151,14 @@ export const handlePickNextRead = withAuth(async ({ env, url, user }) => {
       exclude,
     }),
   )
+})
+
+export const handleSetCopySpecial = withAuth(async ({ request, env, params, user }) => {
+  const body = await readJsonObject(request)
+  const tags = body.tags ?? []
+  if (!Array.isArray(tags) || tags.length > SPECIAL_TAGS.length || !tags.every((t) => (SPECIAL_TAGS as readonly unknown[]).includes(t))) {
+    throw badRequest(`tags must be a list of: ${SPECIAL_TAGS.join(', ')}.`)
+  }
+  const note = optionalString(body.note, 'Note', 300) ?? null
+  return json(await setCopySpecial(env, user, requiredId(params.copyId, 'copyId'), tags as SpecialTag[], note))
 })
