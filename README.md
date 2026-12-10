@@ -61,7 +61,11 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   suggests the next book in series you've been reading. Only numbered series are
   taken from Wikidata, so publisher lines and wider "universes" stay out.
 - **Reading progress.** Optionally note the page you're on while reading; it shows
-  on the book and on Up Next, and clears when you finish.
+  on the book and on Up Next, and clears when you finish. Start and finish dates are
+  recorded as you change status, and can be fixed by hand on the book's page (for a
+  book read years ago, say). Once Folio knows your usual pace, a book you're reading
+  shows when you'll likely finish it: the pace is the median pages a day over your
+  last dozen books with both dates and a page count, and needs at least two.
 - **Where's that book.** Each copy can record where it's kept, in your own words
   ("Living room · shelf 2"). Places you've used before are offered as you type, and
   "living room" files with "Living room". The place shows on the book's page, the
@@ -84,6 +88,12 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   sentimental or a gift, with an optional note ("Signed at Hay Festival, 2019").
   Special copies get a brass rosette on their cover, and the Library has a **Special**
   filter. Anyone in the household can mark any copy.
+- **Tags and collections.** Give books your own tags ("Classics", "Summer reads").
+  Tags are shared by the household and belong to the book, so a book you read from
+  the library can be tagged too. "classics" files with "Classics". Each tag is a
+  collection: **You → Collections** shows them all, and a tag's page shows its books,
+  where you can rename it (renaming to an existing tag merges the two) or delete it.
+  The Library has a **Tags** filter, and search matches tags.
 - **Sorting.** The Library sorts by recently added, title, author, series, your own
   rating, or year first published. The year is the household's corrected date if
   there is one, else Open Library's first publication year for the book, else the
@@ -110,15 +120,17 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   Folio has no deals with these shops.
 - **Adding without a barcode.** Search results open a page about the book (cover,
   author, first published, description) with its editions below, best matches first.
-  You can search Open Library by title or author, look
+  From there, **I have it** and **I've read it** use a typical English edition, so you
+  needn't choose one. You can search Open Library by title or author, look
   up an ISBN, or enter every detail by hand.
 - **Offline.** The app shell and your data from the last visit open without a
   connection; changes need one. Offline data is stored per account and deleted when
   you sign out.
 - **Discover.** Personal book suggestions. They are worked out from each person's
   ratings, reading and wishlist, using free Open Library data: books your housemate
-  loved that you haven't read, more by authors you rated highly, and the best and
-  currently popular books in your favourite subjects. Each pick says why it was
+  loved that you haven't read, books you and your housemate would both like, more by
+  authors you rated highly, and the best and currently popular books in your
+  favourite subjects. Each pick says why it was
   chosen. Tap **Want to read** to add it to your wishlist, or ✕ so it's never
   suggested again. No paid APIs or AI are involved. See [How Discover works](#how-discover-works).
 - **Export.** You can download a versioned JSON file of your data at any time. See
@@ -388,7 +400,7 @@ The API endpoint is `GET /api/export` (signed in). It returns
 `folio-<username>-<date>.json`.
 
 The export contains your copies and the household's shared (*Ours*) copies, plus your
-reading history and ratings, Up Next, wishlist and the loans of your copies. It doesn't contain your housemate's own copies
+reading history and ratings, Up Next, wishlist, the loans of your copies and the household's tags on those books. It doesn't contain your housemate's own copies
 or lists. Each person exports their own. The format is versioned and documented in
 [docs/export-format.md](docs/export-format.md).
 
@@ -455,6 +467,14 @@ Nothing here costs money or uses AI services.
 
 Books your housemate rated ★4–5 that you haven't read come straight from the
 database, so they're always up to date.
+
+**For you and your housemate** weighs books against both of your tastes: books on
+the shelf neither of you has started, and both people's stored picks (which keep
+their authors and subjects for this, so no extra searches are needed). A book
+qualifies only through an author or a subject you both like, which is the reason
+shown, and ranks by how well it suits whichever of you it suits less. Books either
+of you owns, has wished for, started, rated or dismissed are left out. It needs you
+both to have read or rated something.
 
 Until you've read or rated something, Discover shows what's popular on Open
 Library this week.

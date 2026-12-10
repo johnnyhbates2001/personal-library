@@ -286,7 +286,8 @@ function DatesSheet({ book, startedAt, finishedAt, read, onClose }: { book: Book
   const save = useSetReadingDates(book.edition.id)
   const [start, setStart] = useState(toDateInput(startedAt))
   const [finish, setFinish] = useState(toDateInput(finishedAt))
-  const today = toDateInput(Date.now())
+  // Today, as of opening the sheet: the latest date the pickers offer.
+  const [today] = useState(() => toDateInput(Date.now()))
   const problem = read && !finish ? 'Choose when you finished it.' : start && finish && start > finish ? 'The start can’t be after the finish.' : null
   return (
     <Sheet open onClose={onClose} title="Reading dates">

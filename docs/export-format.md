@@ -34,7 +34,8 @@ document and that file disagree, the file is right.
   "reading": [ /* ReadingEntry */ ],
   "upNext": [ /* UpNextEntry, in order */ ],
   "wishlist": [ /* WishlistEntry */ ],
-  "loans": [ /* LoanEntry */ ]
+  "loans": [ /* LoanEntry */ ],
+  "tags": [ /* TagEntry */ ]
 }
 ```
 
@@ -139,6 +140,16 @@ typical edition standing for it. Added in Folio 1.6; treat a missing value as `f
 A copy that is lent out right now (returned loans aren't exported). Only your own and
 shared copies are included. `note` is nullable. Added in Folio 1.3; older files don't
 have `loans`, so treat a missing array as empty.
+
+## TagEntry
+
+```json
+{ "book": "…ref…", "tags": ["Classics", "Summer reads"] }
+```
+
+The household's tags on a book, A to Z. Tags are shared by everyone in the household,
+so only books already in this export are listed, with every tag on them. Added in
+Folio 1.7; older files don't have `tags`, so treat a missing array as empty.
 
 ## Versioning
 
