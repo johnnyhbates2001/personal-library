@@ -1,0 +1,81 @@
+import { memo } from 'react'
+import { Link } from 'react-router-dom'
+import type { LibraryBook } from '../../shared/api'
+import { BookCover } from './BookCover'
+import { CheckIcon } from './icons'
+import { initials } from '../lib/format'
+import { useMe } from '../auth/AuthProvider'
+
+/** Responsive shelf: three covers across on any iPhone, more on wider screens. */
+export function BookGrid({ children }: { children: React.ReactNode }) {
+  return <ul className="grid grid-cols-[repeat(auto-fill,minmax(98px,1fr))] gap-x-4 gap-y-6 px-5 sm:grid-cols-[repeat(auto-fill,minmax(130px,1fr))]">{children}</ul>
+}
+
+export const BookTile = memo(function BookTile({ book, showOwners }: { book: LibraryBook; showOwners: boolean }) {
+  const { me, household } = useMe()
+  const myStatus = book.readers.find((r) => r.userId === me.id)?.status ?? 'unread'
+  const owners = book.copies.map((c) => c.ownerUserId)
+  const ownerLabel = owners
+    .map((id) => (id === null ? 'both of you' : id === me.id ? 'you' : (household.members.find((m) => m.id === id)?.displayName ?? 'someone')))
+    .join(' and ')
+
+  return (
+    <li className="anim-fade [content-visibility:auto] [contain-intrinsic-size:auto_220px]">
+      <Link to={`/book/${book.editionId}`} className="tap group block" aria-label={`${book.title}${book.authors ? ` by ${book.authors}` : ''}`}>
+        <div className="relative">
+          <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
+          {myStatus === 'reading' && (
+            <span className="absolute top-1.5 left-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-accent-ink uppercase shadow-card">
+              Reading
+            </span>
+          )}
+          {myStatus === 'read' && (
+            <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent shadow-card" title="Read">
+              <CheckIcon className="size-3.5" strokeWidth={2.6} />
+            </span>
+          )}
+          {showOwners && (
+            <span className="absolute right-1.5 bottom-1.5 flex -space-x-1.5" title={`Owned by ${ownerLabel}`}>
+              {owners.map((id) => (
+                <OwnerDot key={id ?? 'ours'} userId={id} />
+              ))}
+            </span>
+          )}
+        </div>
+        <p className="font-display mt-2 line-clamp-2 text-[15px] leading-tight font-medium">{book.title}</p>
+        {book.authors && <p className="mt-0.5 truncate text-[13px] text-ink-muted">{book.authors}</p>}
+      </Link>
+    </li>
+  )
+})
+
+/** Small round badge showing who owns a copy: an initial, or "&" for both of you. */
+export function OwnerDot({ userId, size = 'sm' }: { userId: string | null; size?: 'sm' | 'md' }) {
+  const { me, household } = useMe()
+  const member = household.members.find((m) => m.id === userId)
+  const isMe = userId === me.id
+  const cls = size === 'md' ? 'size-7 text-[13px]' : 'size-[18px] text-[10px]'
+  return (
+    <span
+      className={`flex ${cls} items-center justify-center rounded-full font-bold ring-2 ring-paper ${
+        userId === null ? 'bg-brass text-white' : isMe ? 'bg-accent text-accent-ink' : 'bg-ink text-paper'
+      }`}
+    >
+      {userId === null ? '&' : initials(member?.displayName ?? '?')}
+    </span>
+  )
+}
+
+export function GridSkeleton({ count = 9 }: { count?: number }) {
+  return (
+    <BookGrid>
+      {Array.from({ length: count }, (_, i) => (
+        <li key={i} aria-hidden="true">
+          <div className="skeleton aspect-[2/3] rounded-[4px]" />
+          <div className="skeleton mt-2 h-3.5 w-4/5 rounded" />
+          <div className="skeleton mt-1.5 h-3 w-1/2 rounded" />
+        </li>
+      ))}
+    </BookGrid>
+  )
+}

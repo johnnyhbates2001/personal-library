@@ -1,0 +1,112 @@
+import { lazy, Suspense, useEffect, useMemo } from 'react'
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, ScrollRestoration, useLocation } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
+import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister'
+import { useAuth } from './auth/AuthProvider'
+import { cacheKeyFor, idbStorage } from './lib/persist'
+import { TabBar } from './components/TabBar'
+import { OfflineBanner, UpdatePrompt } from './components/AppStatus'
+import { PageSpinner } from './components/ui'
+import { LoginScreen } from './screens/LoginScreen'
+import { LibraryScreen } from './screens/LibraryScreen'
+import { BookScreen } from './screens/BookScreen'
+import { UpNextScreen } from './screens/UpNextScreen'
+import { WishlistScreen } from './screens/WishlistScreen'
+import { SettingsScreen } from './screens/SettingsScreen'
+import { NotFoundScreen, RouteErrorScreen } from './screens/ErrorScreens'
+import { unlockAudio } from './lib/feedback'
+
+// Loaded on demand: the scanner brings ~1 MB of barcode-reading WebAssembly.
+const ScanScreen = lazy(() => import('./screens/ScanScreen'))
+const AddBookScreen = lazy(() => import('./screens/AddBookScreen'))
+const WorkEditionsScreen = lazy(() => import('./screens/WorkEditionsScreen'))
+const ManualEntryScreen = lazy(() => import('./screens/ManualEntryScreen'))
+
+const TAB_PATHS = new Set(['/', '/up-next', '/wishlist', '/settings'])
+
+function SignedInLayout() {
+  const { status } = useAuth()
+  const location = useLocation()
+  if (status === 'loading') return <SplashScreen />
+  if (status === 'signedOut') return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  return (
+    <OfflineCache>
+      <ScrollRestoration />
+      {/* Translucent strip behind the status bar, so content scrolls under it as on iOS. */}
+      <div className="glass fixed inset-x-0 top-0 z-[45]" style={{ height: "var(--safe-top)" }} aria-hidden="true" />
+      <OfflineBanner />
+      <UpdatePrompt />
+      <Suspense fallback={<PageSpinner />}>
+        <Outlet />
+      </Suspense>
+      {TAB_PATHS.has(location.pathname) && <TabBar />}
+    </OfflineCache>
+  )
+}
+
+/**
+ * Keeps a copy of what you've viewed in IndexedDB, under your account only, so the
+ * library opens offline. Search results aren't kept. Wiped on sign-out.
+ */
+function OfflineCache({ children }: { children: React.ReactNode }) {
+  const { me } = useAuth()
+  const queryClient = useQueryClient()
+  const userId = me!.user.id
+  const persister = useMemo(() => createAsyncStoragePersister({ storage: idbStorage, key: cacheKeyFor(userId), throttleTime: 2000 }), [userId])
+  return (
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={{
+        persister,
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+        buster: me!.appVersion,
+        dehydrateOptions: { shouldDehydrateQuery: (q) => q.state.status === 'success' && q.meta?.persist !== false },
+      }}
+    >
+      {children}
+    </PersistQueryClientProvider>
+  )
+}
+
+function SplashScreen() {
+  return <div className="min-h-dvh bg-paper" aria-busy="true" />
+}
+
+function LoginRoute() {
+  const { status } = useAuth()
+  const location = useLocation()
+  if (status === 'loading') return <SplashScreen />
+  if (status === 'signedIn') return <Navigate to={(location.state as { from?: string } | null)?.from ?? '/'} replace />
+  return <LoginScreen />
+}
+
+const router = createBrowserRouter([
+  { path: '/login', element: <LoginRoute />, errorElement: <RouteErrorScreen /> },
+  {
+    element: <SignedInLayout />,
+    errorElement: <RouteErrorScreen />,
+    children: [
+      { path: '/', element: <LibraryScreen /> },
+      { path: '/up-next', element: <UpNextScreen /> },
+      { path: '/wishlist', element: <WishlistScreen /> },
+      { path: '/settings', element: <SettingsScreen /> },
+      { path: '/scan', element: <ScanScreen /> },
+      { path: '/book/:editionId', element: <BookScreen /> },
+      { path: '/add', element: <AddBookScreen /> },
+      { path: '/add/work/:workId', element: <WorkEditionsScreen /> },
+      { path: '/add/manual', element: <ManualEntryScreen /> },
+      { path: '*', element: <NotFoundScreen /> },
+    ],
+  },
+])
+
+export function App() {
+  // Unlock Web Audio on the first tap anywhere, so the scan chime can play later.
+  useEffect(() => {
+    const unlock = () => unlockAudio()
+    window.addEventListener('pointerdown', unlock, { once: true })
+    return () => window.removeEventListener('pointerdown', unlock)
+  }, [])
+  return <RouterProvider router={router} />
+}

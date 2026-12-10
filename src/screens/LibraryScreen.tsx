@@ -1,0 +1,185 @@
+import { useDeferredValue, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import type { LibrarySort, OwnerFilter, StatusFilter } from '../../shared/api'
+import { useLibrary, type LibraryFilters } from '../api/queries'
+import { errorMessage } from '../api/client'
+import { useMe } from '../auth/AuthProvider'
+import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
+import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
+import { CheckIcon, CloseIcon, LibraryIcon, PlusIcon, ScanIcon, SearchIcon, SortIcon } from '../components/icons'
+
+const SORT_LABEL: Record<LibrarySort, string> = { added: 'Recently added', title: 'Title', author: 'Author' }
+
+export function LibraryScreen() {
+  const { others } = useMe()
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const [search, setSearch] = useState(params.get('q') ?? '')
+  const deferredSearch = useDeferredValue(search)
+  const [sortOpen, setSortOpen] = useState(false)
+
+  const filters: LibraryFilters = {
+    q: deferredSearch,
+    owner: (params.get('owner') as OwnerFilter) || 'all',
+    status: (params.get('status') as StatusFilter) || 'all',
+    sort: (params.get('sort') as LibrarySort) || 'added',
+  }
+  const setParam = (key: string, value: string, fallback: string) => {
+    const next = new URLSearchParams(params)
+    if (value === fallback) next.delete(key)
+    else next.set(key, value)
+    setParams(next, { replace: true })
+  }
+
+  // Keep the search in the URL (debounced) so Back returns to the same view.
+  useEffect(() => {
+    const t = setTimeout(() => setParam('q', search.trim(), ''), 400)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
+
+  const query = useLibrary(filters)
+  const books = query.data?.pages.flatMap((p) => p.books) ?? []
+  const total = query.data?.pages[0]?.total ?? 0
+  const filtered = filters.q.trim() !== '' || filters.owner !== 'all' || filters.status !== 'all'
+
+  // Load the next page as the end of the shelf scrolls into view.
+  const sentinel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage()
+      },
+      { rootMargin: '600px' },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [query])
+
+  const subtitle = query.isPending ? ' ' : total === 1 ? '1 book' : `${total.toLocaleString()} books`
+
+  return (
+    <main className="pb-tabbar">
+      <PageHeader
+        title="Library"
+        subtitle={subtitle}
+        actions={
+          <IconButton label="Add a book" onClick={() => navigate('/add')} className="text-accent">
+            <PlusIcon />
+          </IconButton>
+        }
+      />
+
+      <div className="glass sticky top-[var(--safe-top)] z-20 space-y-3 px-5 pt-2 pb-3">
+        <div className="relative">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-ink-faint" />
+          <input
+            type="search"
+            inputMode="search"
+            enterKeyHint="search"
+            placeholder="Search titles, authors, ISBNs"
+            aria-label="Search your library"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            className="min-h-11 w-full rounded-xl bg-sunken py-2.5 pr-10 pl-10 text-[16px] outline-none placeholder:text-ink-faint focus:ring-2 focus:ring-accent [&::-webkit-search-cancel-button]:hidden"
+          />
+          {search && (
+            <button type="button" aria-label="Clear search" onClick={() => setSearch('')} className="absolute top-0 right-0 flex size-11 items-center justify-center text-ink-faint">
+              <CloseIcon className="size-4.5" />
+            </button>
+          )}
+        </div>
+        <div className="scroll-x -mx-5 flex items-center gap-2 px-5">
+          {others.length > 0 && (
+            <>
+              <Chip active={filters.owner === 'all'} onClick={() => setParam('owner', 'all', 'all')}>
+                Everyone
+              </Chip>
+              <Chip active={filters.owner === 'mine'} onClick={() => setParam('owner', 'mine', 'all')}>
+                Mine
+              </Chip>
+              {others.map((m) => (
+                <Chip key={m.id} active={filters.owner === `member:${m.id}`} onClick={() => setParam('owner', `member:${m.id}`, 'all')}>
+                  {m.displayName}’s
+                </Chip>
+              ))}
+              <Chip active={filters.owner === 'ours'} onClick={() => setParam('owner', 'ours', 'all')}>
+                Ours
+              </Chip>
+              <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden="true" />
+            </>
+          )}
+          {(['unread', 'reading', 'read'] as const).map((status) => (
+            <Chip key={status} active={filters.status === status} onClick={() => setParam('status', filters.status === status ? 'all' : status, 'all')}>
+              {status === 'unread' ? 'Unread' : status === 'reading' ? 'Reading' : 'Read'}
+            </Chip>
+          ))}
+          <button type="button" onClick={() => setSortOpen(true)} className="tap ml-auto flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2 text-[14px] font-semibold text-accent">
+            <SortIcon className="size-4.5" />
+            {SORT_LABEL[filters.sort]}
+          </button>
+        </div>
+      </div>
+
+      <div className="pt-3">
+        {query.isPending ? (
+          <GridSkeleton />
+        ) : query.isError && books.length === 0 ? (
+          <ErrorNotice message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
+        ) : books.length === 0 ? (
+          filtered ? (
+            <EmptyState icon={<SearchIcon />} title="No matching books" message="Try a different search, or clear the filters." />
+          ) : (
+            <EmptyState
+              icon={<LibraryIcon />}
+              title="Your library starts here"
+              message="Scan your first book to begin."
+              action={
+                <div className="flex flex-col items-center gap-3">
+                  <Button size="lg" icon={<ScanIcon />} onClick={() => navigate('/scan')}>
+                    Scan a book
+                  </Button>
+                  <Link to="/add" className="min-h-11 content-center text-[15px] font-semibold text-accent">
+                    Search or add by hand
+                  </Link>
+                </div>
+              }
+            />
+          )
+        ) : (
+          <BookGrid>
+            {books.map((book) => (
+              <BookTile key={book.editionId} book={book} showOwners={others.length > 0 && filters.owner === 'all'} />
+            ))}
+          </BookGrid>
+        )}
+        <div ref={sentinel} className="flex h-16 items-center justify-center text-ink-faint">
+          {query.isFetchingNextPage && <Spinner />}
+        </div>
+      </div>
+
+      <Sheet open={sortOpen} onClose={() => setSortOpen(false)} title="Sort by">
+        <ul className="pb-3">
+          {(Object.keys(SORT_LABEL) as LibrarySort[]).map((sort) => (
+            <li key={sort}>
+              <button
+                type="button"
+                className="tap flex min-h-13 w-full items-center justify-between border-b border-line py-3 text-left text-[17px] last:border-0"
+                onClick={() => {
+                  setParam('sort', sort, 'added')
+                  setSortOpen(false)
+                }}
+              >
+                {SORT_LABEL[sort]}
+                {filters.sort === sort && <CheckIcon className="text-accent" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Sheet>
+    </main>
+  )
+}
