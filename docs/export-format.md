@@ -79,12 +79,16 @@ author is the last resort.
 ## LibraryEntry
 
 ```json
-{ "book": "…ref…", "ownership": "mine", "addedAt": "2026-11-02T18:04:11.000Z", "location": "Living room · shelf 2" }
+{ "book": "…ref…", "ownership": "mine", "addedAt": "2026-11-02T18:04:11.000Z", "location": "Living room · shelf 2", "special": null }
 ```
 
 `ownership` is `"mine"` or `"ours"`. If the household has two copies of the same
 book, one yours and one shared, both entries appear. `location` is where the copy
 is kept, as you typed it, or `null`. Added in Folio 1.5.
+
+`special` is `null` for an ordinary copy, or `{ "tags": [...], "note": "…" | null }`.
+Tags are any of `"signed"`, `"first_edition"`, `"special_edition"`, `"sentimental"`
+and `"gift"`; readers should ignore tags they don't know. Added in Folio 1.6.
 
 ## ReadingEntry
 
@@ -120,8 +124,11 @@ The array is in reading order. `position` starts at 1 (read next) and has no gap
 ## WishlistEntry
 
 ```json
-{ "book": "…ref…", "addedAt": "2026-10-20T12:00:00.000Z" }
+{ "book": "…ref…", "addedAt": "2026-10-20T12:00:00.000Z", "anyEdition": true }
 ```
+
+`anyEdition` is `true` when you want the book in any edition; `book` is then just a
+typical edition standing for it. Added in Folio 1.6; treat a missing value as `false`.
 
 ## LoanEntry
 

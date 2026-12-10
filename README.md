@@ -80,6 +80,14 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   author's citizenship (the one matching their birthplace, if they have several), or
   else where they were born. Authors Wikidata doesn't know, or whose name matches more
   than one person, stay unplaced. There are no targets or challenges.
+- **Special copies.** Mark a copy as signed, a first edition, a special edition,
+  sentimental or a gift, with an optional note ("Signed at Hay Festival, 2019").
+  Special copies get a brass rosette on their cover, and the Library has a **Special**
+  filter. Anyone in the household can mark any copy.
+- **Sorting.** The Library sorts by recently added, title, author, series, your own
+  rating, or year first published. The year is the household's corrected date if
+  there is one, else Open Library's first publication year for the book, else the
+  edition's date, so a 1991 reprint of Pride and Prejudice sorts under 1813.
 - **Shelf view.** The library can show covers or a bookshelf of spines, sized by page
   count. The choice is remembered on each phone.
 - **Lending.** Mark a copy as lent to a friend, with an optional note, and mark it
@@ -92,8 +100,17 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   Open Library's typical page count for the book.
 - **Import.** Bring in a Goodreads or StoryGraph export. See
   [Import from Goodreads or StoryGraph](#import-from-goodreads-or-storygraph).
-- **Wishlist.** Pressing *Bought it* moves a book to the library as unread.
-- **Adding without a barcode.** You can search Open Library by title or author, look
+- **Wishlist.** Wish for a book in any edition straight from search, or for one
+  particular edition (scanned, or picked from the list). An any-edition wish shows a
+  typical English edition and is fulfilled when the household adds any edition of
+  the book. Pressing *Bought it* moves a book to the library as unread. Each wishlist
+  book, and any book the household doesn't own, has search links to Waterstones,
+  World of Books, Bookshop.org and Amazon. They search by ISBN, or by title and author
+  for any-edition wishes and for World of Books (second-hand, so any edition will do).
+  Folio has no deals with these shops.
+- **Adding without a barcode.** Search results open a page about the book (cover,
+  author, first published, description) with its editions below, best matches first.
+  You can search Open Library by title or author, look
   up an ISBN, or enter every detail by hand.
 - **Offline.** The app shell and your data from the last visit open without a
   connection; changes need one. Offline data is stored per account and deleted when
