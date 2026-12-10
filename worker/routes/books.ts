@@ -1,0 +1,33 @@
+import type { ManualBookRequest } from '../../shared/api'
+import { withAuth } from '../lib/auth'
+import { badRequest, json, readJsonObject } from '../lib/http'
+import { oneOf, optionalString } from '../lib/validate'
+import { isOlEditionId, isOlWorkId, type SearchField } from '../providers/openLibrary'
+import { createManualEdition, importOpenLibraryEdition, listWorkEditions, lookupIsbn, searchWorks } from '../services/catalog'
+import { parseEditableFields } from './library'
+
+export const handleLookupIsbn = withAuth(async ({ env, params, user }) => json(await lookupIsbn(env, user, params.isbn)))
+
+export const handleSearch = withAuth(async ({ env, url, user }) => {
+  const q = (url.searchParams.get('q') ?? '').slice(0, 200)
+  const field = oneOf<SearchField>(url.searchParams.get('by') ?? 'any', 'by', ['any', 'title', 'author'])
+  return json({ results: await searchWorks(env, user, q, field) })
+})
+
+export const handleWorkEditions = withAuth(async ({ env, params, user }) => {
+  if (!isOlWorkId(params.workId)) throw badRequest('Unknown work.')
+  return json({ editions: await listWorkEditions(env, user, params.workId) })
+})
+
+export const handleImportOpenLibraryEdition = withAuth(async ({ env, params, user }) => {
+  if (!isOlEditionId(params.editionId)) throw badRequest('Unknown edition.')
+  return json(await importOpenLibraryEdition(env, user, params.editionId))
+})
+
+export const handleManualBook = withAuth(async ({ request, env, user }) => {
+  const body = await readJsonObject(request)
+  const fields = parseEditableFields(body)
+  if (!fields.title) throw badRequest('A title is required.')
+  const input: ManualBookRequest = { ...fields, title: fields.title, isbn: optionalString(body.isbn, 'ISBN', 20) ?? null }
+  return json(await createManualEdition(env, user, input), { status: 201 })
+})

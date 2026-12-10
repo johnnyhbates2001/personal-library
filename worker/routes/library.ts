@@ -1,0 +1,97 @@
+import { EDITABLE_FIELDS, READING_STATUSES, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type StatusFilter } from '../../shared/api'
+import { withAuth } from '../lib/auth'
+import { badRequest, json, readJsonObject } from '../lib/http'
+import { oneOf, optionalPositiveInt, optionalString, optionalUrl, requiredId, requiredString } from '../lib/validate'
+import { queryLibrary, type LibraryQuery } from '../db/library'
+import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setReadingStatus, updateBookDetails } from '../services/library'
+
+const PAGE_SIZE_MAX = 120
+
+export function parseOwnerChoice(value: unknown): OwnerChoice {
+  if (value === 'me' || value === 'ours') return value
+  if (typeof value === 'string' && value.startsWith('member:')) {
+    requiredId(value.slice(7), 'owner')
+    return value as OwnerChoice
+  }
+  throw badRequest('owner must be "me", "ours" or "member:<id>".')
+}
+
+export const handleListLibrary = withAuth(async ({ env, url, user }) => {
+  const p = url.searchParams
+  const ownerParam = p.get('owner') ?? 'all'
+  let owner: LibraryQuery['owner']
+  if (ownerParam === 'all') owner = { kind: 'all' }
+  else if (ownerParam === 'ours') owner = { kind: 'ours' }
+  else if (ownerParam === 'mine') owner = { kind: 'user', userId: user.id }
+  else if (ownerParam.startsWith('member:')) owner = { kind: 'user', userId: requiredId(ownerParam.slice(7), 'owner') }
+  else throw badRequest('Unknown owner filter.')
+
+  const offset = Math.max(0, Number.parseInt(p.get('offset') ?? '0', 10) || 0)
+  const limit = Math.min(PAGE_SIZE_MAX, Math.max(1, Number.parseInt(p.get('limit') ?? '60', 10) || 60))
+  const { books, total } = await queryLibrary(env.DB, user, {
+    search: (p.get('q') ?? '').trim().slice(0, 200),
+    owner,
+    status: oneOf<StatusFilter>(p.get('status') ?? 'all', 'status', ['all', ...READING_STATUSES]),
+    sort: oneOf<LibrarySort>(p.get('sort') ?? 'added', 'sort', ['added', 'title', 'author']),
+    offset,
+    limit,
+  })
+  const page: LibraryPage = { books, total, nextOffset: offset + books.length < total ? offset + books.length : null }
+  return json(page)
+})
+
+export const handleAddToLibrary = withAuth(async ({ request, env, user }) => {
+  const body = await readJsonObject(request)
+  const result = await addToLibrary(env, user, requiredId(body.editionId, 'editionId'), parseOwnerChoice(body.owner ?? 'me'), body.allowAnotherCopy === true)
+  return json(result, { status: 201 })
+})
+
+export const handleGetBook = withAuth(async ({ env, params, user }) => {
+  return json(await getBookDetail(env, user, requiredId(params.editionId, 'editionId')))
+})
+
+export const handleSetStatus = withAuth(async ({ request, env, params, user }) => {
+  const body = await readJsonObject(request)
+  const status = oneOf(body.status, 'status', READING_STATUSES)
+  return json(await setReadingStatus(env, user, requiredId(params.editionId, 'editionId'), status))
+})
+
+/** Validates a partial set of book details. Only fields present are changed. */
+export function parseEditableFields(body: Record<string, unknown>): Partial<EditableEditionFields> {
+  const changes: Partial<EditableEditionFields> = {}
+  const text = (field: keyof EditableEditionFields, max: number) => {
+    const value = optionalString(body[field], field, max)
+    if (value !== undefined) (changes as Record<string, unknown>)[field] = value
+  }
+  if (body.title !== undefined) changes.title = requiredString(body.title, 'Title', 500)
+  text('subtitle', 500)
+  text('authors', 500)
+  text('publisher', 300)
+  text('publishedDate', 40)
+  text('description', 6000)
+  text('language', 20)
+  text('editionName', 200)
+  const pageCount = optionalPositiveInt(body.pageCount, 'Page count', 49_999)
+  if (pageCount !== undefined) changes.pageCount = pageCount
+  const coverUrl = optionalUrl(body.coverUrl, 'Cover image')
+  if (coverUrl !== undefined) changes.coverUrl = coverUrl
+  for (const key of Object.keys(body)) {
+    if (!(EDITABLE_FIELDS as readonly string[]).includes(key) && key !== 'isbn') throw badRequest(`Unknown field: ${key}`)
+  }
+  return changes
+}
+
+export const handleUpdateBook = withAuth(async ({ request, env, params, user }) => {
+  const changes = parseEditableFields(await readJsonObject(request))
+  return json(await updateBookDetails(env, user, requiredId(params.editionId, 'editionId'), changes))
+})
+
+export const handleRemoveCopy = withAuth(async ({ env, params, user }) => {
+  await removeCopy(env, user, requiredId(params.copyId, 'copyId'))
+  return json({ ok: true })
+})
+
+export const handleChangeCopyOwner = withAuth(async ({ request, env, params, user }) => {
+  const body = await readJsonObject(request)
+  return json(await changeCopyOwner(env, user, requiredId(params.copyId, 'copyId'), parseOwnerChoice(body.owner)))
+})

@@ -1,0 +1,227 @@
+import type { EditionCandidate, HouseholdPresence, LookupResponse, ManualBookRequest, WorkSearchResult } from '../../shared/api'
+import { parseIsbn } from '../../shared/isbn'
+import type { Env } from '../env'
+import type { SessionUser } from '../db/users'
+import { clearMiss, findEditionIdBy, getEditionForHousehold, isRecentMiss, recordMiss, saveEdition } from '../db/editions'
+import { HttpError, notFound } from '../lib/http'
+import { enforceRateLimit } from '../lib/rateLimit'
+import { getHouseholdPresence } from '../db/library'
+import { ProviderError, type ProviderContext } from '../providers/http'
+import {
+  getOpenLibraryEdition,
+  listOpenLibraryWorkEditions,
+  lookupOpenLibraryIsbn,
+  searchOpenLibraryWorks,
+  type SearchField,
+} from '../providers/openLibrary'
+import { lookupGoogleBooksIsbn } from '../providers/googleBooks'
+import { fillGaps, type NormalisedEdition } from '../providers/normalise'
+
+const unavailable = () =>
+  new HttpError(503, 'provider_unavailable', 'Book details aren’t available right now. Check your connection, or add the book by hand.')
+
+export function providerContext(env: Env): ProviderContext {
+  const contact = env.OPENLIBRARY_CONTACT ? `; ${env.OPENLIBRARY_CONTACT}` : ''
+  return {
+    userAgent: `Folio/${env.APP_VERSION} (personal library app${contact})`,
+    googleApiKey: env.GOOGLE_BOOKS_API_KEY,
+  }
+}
+
+async function lookupLimit(env: Env, user: SessionUser) {
+  // Generous for scanning a whole shelf, but stops a runaway loop hammering providers.
+  await enforceRateLimit(env, `lookup:${user.id}`, 150, 10 * 60, 'That’s a lot of lookups at once. Give it a minute and try again.')
+}
+
+async function buildLookupResponse(env: Env, user: SessionUser, editionId: string): Promise<LookupResponse> {
+  const view = await getEditionForHousehold(env.DB, user.householdId, editionId)
+  if (!view) throw notFound()
+  const presence: HouseholdPresence = await getHouseholdPresence(env.DB, user, editionId)
+  return { edition: view.edition, presence }
+}
+
+/**
+ * Asks the providers about an ISBN. Open Library is the primary source.
+ *
+ * With a Google Books API key, both are asked at once and Google fills gaps for the
+ * same ISBN (descriptions, page counts). Without a key, Google's shared anonymous
+ * quota is usually exhausted, so it's only tried when Open Library has no record.
+ *
+ * Returns null if nobody knows the ISBN. Throws ProviderError only when the
+ * answer is unknown because providers couldn't be reached.
+ */
+export async function fetchFromProviders(isbn13: string, ctx: ProviderContext): Promise<NormalisedEdition | null> {
+  if (!ctx.googleApiKey) {
+    let ol: NormalisedEdition | null
+    try {
+      ol = await lookupOpenLibraryIsbn(isbn13, ctx)
+    } catch (error) {
+      // Open Library is down: Google is the only hope, but a miss proves nothing.
+      const gb = await lookupGoogleBooksIsbn(isbn13, ctx).catch(() => null)
+      if (gb) return gb
+      throw error instanceof ProviderError ? error : new ProviderError('Open Library failed', { cause: error })
+    }
+    if (ol) return ol
+    try {
+      return await lookupGoogleBooksIsbn(isbn13, ctx)
+    } catch {
+      return null // Open Library answered "no such book"; Google couldn't add anything.
+    }
+  }
+
+  const [openLibrary, google] = await Promise.allSettled([lookupOpenLibraryIsbn(isbn13, ctx), lookupGoogleBooksIsbn(isbn13, ctx)])
+  const ol = openLibrary.status === 'fulfilled' ? openLibrary.value : null
+  const gb = google.status === 'fulfilled' ? google.value : null
+  if (ol && gb) return fillGaps(ol, gb)
+  if (ol || gb) return ol ?? gb
+  if (openLibrary.status === 'rejected' && google.status === 'rejected') {
+    throw new ProviderError('All providers failed', { cause: openLibrary.reason })
+  }
+  // One answered "not found" and the other failed: if Open Library is down we
+  // can't be sure, so don't record a miss.
+  if (openLibrary.status === 'rejected') throw new ProviderError('Open Library failed', { cause: openLibrary.reason })
+  return null
+}
+
+export async function lookupIsbn(env: Env, user: SessionUser, rawIsbn: string): Promise<LookupResponse> {
+  const parsed = parseIsbn(rawIsbn)
+  if (!parsed.ok) {
+    throw new HttpError(
+      400,
+      'invalid_request',
+      parsed.reason === 'not_a_book' ? 'That barcode isn’t a book’s ISBN.' : 'That doesn’t look like a valid ISBN.',
+      { reason: parsed.reason },
+    )
+  }
+  const { isbn13 } = parsed
+
+  // Already known? Then no external call at all.
+  const known = await findEditionIdBy(env.DB, { isbn13 })
+  if (known) return buildLookupResponse(env, user, known)
+
+  if (await isRecentMiss(env.DB, isbn13)) throw notFound('We couldn’t find that book. You can add it by hand.')
+
+  await lookupLimit(env, user)
+  let found: NormalisedEdition | null
+  try {
+    found = await fetchFromProviders(isbn13, providerContext(env))
+  } catch (error) {
+    if (error instanceof ProviderError) {
+      console.warn('ISBN lookup failed', isbn13, error.message)
+      throw unavailable()
+    }
+    throw error
+  }
+  if (!found) {
+    await recordMiss(env.DB, isbn13)
+    throw notFound('We couldn’t find that book. You can add it by hand.')
+  }
+
+  // A provider might know the edition under a different ISBN form; trust the scan.
+  const editionId = await saveEdition(env.DB, { ...found, isbn13, isbn10: found.isbn10 ?? parsed.isbn10 })
+  return buildLookupResponse(env, user, editionId)
+}
+
+/** Brings an edition picked from search results into Folio. */
+export async function importOpenLibraryEdition(env: Env, user: SessionUser, olEditionId: string): Promise<LookupResponse> {
+  const known = await findEditionIdBy(env.DB, { openLibraryEditionId: olEditionId })
+  if (known) return buildLookupResponse(env, user, known)
+
+  await lookupLimit(env, user)
+  let found: NormalisedEdition | null
+  try {
+    found = await getOpenLibraryEdition(olEditionId, providerContext(env))
+  } catch (error) {
+    if (error instanceof ProviderError) throw unavailable()
+    throw error
+  }
+  if (!found) throw notFound('We couldn’t find that edition.')
+  // Same edition may already be stored under its ISBN (e.g. scanned earlier).
+  const editionId = await saveEdition(env.DB, found)
+  return buildLookupResponse(env, user, editionId)
+}
+
+// ─── Search (cached at the edge for an hour; results are public data) ────────────
+
+const SEARCH_TTL_SECONDS = 60 * 60
+
+async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const cache = (caches as unknown as { default: Cache }).default
+  const request = new Request(`https://folio-cache.internal/${key}`)
+  const hit = await cache.match(request)
+  if (hit) return (await hit.json()) as T
+  const value = await load()
+  await cache.put(request, Response.json(value, { headers: { 'Cache-Control': `public, max-age=${SEARCH_TTL_SECONDS}` } }))
+  return value
+}
+
+export async function searchWorks(env: Env, user: SessionUser, query: string, field: SearchField): Promise<WorkSearchResult[]> {
+  const q = query.trim().replace(/\s+/g, ' ')
+  if (q.length < 2) return []
+  await enforceRateLimit(env, `search:${user.id}`, 120, 10 * 60, 'That’s a lot of searches at once. Give it a minute and try again.')
+  try {
+    return await cached(`search/${field}/${encodeURIComponent(q.toLowerCase())}`, () => searchOpenLibraryWorks(q, field, providerContext(env)))
+  } catch (error) {
+    if (error instanceof ProviderError) throw unavailable()
+    throw error
+  }
+}
+
+export async function listWorkEditions(env: Env, user: SessionUser, workId: string): Promise<EditionCandidate[]> {
+  await enforceRateLimit(env, `search:${user.id}`, 120, 10 * 60, 'That’s a lot of searches at once. Give it a minute and try again.')
+  try {
+    const editions = await cached(`work-editions/${workId}`, () => listOpenLibraryWorkEditions(workId, providerContext(env)))
+    if (!editions) throw notFound('We couldn’t find editions for that book.')
+    return editions
+  } catch (error) {
+    if (error instanceof ProviderError) throw unavailable()
+    throw error
+  }
+}
+
+// ─── Manual entry ────────────────────────────────────────────────────────────────
+
+/** Creates an edition from details typed in by hand. If the ISBN is already known,
+ *  the existing edition is returned instead of a duplicate. */
+export async function createManualEdition(env: Env, user: SessionUser, input: ManualBookRequest): Promise<LookupResponse> {
+  let isbn13: string | null = null
+  let isbn10: string | null = null
+  if (input.isbn) {
+    const parsed = parseIsbn(input.isbn)
+    if (!parsed.ok) throw new HttpError(400, 'invalid_request', 'That ISBN doesn’t look right. Check it, or leave it blank.')
+    isbn13 = parsed.isbn13
+    isbn10 = parsed.isbn10
+    const known = await findEditionIdBy(env.DB, { isbn13 })
+    if (known) return buildLookupResponse(env, user, known)
+  }
+
+  const authors = (input.authors ?? '')
+    .split(/\s*[,;]\s*|\s+&\s+/)
+    .map((name) => name.trim())
+    .filter(Boolean)
+    .map((name) => ({ name, openLibraryId: null }))
+
+  const editionId = await saveEdition(env.DB, {
+    source: 'manual',
+    createdByUserId: user.id,
+    isbn13,
+    isbn10,
+    title: input.title,
+    subtitle: input.subtitle ?? null,
+    authors,
+    publisher: input.publisher ?? null,
+    publishedDate: input.publishedDate ?? null,
+    pageCount: input.pageCount ?? null,
+    description: input.description ?? null,
+    language: input.language ?? null,
+    editionName: input.editionName ?? null,
+    physicalFormat: null,
+    coverUrl: input.coverUrl ?? null,
+    openLibraryEditionId: null,
+    openLibraryWorkId: null,
+    workTitle: null,
+    googleVolumeId: null,
+  })
+  if (isbn13) await clearMiss(env.DB, isbn13)
+  return buildLookupResponse(env, user, editionId)
+}

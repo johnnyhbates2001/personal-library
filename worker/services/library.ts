@@ -1,0 +1,211 @@
+import type {
+  AddToLibraryResponse,
+  BookDetail,
+  EditableEditionFields,
+  EditableField,
+  OwnerChoice,
+  ReadingStatus,
+} from '../../shared/api'
+import type { Env } from '../env'
+import type { SessionUser } from '../db/users'
+import { listHouseholdMembers } from '../db/users'
+import { getEditionForHousehold, FIELD_COLUMNS } from '../db/editions'
+import { getCopy, householdUserIdsWith, isInHouseholdLibrary, listCopies, listReaders } from '../db/library'
+import { forbidden, HttpError, notFound } from '../lib/http'
+import { newId } from '../lib/ids'
+import { authorSortKey } from '../providers/normalise'
+
+/** Turns "me" / "ours" / "member:<id>" into an owner id (null = Ours), checking that
+ *  the member really is in the caller's household. */
+export async function resolveOwner(db: D1Database, user: SessionUser, owner: OwnerChoice): Promise<string | null> {
+  if (owner === 'me') return user.id
+  if (owner === 'ours') return null
+  const memberId = owner.slice('member:'.length)
+  const members = await listHouseholdMembers(db, user.householdId)
+  if (!members.some((m) => m.id === memberId)) throw new HttpError(400, 'invalid_request', 'That person isn’t in your household.')
+  return memberId
+}
+
+export async function getBookDetail(env: Env, user: SessionUser, editionId: string): Promise<BookDetail> {
+  const [view, copies, readers, upNextUserIds, wishlistUserIds] = await Promise.all([
+    getEditionForHousehold(env.DB, user.householdId, editionId),
+    listCopies(env.DB, user.householdId, editionId),
+    listReaders(env.DB, user.householdId, editionId),
+    householdUserIdsWith(env.DB, 'up_next_entries', user.householdId, editionId),
+    householdUserIdsWith(env.DB, 'wishlist_items', user.householdId, editionId),
+  ])
+  // Only books the household owns or wishes for are visible: never an arbitrary edition id.
+  if (!view || (copies.length === 0 && wishlistUserIds.length === 0)) throw notFound('That book isn’t in your library.')
+  return { ...view, copies, readers, upNextUserIds, wishlistUserIds }
+}
+
+async function requireInLibrary(env: Env, user: SessionUser, editionId: string) {
+  if (!(await isInHouseholdLibrary(env.DB, user.householdId, editionId))) throw notFound('That book isn’t in your library.')
+}
+
+function isUniqueViolation(error: unknown) {
+  return error instanceof Error && /UNIQUE constraint failed/i.test(error.message)
+}
+
+/**
+ * Adds a copy to the household shelf. Rules:
+ * - Nobody owns the same edition twice (and the household can't have two "Ours").
+ * - If someone else in the household already has a copy, the caller must confirm
+ *   with `allowAnotherCopy` (it's usually a duplicate scan, occasionally a real
+ *   second copy).
+ * - The new owner's wishlist entry (everyone's, for "Ours") is removed in the same
+ *   transaction: you don't wish for books you own.
+ */
+export async function addToLibrary(
+  env: Env,
+  user: SessionUser,
+  editionId: string,
+  owner: OwnerChoice,
+  allowAnotherCopy: boolean,
+): Promise<AddToLibraryResponse> {
+  const edition = await env.DB.prepare('SELECT id FROM editions WHERE id = ?').bind(editionId).first()
+  if (!edition) throw notFound('We couldn’t find that book.')
+  const ownerId = await resolveOwner(env.DB, user, owner)
+
+  const copies = await listCopies(env.DB, user.householdId, editionId)
+  const conflict = (message: string) => new HttpError(409, 'already_owned', message, { editionId, copies })
+  if (copies.some((c) => c.ownerUserId === ownerId)) {
+    throw conflict(ownerId === null ? 'This book is already on your shared shelf.' : ownerId === user.id ? 'You already own this book.' : 'They already own this book.')
+  }
+  if (copies.length > 0 && !allowAnotherCopy) throw conflict('Someone in your household already owns this book.')
+
+  const now = Date.now()
+  const copyId = newId()
+  const removeWishlist =
+    ownerId === null
+      ? env.DB.prepare('DELETE FROM wishlist_items WHERE edition_id = ? AND user_id IN (SELECT id FROM users WHERE household_id = ?)').bind(
+          editionId,
+          user.householdId,
+        )
+      : env.DB.prepare('DELETE FROM wishlist_items WHERE edition_id = ? AND user_id = ?').bind(editionId, ownerId)
+
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        'INSERT INTO library_items (id, household_id, edition_id, owner_user_id, added_by_user_id, added_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).bind(copyId, user.householdId, editionId, ownerId, user.id, now, now),
+      removeWishlist,
+    ])
+  } catch (error) {
+    if (isUniqueViolation(error)) throw conflict('This book is already in your library.')
+    throw error
+  }
+
+  const book = await getBookDetail(env, user, editionId)
+  return { copy: book.copies.find((c) => c.id === copyId)!, book }
+}
+
+/** You can change or remove your own copies and shared ("Ours") ones, but not a
+ *  copy that belongs to someone else. */
+async function requireEditableCopy(env: Env, user: SessionUser, copyId: string) {
+  const copy = await getCopy(env.DB, user.householdId, copyId)
+  if (!copy) throw notFound('That book isn’t in your library.')
+  if (copy.owner_user_id !== null && copy.owner_user_id !== user.id) throw forbidden('Only its owner can change this copy.')
+  return copy
+}
+
+export async function removeCopy(env: Env, user: SessionUser, copyId: string): Promise<void> {
+  await requireEditableCopy(env, user, copyId)
+  // Triggers tidy Up Next, reading states and corrections if this was the last copy.
+  await env.DB.prepare('DELETE FROM library_items WHERE id = ? AND household_id = ?').bind(copyId, user.householdId).run()
+}
+
+export async function changeCopyOwner(env: Env, user: SessionUser, copyId: string, owner: OwnerChoice): Promise<BookDetail> {
+  const copy = await requireEditableCopy(env, user, copyId)
+  const ownerId = await resolveOwner(env.DB, user, owner)
+  if (ownerId !== copy.owner_user_id) {
+    try {
+      await env.DB.prepare('UPDATE library_items SET owner_user_id = ?, updated_at = ? WHERE id = ?').bind(ownerId, Date.now(), copyId).run()
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new HttpError(409, 'already_owned', 'They already have their own copy of this book.')
+      throw error
+    }
+  }
+  return getBookDetail(env, user, copy.edition_id)
+}
+
+/**
+ * Sets the caller's reading status. Start and finish dates are recorded when the
+ * status changes, for future reading history. Marking a book read also takes it
+ * off the caller's Up Next (database trigger).
+ */
+export async function setReadingStatus(env: Env, user: SessionUser, editionId: string, status: ReadingStatus): Promise<BookDetail> {
+  await requireInLibrary(env, user, editionId)
+  const now = Date.now()
+  await env.DB.prepare(
+    `INSERT INTO reading_states (user_id, edition_id, status, started_at, finished_at, updated_at)
+     VALUES (?1, ?2, ?3, CASE WHEN ?3 = 'reading' THEN ?4 END, CASE WHEN ?3 = 'read' THEN ?4 END, ?4)
+     ON CONFLICT (user_id, edition_id) DO UPDATE SET
+       started_at = CASE
+         WHEN excluded.status = 'reading' AND reading_states.status != 'reading' THEN ?4
+         WHEN excluded.status = 'unread' THEN NULL
+         ELSE reading_states.started_at END,
+       finished_at = CASE
+         WHEN excluded.status = 'read' AND reading_states.status != 'read' THEN ?4
+         WHEN excluded.status = 'read' THEN reading_states.finished_at
+         ELSE NULL END,
+       status = excluded.status,
+       updated_at = ?4`,
+  )
+    .bind(user.id, editionId, status, now)
+    .run()
+  return getBookDetail(env, user, editionId)
+}
+
+/**
+ * Saves household corrections to a book's details. A value equal to the shared
+ * record removes the correction; clearing a field the record has stores the
+ * "cleared" marker. The shared `editions` row is never modified.
+ */
+export async function updateBookDetails(
+  env: Env,
+  user: SessionUser,
+  editionId: string,
+  changes: Partial<EditableEditionFields>,
+): Promise<BookDetail> {
+  await requireInLibrary(env, user, editionId)
+  const current = await getEditionForHousehold(env.DB, user.householdId, editionId)
+  if (!current) throw notFound()
+
+  const existing = await env.DB.prepare('SELECT * FROM household_edition_overrides WHERE household_id = ? AND edition_id = ?')
+    .bind(user.householdId, editionId)
+    .first<Record<string, string | number | null>>()
+
+  const next: Record<string, string | number | null> = {}
+  for (const [field, { column }] of Object.entries(FIELD_COLUMNS) as [EditableField, { column: string }][]) {
+    const stored = existing?.[column] ?? null
+    if (!(field in changes)) {
+      next[column] = stored
+      continue
+    }
+    const value = changes[field] ?? null
+    const original = current.original[field]
+    if (value === original) next[column] = null
+    else if (value === null) next[column] = field === 'pageCount' ? 0 : ''
+    else next[column] = value
+  }
+  const effectiveAuthors = next.authors_text === null ? current.original.authors : next.authors_text === '' ? null : (next.authors_text as string)
+  next.author_sort = next.authors_text === null ? null : (authorSortKey(effectiveAuthors) ?? '')
+
+  const columns = [...Object.values(FIELD_COLUMNS).map((c) => c.column), 'author_sort']
+  if (columns.every((c) => next[c] === null)) {
+    await env.DB.prepare('DELETE FROM household_edition_overrides WHERE household_id = ? AND edition_id = ?').bind(user.householdId, editionId).run()
+  } else {
+    const placeholders = columns.map(() => '?').join(', ')
+    const updates = columns.map((c) => `${c} = excluded.${c}`).join(', ')
+    await env.DB.prepare(
+      `INSERT INTO household_edition_overrides (household_id, edition_id, ${columns.join(', ')}, updated_by_user_id, updated_at)
+       VALUES (?, ?, ${placeholders}, ?, ?)
+       ON CONFLICT (household_id, edition_id) DO UPDATE SET ${updates},
+         updated_by_user_id = excluded.updated_by_user_id, updated_at = excluded.updated_at`,
+    )
+      .bind(user.householdId, editionId, ...columns.map((c) => next[c]), user.id, Date.now())
+      .run()
+  }
+  return getBookDetail(env, user, editionId)
+}

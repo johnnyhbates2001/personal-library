@@ -1,0 +1,90 @@
+import type { ReadingStatus } from '../../shared/api'
+import { EXPORT_FORMAT, EXPORT_VERSION, type ExportBook, type FolioExportV1 } from '../../shared/export'
+import type { Env } from '../env'
+import { getHousehold, type SessionUser } from '../db/users'
+import { EDITION_SELECT, toEditionView, type EditionRow, type OverrideColumns } from '../db/editions'
+
+const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString())
+
+/**
+ * Everything that is the caller's own: their copies and the household's shared ones,
+ * their reading statuses, Up Next and wishlist. A housemate's personal copies,
+ * statuses and lists are not included.
+ */
+export async function buildExport(env: Env, user: SessionUser): Promise<FolioExportV1> {
+  const db = env.DB
+  const household = await getHousehold(db, user.householdId)
+  const [copies, reading, upNext, wishlist] = await db.batch<Record<string, unknown>>([
+      db
+        .prepare('SELECT edition_id, owner_user_id, added_at FROM library_items WHERE household_id = ? AND (owner_user_id = ? OR owner_user_id IS NULL) ORDER BY added_at')
+        .bind(user.householdId, user.id),
+      db
+        .prepare(
+          `SELECT r.edition_id, r.status, r.started_at, r.finished_at FROM reading_states r
+           WHERE r.user_id = ? AND EXISTS (SELECT 1 FROM library_items li WHERE li.household_id = ? AND li.edition_id = r.edition_id)`,
+        )
+        .bind(user.id, user.householdId),
+      db.prepare('SELECT edition_id, position, added_at FROM up_next_entries WHERE user_id = ? ORDER BY position').bind(user.id),
+      db.prepare('SELECT edition_id, added_at FROM wishlist_items WHERE user_id = ? ORDER BY added_at').bind(user.id),
+  ])
+
+  const editionIds = new Set<string>()
+  for (const result of [copies, reading, upNext, wishlist]) for (const row of result.results) editionIds.add(row.edition_id as string)
+
+  const books: ExportBook[] = []
+  const ids = [...editionIds]
+  // D1 limits bound parameters per statement, so look editions up in chunks.
+  for (let i = 0; i < ids.length; i += 90) {
+    const chunk = ids.slice(i, i + 90)
+    const { results } = await db
+      .prepare(`${EDITION_SELECT} WHERE e.id IN (${chunk.map((_, j) => `?${j + 2}`).join(', ')})`)
+      .bind(user.householdId, ...chunk)
+      .all<EditionRow & OverrideColumns>()
+    for (const row of results) {
+      const { edition } = toEditionView(row)
+      books.push({
+        ref: edition.id,
+        title: edition.title,
+        subtitle: edition.subtitle,
+        authors: edition.authors,
+        publisher: edition.publisher,
+        publishedDate: edition.publishedDate,
+        pageCount: edition.pageCount,
+        description: edition.description,
+        language: edition.language,
+        editionName: edition.editionName,
+        coverUrl: edition.coverUrl,
+        isbn13: edition.isbn13,
+        isbn10: edition.isbn10,
+        physicalFormat: edition.physicalFormat,
+        source: edition.source,
+        openLibraryEditionId: edition.openLibraryEditionId,
+        openLibraryWorkId: edition.openLibraryWorkId,
+        googleVolumeId: edition.googleVolumeId,
+      })
+    }
+  }
+
+  return {
+    format: EXPORT_FORMAT,
+    version: EXPORT_VERSION,
+    exportedAt: new Date().toISOString(),
+    appVersion: env.APP_VERSION,
+    user: { username: user.username, displayName: user.displayName },
+    household: { name: household?.name ?? '' },
+    books: books.sort((a, b) => a.title.localeCompare(b.title)),
+    library: copies.results.map((r) => ({
+      book: r.edition_id as string,
+      ownership: r.owner_user_id === null ? ('ours' as const) : ('mine' as const),
+      addedAt: iso(r.added_at as number)!,
+    })),
+    reading: reading.results.map((r) => ({
+      book: r.edition_id as string,
+      status: r.status as ReadingStatus,
+      startedAt: iso(r.started_at as number | null),
+      finishedAt: iso(r.finished_at as number | null),
+    })),
+    upNext: upNext.results.map((r, index) => ({ book: r.edition_id as string, position: index + 1, addedAt: iso(r.added_at as number)! })),
+    wishlist: wishlist.results.map((r) => ({ book: r.edition_id as string, addedAt: iso(r.added_at as number)! })),
+  }
+}
