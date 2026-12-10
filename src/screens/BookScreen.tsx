@@ -29,6 +29,7 @@ import { useToast } from '../components/Toast'
 import { formatDate, languageName, STATUS_LABEL, timeSince } from '../lib/format'
 import { OwnerPicker } from '../components/OwnerPicker'
 import { LocationField } from '../components/LocationField'
+import { BuyLinks } from '../components/BuyLinks'
 
 export function BookScreen() {
   const { editionId = '' } = useParams()
@@ -183,6 +184,7 @@ function BookView({ book }: { book: BookDetail }) {
           )}
         </section>
       {!owned && <NotOwnedPanel book={book} />}
+      {!owned && <BuyLinks book={{ title: edition.title, authors: edition.authors, isbn13: edition.isbn13 }} />}
 
       {owned && (
         <section className="mx-5 mt-6">

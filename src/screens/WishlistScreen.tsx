@@ -10,6 +10,7 @@ import { Button, EmptyState, ErrorNotice, IconButton, PageHeader, PageSpinner, S
 import { BagIcon, CheckIcon, ChevronRightIcon, PlusIcon, SparkleIcon, WishlistIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { editionLine } from '../lib/format'
+import { BuyLinks } from '../components/BuyLinks'
 
 export function WishlistScreen() {
   const wishlist = useWishlist()
@@ -129,17 +130,18 @@ function WishlistRow({ entry, editing, onBuy }: { entry: WishlistEntry; editing:
   const { edition } = entry
   const details = editionLine(edition)
   return (
-    <li className="anim-fade flex items-center gap-3.5 rounded-2xl bg-surface p-3 shadow-card">
-      <Link to={`/book/${edition.id}`} className="flex min-w-0 flex-1 items-center gap-3.5">
-        <div className="w-[56px] shrink-0">
-          <BookCover title={edition.title} authors={edition.authors} coverUrl={edition.coverUrl} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="font-display line-clamp-2 text-[17px] leading-tight font-medium">{edition.title}</p>
-          {edition.authors && <p className="truncate text-[14px] text-ink-muted">{edition.authors}</p>}
-          {details && <p className="mt-0.5 truncate text-[12.5px] text-ink-faint">{details}</p>}
-        </div>
-      </Link>
+    <li className="anim-fade rounded-2xl bg-surface p-3 shadow-card">
+      <div className="flex items-center gap-3.5">
+        <Link to={`/book/${edition.id}`} className="flex min-w-0 flex-1 items-center gap-3.5">
+          <div className="w-[56px] shrink-0">
+            <BookCover title={edition.title} authors={edition.authors} coverUrl={edition.coverUrl} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="font-display line-clamp-2 text-[17px] leading-tight font-medium">{edition.title}</p>
+            {edition.authors && <p className="truncate text-[14px] text-ink-muted">{edition.authors}</p>}
+            {details && <p className="mt-0.5 truncate text-[12.5px] text-ink-faint">{details}</p>}
+          </div>
+        </Link>
       {editing ? (
         <button
           type="button"
@@ -153,6 +155,12 @@ function WishlistRow({ entry, editing, onBuy }: { entry: WishlistEntry; editing:
           <BagIcon className="size-4.5" />
           Bought it
         </button>
+      )}
+      </div>
+      {!editing && !entry.inLibrary && (
+        <div className="mt-2.5 border-t border-line pt-2.5">
+          <BuyLinks compact book={{ title: edition.title, authors: edition.authors, isbn13: edition.isbn13 }} />
+        </div>
       )}
     </li>
   )
