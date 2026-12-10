@@ -17,7 +17,7 @@
       "database_name": "folio-db",
       // Replace with the id printed by `npx wrangler d1 create folio-db` (see README).
       // Local development (`npm run dev`, tests) uses a local SQLite copy and ignores this.
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
+      "database_id": "424d63d4-6536-4b99-aa3f-6293127f3210",
       "migrations_dir": "worker/migrations"
     }
   ],
