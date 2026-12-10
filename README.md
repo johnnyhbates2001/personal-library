@@ -62,6 +62,24 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   taken from Wikidata, so publisher lines and wider "universes" stay out.
 - **Reading progress.** Optionally note the page you're on while reading; it shows
   on the book and on Up Next, and clears when you finish.
+- **Where's that book.** Each copy can record where it's kept, in your own words
+  ("Living room · shelf 2"). Places you've used before are offered as you type, and
+  "living room" files with "Living room". The place shows on the book's page, the
+  Library has a **Where** filter (including *No place set*), and search matches
+  places too. In the scanner's shelf mode, say which shelf you're scanning and every
+  book you add is filed there. A lent copy shows who has it instead.
+- **Pick our next read.** On Up Next, Folio picks a random book from the shelf that
+  you haven't read or started, or that neither of you has. You can narrow it by length
+  (short is under 250 pages, long over 450) and by place. It skips copies that are lent
+  out, and books partway through a series when you haven't read an earlier one. Then
+  add it to Up Next, start reading, or pick another.
+- **Around the world.** **You → Around the world** maps where the authors of your
+  books come from: what you've read, what your housemate has read, or the whole shelf.
+  The map is shaded by how many books come from each country, and a list beneath it
+  shows each country's books. Countries come from Wikidata in the background: the
+  author's citizenship (the one matching their birthplace, if they have several), or
+  else where they were born. Authors Wikidata doesn't know, or whose name matches more
+  than one person, stay unplaced. There are no targets or challenges.
 - **Shelf view.** The library can show covers or a bookshelf of spines, sized by page
   count. The choice is remembered on each phone.
 - **Lending.** Mark a copy as lent to a friend, with an optional note, and mark it
@@ -435,9 +453,9 @@ shared/            Types and ISBN logic used by both the app and the Worker
 worker/
   index.ts         Request routing, origin checks, security headers
   routes/          HTTP handlers (validation → service call → JSON)
-  services/        Business rules (library, Up Next, wishlist, catalogue, export)
+  services/        Business rules (library, Up Next, wishlist, catalogue, series, shelf, countries, export)
   db/              SQL queries
-  providers/       Open Library and Google Books clients and normalisation
+  providers/       Open Library, Google Books and Wikidata clients and normalisation
   migrations/      D1 schema
 src/
   screens/         One file per screen
@@ -466,5 +484,9 @@ public/            Icons, splash screens, _headers (CSP)
   together. Books added by hand stay standalone editions.
 - **Finish dates** come from the moment you mark a book read, or from an import.
   They can't yet be edited by hand.
+- **Author countries** are one per author, as Wikidata records them. An author whose
+  citizenship is a country that no longer exists may be listed under it (and not
+  shaded on the map), or left unplaced. Very small countries (Singapore, Malta and others) are too small
+  for the world map but still appear in the list below it.
 - **Offline changes** aren't queued. Without a connection, Folio shows a clear "you're
   offline" message.
