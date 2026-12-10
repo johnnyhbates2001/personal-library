@@ -13,7 +13,7 @@ document and that file disagree, the file is right.
 | --- | --- |
 | Copies you own (`"mine"`) | Copies your housemate owns |
 | Copies shared by the household (`"ours"`) | Your housemate's statuses, Up Next or wishlist |
-| Your reading status for each book still on the household shelf | Passwords, sessions, internal user or household ids |
+| Your reading status and star rating for each book still on the household shelf | Passwords, sessions, internal user or household ids |
 | Your Up Next, in order | |
 | Your wishlist | |
 | Full details of every book referenced, with household corrections applied | |
@@ -84,7 +84,7 @@ book, one yours and one shared, both entries appear.
 ## ReadingEntry
 
 ```json
-{ "book": "…ref…", "status": "reading", "startedAt": "2026-12-01T20:00:00.000Z", "finishedAt": null }
+{ "book": "…ref…", "status": "read", "startedAt": "2026-12-01T20:00:00.000Z", "finishedAt": "2026-12-09T22:15:00.000Z", "rating": 4 }
 ```
 
 - `status` is `"unread"`, `"reading"` or `"read"`. A book on the shelf without an
@@ -95,6 +95,8 @@ book, one yours and one shared, both entries appear.
   status is `read`.
 
 Both are nullable.
+
+- `rating` is your star rating, a whole number from 1 to 5, or `null` if you haven't rated the book. It is kept if you change the status afterwards. Added in Folio 1.1; older files don't have this field, so treat a missing `rating` as `null`.
 
 Reading statuses are only exported for books still on the household shelf. That
 includes books your housemate owns, so a `reading` entry can refer to a book with no

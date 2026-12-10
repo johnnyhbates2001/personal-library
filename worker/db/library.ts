@@ -42,13 +42,13 @@ export async function isInHouseholdLibrary(db: D1Database, householdId: string, 
 export async function listReaders(db: D1Database, householdId: string, editionId: string): Promise<ReaderState[]> {
   const { results } = await db
     .prepare(
-      `SELECT r.user_id, r.status, r.started_at, r.finished_at FROM reading_states r
+      `SELECT r.user_id, r.status, r.started_at, r.finished_at, r.rating FROM reading_states r
        JOIN users u ON u.id = r.user_id
        WHERE r.edition_id = ? AND u.household_id = ?`,
     )
     .bind(editionId, householdId)
-    .all<{ user_id: string; status: ReadingStatus; started_at: number | null; finished_at: number | null }>()
-  return results.map((r) => ({ userId: r.user_id, status: r.status, startedAt: r.started_at, finishedAt: r.finished_at }))
+    .all<{ user_id: string; status: ReadingStatus; started_at: number | null; finished_at: number | null; rating: number | null }>()
+  return results.map((r) => ({ userId: r.user_id, status: r.status, startedAt: r.started_at, finishedAt: r.finished_at, rating: r.rating }))
 }
 
 /** Household members who have the edition in a per-user list. */

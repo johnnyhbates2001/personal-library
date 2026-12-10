@@ -32,7 +32,7 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   *theirs* or *Ours*, so the library can be filtered by owner. Two copies of the same
   edition (one each) are allowed, but only when you ask for it.
 - **Per-person reading.** Each person has their own status for a book (*Unread*,
-  *Reading*, *Read*), their own Up Next and their own wishlist. You can see your
+  *Reading*, *Read*), their own 1–5 star rating, their own Up Next and their own wishlist. You can see your
   housemate's status, Up Next and wishlist, but only they can change them.
 - **Shared corrections.** Fixing a title, author or cover changes it for the whole
   household, and only for your household. The original details are kept, so a

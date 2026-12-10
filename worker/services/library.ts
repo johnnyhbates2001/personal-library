@@ -134,6 +134,19 @@ export async function changeCopyOwner(env: Env, user: SessionUser, copyId: strin
  * status changes, for future reading history. Marking a book read also takes it
  * off the caller's Up Next (database trigger).
  */
+/** Sets (1–5) or clears (null) your star rating. Kept if your status changes later. */
+export async function setRating(env: Env, user: SessionUser, editionId: string, rating: number | null): Promise<BookDetail> {
+  await requireInLibrary(env, user, editionId)
+  const now = Date.now()
+  await env.DB.prepare(
+    `INSERT INTO reading_states (user_id, edition_id, status, rating, updated_at) VALUES (?1, ?2, 'unread', ?3, ?4)
+     ON CONFLICT (user_id, edition_id) DO UPDATE SET rating = excluded.rating, updated_at = excluded.updated_at`,
+  )
+    .bind(user.id, editionId, rating, now)
+    .run()
+  return getBookDetail(env, user, editionId)
+}
+
 export async function setReadingStatus(env: Env, user: SessionUser, editionId: string, status: ReadingStatus): Promise<BookDetail> {
   await requireInLibrary(env, user, editionId)
   const now = Date.now()

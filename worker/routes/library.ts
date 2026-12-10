@@ -1,9 +1,9 @@
-import { EDITABLE_FIELDS, READING_STATUSES, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type StatusFilter } from '../../shared/api'
+import { EDITABLE_FIELDS, MAX_RATING, READING_STATUSES, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type StatusFilter } from '../../shared/api'
 import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { oneOf, optionalPositiveInt, optionalString, optionalUrl, requiredId, requiredString } from '../lib/validate'
 import { queryLibrary, type LibraryQuery } from '../db/library'
-import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setReadingStatus, updateBookDetails } from '../services/library'
+import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setRating, setReadingStatus, updateBookDetails } from '../services/library'
 
 const PAGE_SIZE_MAX = 120
 
@@ -54,6 +54,15 @@ export const handleSetStatus = withAuth(async ({ request, env, params, user }) =
   const body = await readJsonObject(request)
   const status = oneOf(body.status, 'status', READING_STATUSES)
   return json(await setReadingStatus(env, user, requiredId(params.editionId, 'editionId'), status))
+})
+
+export const handleSetRating = withAuth(async ({ request, env, params, user }) => {
+  const body = await readJsonObject(request)
+  const { rating } = body
+  if (rating !== null && !(Number.isInteger(rating) && (rating as number) >= 1 && (rating as number) <= MAX_RATING)) {
+    throw badRequest(`rating must be a whole number from 1 to ${MAX_RATING}, or null to clear it.`)
+  }
+  return json(await setRating(env, user, requiredId(params.editionId, 'editionId'), rating as number | null))
 })
 
 /** Validates a partial set of book details. Only fields present are changed. */

@@ -63,6 +63,16 @@ describe('database constraints', () => {
     await expect(env.DB.prepare('DELETE FROM editions WHERE id = ?').bind(editionId).run()).rejects.toThrow(/FOREIGN KEY/)
   })
 
+  it('limits ratings to 1–5 stars', async () => {
+    const { alex } = await createWorld()
+    const editionId = await seedEdition()
+    for (const rating of [0, 6]) {
+      await expect(
+        env.DB.prepare("INSERT OR REPLACE INTO reading_states (user_id, edition_id, status, rating, updated_at) VALUES (?, ?, 'read', ?, ?)").bind(alex.id, editionId, rating, now).run(),
+      ).rejects.toThrow(/CHECK/)
+    }
+  })
+
   it('limits reading statuses to the three known values', async () => {
     const { alex } = await createWorld()
     const editionId = await seedEdition()
@@ -89,6 +99,8 @@ describe('export', () => {
     await api(alex, 'PUT', `/api/library/books/${mine}/status`, { status: 'read' })
     await api(alex, 'PUT', `/api/library/books/${samsBook}/status`, { status: 'reading' })
     await api(sam, 'PUT', `/api/library/books/${ours}/status`, { status: 'read' })
+    await api(alex, 'PUT', `/api/library/books/${mine}/rating`, { rating: 5 })
+    await api(sam, 'PUT', `/api/library/books/${ours}/rating`, { rating: 2 })
     await api(alex, 'POST', '/api/up-next', { editionId: ours })
     await api(sam, 'POST', '/api/up-next', { editionId: samsBook })
     await api(alex, 'POST', '/api/wishlist', { editionId: wished })
@@ -108,9 +120,10 @@ describe('export', () => {
       ['Ours (corrected)', 'ours'],
     ])
     // Alex is reading Sam's book: that status is Alex's own data.
-    expect(data.reading.map((r) => [title(r.book), r.status]).sort()).toEqual([
-      ['Mine', 'read'],
-      ['Sams', 'reading'],
+    // Only Alex's own ratings: Sam's rating of the shared book stays out.
+    expect(data.reading.map((r) => [title(r.book), r.status, r.rating]).sort()).toEqual([
+      ['Mine', 'read', 5],
+      ['Sams', 'reading', null],
     ])
     expect(data.upNext.map((u) => title(u.book))).toEqual(['Ours (corrected)'])
     expect(data.wishlist.map((w) => title(w.book))).toEqual(['Wished'])

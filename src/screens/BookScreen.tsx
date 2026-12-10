@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import type { BookDetail, Copy, EditableEditionFields, OwnerChoice, ReadingStatus } from '../../shared/api'
-import { useAddToLibrary, useBook, useChangeOwner, useMoveToLibrary, useRemoveCopy, useSetStatus, useToggleUpNext, useUpdateBook, useWishlist } from '../api/queries'
+import { MAX_RATING, type BookDetail, type Copy, type EditableEditionFields, type OwnerChoice, type ReadingStatus } from '../../shared/api'
+import { useAddToLibrary, useBook, useChangeOwner, useMoveToLibrary, useRemoveCopy, useSetRating, useSetStatus, useToggleUpNext, useUpdateBook, useWishlist } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
 import { OwnerDot } from '../components/BookGrid'
 import { Button, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
-import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PlusIcon, TrashIcon, UpNextIcon } from '../components/icons'
+import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PlusIcon, StarIcon, TrashIcon, UpNextIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { formatDate, languageName, STATUS_LABEL } from '../lib/format'
 import { OwnerPicker } from '../components/OwnerPicker'
@@ -42,10 +42,13 @@ function BookView({ book }: { book: BookDetail }) {
   const toast = useToast()
   const { edition } = book
   const owned = book.copies.length > 0
-  const myStatus: ReadingStatus = book.readers.find((r) => r.userId === me.id)?.status ?? 'unread'
+  const mine = book.readers.find((r) => r.userId === me.id)
+  const myStatus: ReadingStatus = mine?.status ?? 'unread'
+  const myRating = mine?.rating ?? null
   const inMyUpNext = book.upNextUserIds.includes(me.id)
 
   const setStatus = useSetStatus(edition.id, me.id)
+  const setRating = useSetRating(edition.id, me.id)
   const toggleUpNext = useToggleUpNext()
   const [editing, setEditing] = useState(false)
   const [managingCopies, setManagingCopies] = useState(false)
@@ -61,7 +64,7 @@ function BookView({ book }: { book: BookDetail }) {
       onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
     })
 
-  const housemateReaders = book.readers.filter((r) => r.userId !== me.id && r.status !== 'unread')
+  const housemateReaders = book.readers.filter((r) => r.userId !== me.id && (r.status !== 'unread' || r.rating))
 
   return (
     <main className="pb-16">
@@ -93,6 +96,18 @@ function BookView({ book }: { book: BookDetail }) {
             onChange={changeStatus}
             options={(['unread', 'reading', 'read'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
           />
+          {(myStatus === 'read' || myRating !== null) && (
+            <div className="anim-fade flex flex-col items-center pt-1">
+              <StarRating
+                value={myRating}
+                // Tapping your current rating again clears it.
+                onChange={(rating) =>
+                  setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
+                }
+              />
+              <p className="text-[13px] text-ink-faint">{myRating ? RATING_WORDS[myRating] : 'How did you like it?'}</p>
+            </div>
+          )}
           <Button
             variant={inMyUpNext ? 'secondary' : 'primary'}
             size="lg"
@@ -113,7 +128,17 @@ function BookView({ book }: { book: BookDetail }) {
           </Button>
           {housemateReaders.length > 0 && (
             <p className="pt-1 text-center text-[14px] text-ink-muted">
-              {housemateReaders.map((r) => `${nameOf(r.userId)} ${r.status === 'read' ? 'has read this' : 'is reading this'}`).join(' · ')}
+              {housemateReaders.map((r, i) => (
+                <span key={r.userId}>
+                  {i > 0 && ' · '}
+                  {nameOf(r.userId)} {r.status === 'read' ? 'has read this' : r.status === 'reading' ? 'is reading this' : ''}
+                  {r.rating ? (
+                    <>
+                      {r.status !== 'unread' && ' and '}rated it <Stars value={r.rating} />
+                    </>
+                  ) : null}
+                </span>
+              ))}
             </p>
           )}
         </section>
@@ -168,6 +193,41 @@ function BookView({ book }: { book: BookDetail }) {
       />
       {editing && <EditSheet book={book} onClose={() => setEditing(false)} />}
     </main>
+  )
+}
+
+const RATING_WORDS: Record<number, string> = { 1: 'Didn’t like it', 2: 'It was OK', 3: 'Liked it', 4: 'Really liked it', 5: 'Loved it' }
+
+function StarRating({ value, onChange }: { value: number | null; onChange: (rating: number) => void }) {
+  return (
+    <div role="group" aria-label="Your rating" className="flex">
+      {Array.from({ length: MAX_RATING }, (_, i) => i + 1).map((n) => {
+        const filled = value !== null && n <= value
+        return (
+          <button
+            key={n}
+            type="button"
+            aria-label={`${n} star${n === 1 ? '' : 's'}${n === value ? ' (tap to clear)' : ''}`}
+            aria-pressed={n === value}
+            onClick={() => onChange(n)}
+            className={`tap flex size-11 items-center justify-center ${filled ? 'text-brass' : 'text-ink-faint'}`}
+          >
+            <StarIcon filled={filled} className="size-7" />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** A small read-only row of stars, e.g. for a housemate's rating. */
+function Stars({ value }: { value: number }) {
+  return (
+    <span className="inline-flex translate-y-[2px] text-brass" role="img" aria-label={`${value} out of ${MAX_RATING} stars`}>
+      {Array.from({ length: MAX_RATING }, (_, i) => (
+        <StarIcon key={i} filled={i < value} className={`size-3.5 ${i < value ? '' : 'text-ink-faint'}`} />
+      ))}
+    </span>
   )
 }
 

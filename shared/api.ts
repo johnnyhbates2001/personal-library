@@ -94,7 +94,11 @@ export interface ReaderState {
   status: ReadingStatus
   startedAt: number | null
   finishedAt: number | null
+  /** 1–5 stars, or null when not rated. */
+  rating: number | null
 }
+
+export const MAX_RATING = 5
 
 // ─── Library ─────────────────────────────────────────────────────────────────────
 

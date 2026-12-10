@@ -240,6 +240,62 @@ describe('reading status', () => {
   })
 })
 
+describe('ratings', () => {
+  const rate = (user: TestUser, editionId: string, rating: unknown) => api<BookDetail>(user, 'PUT', `/api/library/books/${editionId}/rating`, { rating })
+
+  it('are personal, and visible to a housemate', async () => {
+    const { alex, sam } = await createWorld()
+    const editionId = await seedEdition()
+    await add(alex, editionId)
+    await api(alex, 'PUT', `/api/library/books/${editionId}/status`, { status: 'read' })
+
+    expect((await rate(alex, editionId, 4)).body.readers).toEqual([expect.objectContaining({ userId: alex.id, status: 'read', rating: 4 })])
+    // Sam can rate it too without touching Alex's rating, and sees both.
+    const asSam = (await rate(sam, editionId, 2)).body.readers
+    expect(asSam).toHaveLength(2)
+    expect(asSam).toEqual(expect.arrayContaining([
+      expect.objectContaining({ userId: alex.id, rating: 4 }),
+      expect.objectContaining({ userId: sam.id, rating: 2, status: 'unread' }),
+    ]))
+  })
+
+  it('survive a status change and can be cleared', async () => {
+    const { alex } = await createWorld()
+    const editionId = await seedEdition()
+    await add(alex, editionId)
+    await rate(alex, editionId, 5)
+    const rereading = (await api<BookDetail>(alex, 'PUT', `/api/library/books/${editionId}/status`, { status: 'reading' })).body.readers[0]
+    expect(rereading).toMatchObject({ status: 'reading', rating: 5 })
+    expect((await rate(alex, editionId, null)).body.readers[0]).toMatchObject({ status: 'reading', rating: null })
+  })
+
+  it('accept only whole numbers from 1 to 5, or null', async () => {
+    const { alex } = await createWorld()
+    const editionId = await seedEdition()
+    await add(alex, editionId)
+    for (const bad of [0, 6, 2.5, '3', undefined, true]) expect((await rate(alex, editionId, bad)).status).toBe(400)
+    expect((await rate(alex, editionId, 1)).status).toBe(200)
+  })
+
+  it('need the book on the household shelf, and stay inside the household', async () => {
+    const { alex, eve } = await createWorld()
+    const editionId = await seedEdition()
+    expect((await rate(alex, editionId, 3)).status).toBe(404)
+    await add(alex, editionId)
+    expect((await rate(eve, editionId, 3)).status).toBe(404)
+  })
+
+  it('go when the household’s last copy is removed', async () => {
+    const { alex } = await createWorld()
+    const editionId = await seedEdition()
+    const copy = (await add(alex, editionId)).body.copy
+    await rate(alex, editionId, 3)
+    await api(alex, 'DELETE', `/api/library/copies/${copy.id}`)
+    const left = await env.DB.prepare('SELECT COUNT(*) AS n FROM reading_states WHERE edition_id = ?').bind(editionId).first<{ n: number }>()
+    expect(left!.n).toBe(0)
+  })
+})
+
 describe('household corrections', () => {
   it('are shared within the household and invisible elsewhere', async () => {
     const { alex, sam, eve } = await createWorld()

@@ -79,7 +79,7 @@ export function useSetStatus(editionId: string, myId: string) {
         const mine = previous.readers.find((r) => r.userId === myId)
         qc.setQueryData<BookDetail>(keys.book(editionId), {
           ...previous,
-          readers: [...others, { userId: myId, status, startedAt: mine?.startedAt ?? null, finishedAt: mine?.finishedAt ?? null }],
+          readers: [...others, { userId: myId, status, startedAt: mine?.startedAt ?? null, finishedAt: mine?.finishedAt ?? null, rating: mine?.rating ?? null }],
           upNextUserIds: status === 'read' ? previous.upNextUserIds.filter((id) => id !== myId) : previous.upNextUserIds,
         })
       }
@@ -90,6 +90,32 @@ export function useSetStatus(editionId: string, myId: string) {
     },
     onSuccess: (book) => qc.setQueryData(keys.book(editionId), book),
     onSettled: () => invalidateBooks(qc),
+  })
+}
+
+export function useSetRating(editionId: string, myId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (rating: number | null) => api.put<BookDetail>(`/library/books/${editionId}/rating`, { rating }),
+    onMutate: async (rating) => {
+      await qc.cancelQueries({ queryKey: keys.book(editionId) })
+      const previous = qc.getQueryData<BookDetail>(keys.book(editionId))
+      if (previous) {
+        const mine = previous.readers.find((r) => r.userId === myId)
+        qc.setQueryData<BookDetail>(keys.book(editionId), {
+          ...previous,
+          readers: [
+            ...previous.readers.filter((r) => r.userId !== myId),
+            { userId: myId, status: mine?.status ?? 'unread', startedAt: mine?.startedAt ?? null, finishedAt: mine?.finishedAt ?? null, rating },
+          ],
+        })
+      }
+      return { previous }
+    },
+    onError: (_error, _rating, context) => {
+      if (context?.previous) qc.setQueryData(keys.book(editionId), context.previous)
+    },
+    onSuccess: (book) => qc.setQueryData(keys.book(editionId), book),
   })
 }
 

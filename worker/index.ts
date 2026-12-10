@@ -8,7 +8,7 @@ import {
   handleGetBook,
   handleListLibrary,
   handleRemoveCopy,
-  handleSetStatus,
+  handleSetStatus, handleSetRating,
   handleUpdateBook,
 } from './routes/library'
 import { handleAddUpNext, handleGetUpNext, handleRemoveUpNext, handleReorderUpNext } from './routes/upNext'
@@ -29,6 +29,7 @@ router.post('/api/library', handleAddToLibrary)
 router.get('/api/library/books/:editionId', handleGetBook)
 router.patch('/api/library/books/:editionId', handleUpdateBook)
 router.put('/api/library/books/:editionId/status', handleSetStatus)
+router.put('/api/library/books/:editionId/rating', handleSetRating)
 router.patch('/api/library/copies/:copyId', handleChangeCopyOwner)
 router.delete('/api/library/copies/:copyId', handleRemoveCopy)
 

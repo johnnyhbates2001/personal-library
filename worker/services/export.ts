@@ -20,7 +20,7 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
         .bind(user.householdId, user.id),
       db
         .prepare(
-          `SELECT r.edition_id, r.status, r.started_at, r.finished_at FROM reading_states r
+          `SELECT r.edition_id, r.status, r.started_at, r.finished_at, r.rating FROM reading_states r
            WHERE r.user_id = ? AND EXISTS (SELECT 1 FROM library_items li WHERE li.household_id = ? AND li.edition_id = r.edition_id)`,
         )
         .bind(user.id, user.householdId),
@@ -83,6 +83,7 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
       status: r.status as ReadingStatus,
       startedAt: iso(r.started_at as number | null),
       finishedAt: iso(r.finished_at as number | null),
+      rating: (r.rating as number | null) ?? null,
     })),
     upNext: upNext.results.map((r, index) => ({ book: r.edition_id as string, position: index + 1, addedAt: iso(r.added_at as number)! })),
     wishlist: wishlist.results.map((r) => ({ book: r.edition_id as string, addedAt: iso(r.added_at as number)! })),
