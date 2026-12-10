@@ -192,6 +192,17 @@ export function useSetProgress(editionId: string, myId: string) {
 }
 
 /** The rest of a book's series. Only asked for when the book has one. */
+export function useSetReadingDates(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (dates: { startedAt?: number | null; finishedAt?: number | null }) => api.put<BookDetail>(`/library/books/${editionId}/dates`, dates),
+    onSuccess: (book) => {
+      qc.setQueryData(keys.book(editionId), book)
+      void qc.invalidateQueries({ queryKey: ['stats'] })
+    },
+  })
+}
+
 export function useSeries(editionId: string, enabled: boolean) {
   return useQuery({
     queryKey: keys.series(editionId),

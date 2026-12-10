@@ -4,14 +4,15 @@ import type {
   EditableEditionFields,
   EditableField,
   OwnerChoice,
+  ReadingPace,
   ReadingStatus,
 } from '../../shared/api'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
 import { listHouseholdMembers } from '../db/users'
-import { getEditionForHousehold, FIELD_COLUMNS } from '../db/editions'
+import { getEditionForHousehold, FIELD_COLUMNS, PAGES_SQL } from '../db/editions'
 import { getCopy, householdPlace, householdUserIdsWith, isInHouseholdLibrary, listCopies, listReaders } from '../db/library'
-import { forbidden, HttpError, notFound } from '../lib/http'
+import { badRequest, forbidden, HttpError, notFound } from '../lib/http'
 import { newId } from '../lib/ids'
 import { authorSortKey } from '../providers/normalise'
 
@@ -38,7 +39,57 @@ export async function getBookDetail(env: Env, user: SessionUser, editionId: stri
   if (!view || (!options.force && copies.length === 0 && wishlistUserIds.length === 0 && readers.length === 0)) {
     throw notFound('That book isn’t in your library.')
   }
-  return { ...view, copies, readers, upNextUserIds, wishlistUserIds }
+  const reading = readers.some((r) => r.userId === user.id && r.status === 'reading')
+  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null }
+}
+
+/**
+ * How many pages a day you usually read: the median over your last dozen finished
+ * books that have a start date, a finish date and a page count. A book finished the
+ * day it was started counts as one day. Needs at least two books.
+ */
+export async function readingPace(env: Env, user: SessionUser): Promise<ReadingPace | null> {
+  const { results } = await env.DB.prepare(
+    `SELECT rs.started_at, rs.finished_at, ${PAGES_SQL} AS pages
+     FROM reading_states rs
+     JOIN editions e ON e.id = rs.edition_id
+     LEFT JOIN household_edition_overrides o ON o.household_id = ?2 AND o.edition_id = e.id
+     WHERE rs.user_id = ?1 AND rs.status = 'read' AND rs.started_at IS NOT NULL AND rs.finished_at >= rs.started_at
+     ORDER BY rs.finished_at DESC LIMIT 12`,
+  )
+    .bind(user.id, user.householdId)
+    .all<{ started_at: number; finished_at: number; pages: number | null }>()
+  const rates = results
+    .filter((r) => r.pages)
+    .map((r) => r.pages! / Math.max(1, Math.round((r.finished_at - r.started_at) / 86_400_000)))
+    .sort((a, b) => a - b)
+  if (rates.length < 2) return null
+  const mid = rates.length / 2
+  const median = rates.length % 2 ? rates[Math.floor(mid)]! : (rates[mid - 1]! + rates[mid]!) / 2
+  return { pagesPerDay: Math.round(median * 10) / 10, books: rates.length }
+}
+
+/** Fixes when you started or finished a book, e.g. one read years ago. `undefined`
+ *  leaves a date as it is; null clears it. */
+export async function setReadingDates(
+  env: Env,
+  user: SessionUser,
+  editionId: string,
+  dates: { startedAt?: number | null; finishedAt?: number | null },
+): Promise<BookDetail> {
+  const state = await env.DB.prepare('SELECT status, started_at, finished_at FROM reading_states WHERE user_id = ? AND edition_id = ?')
+    .bind(user.id, editionId)
+    .first<{ status: ReadingStatus; started_at: number | null; finished_at: number | null }>()
+  if (!state || state.status === 'unread') throw badRequest('Mark the book as reading or read first.')
+  const startedAt = dates.startedAt === undefined ? state.started_at : dates.startedAt
+  const finishedAt = dates.finishedAt === undefined ? state.finished_at : dates.finishedAt
+  if (finishedAt !== null && state.status !== 'read') throw badRequest('Only a book you’ve read has a finish date.')
+  if (state.status === 'read' && finishedAt === null) throw badRequest('A book you’ve read needs a finish date.')
+  if (startedAt !== null && finishedAt !== null && startedAt > finishedAt) throw badRequest('You can’t finish a book before you start it.')
+  await env.DB.prepare('UPDATE reading_states SET started_at = ?, finished_at = ?, updated_at = ? WHERE user_id = ? AND edition_id = ?')
+    .bind(startedAt, finishedAt, Date.now(), user.id, editionId)
+    .run()
+  return getBookDetail(env, user, editionId)
 }
 
 /** Reading status and ratings are your own history, so any book Folio knows can have one. */

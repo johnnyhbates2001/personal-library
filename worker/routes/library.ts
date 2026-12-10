@@ -3,7 +3,7 @@ import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { oneOf, optionalPositiveInt, optionalString, optionalUrl, requiredId, requiredString } from '../lib/validate'
 import { queryLibrary, type LibraryQuery } from '../db/library'
-import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setProgress, setRating, setReadingStatus, updateBookDetails } from '../services/library'
+import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setProgress, setRating, setReadingDates, setReadingStatus, updateBookDetails } from '../services/library'
 import { getSeriesForBook, maybeEnrich } from '../services/series'
 import { listLocations, pickNextRead, setCopyLocation, setCopySpecial } from '../services/shelf'
 
@@ -161,4 +161,24 @@ export const handleSetCopySpecial = withAuth(async ({ request, env, params, user
   }
   const note = optionalString(body.note, 'Note', 300) ?? null
   return json(await setCopySpecial(env, user, requiredId(params.copyId, 'copyId'), tags as SpecialTag[], note))
+})
+
+/** A date for a reading state: a timestamp no earlier than 1900 and no later than
+ *  tomorrow (time zones), or null to clear it. */
+function readingDate(value: unknown, field: string): number | null | undefined {
+  if (value === undefined || value === null) return value
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < Date.UTC(1900, 0, 1) || value > Date.now() + 86_400_000) {
+    throw badRequest(`${field} must be a date between 1900 and today.`)
+  }
+  return Math.round(value)
+}
+
+export const handleSetReadingDates = withAuth(async ({ request, env, params, user }) => {
+  const body = await readJsonObject(request)
+  return json(
+    await setReadingDates(env, user, requiredId(params.editionId, 'editionId'), {
+      startedAt: readingDate(body.startedAt, 'startedAt'),
+      finishedAt: readingDate(body.finishedAt, 'finishedAt'),
+    }),
+  )
 })

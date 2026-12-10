@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { MAX_RATING, SPECIAL_TAG_LABEL, SPECIAL_TAGS, type BookDetail, type Copy, type SpecialCopy, type SpecialTag, type EditableEditionFields, type OwnerChoice, type ReadingStatus } from '../../shared/api'
+import { MAX_RATING, SPECIAL_TAG_LABEL, SPECIAL_TAGS, type BookDetail, type Copy, type ReadingPace, type SpecialCopy, type SpecialTag, type EditableEditionFields, type OwnerChoice, type ReadingStatus } from '../../shared/api'
 import {
   useAddToLibrary,
   useBook,
@@ -12,6 +12,7 @@ import {
   useReturnLoan,
   useSeries,
   useSetProgress,
+  useSetReadingDates,
   useSetRating,
   useSetStatus,
   useSetLocation,
@@ -143,11 +144,11 @@ function BookView({ book }: { book: BookDetail }) {
               />
               <p className="text-[13px] text-ink-faint">
                 {myRating ? RATING_WORDS[myRating] : 'How did you like it?'}
-                {myStatus === 'read' && mine?.finishedAt ? ` · Finished ${formatDate(mine.finishedAt)}` : ''}
               </p>
             </div>
           )}
-          {myStatus === 'reading' && <ProgressPanel book={book} page={mine?.progressPage ?? null} />}
+          {mine && myStatus !== 'unread' && <ReadingDates book={book} startedAt={mine.startedAt} finishedAt={mine.finishedAt} read={myStatus === 'read'} />}
+          {myStatus === 'reading' && <ProgressPanel book={book} page={mine?.progressPage ?? null} startedAt={mine?.startedAt ?? null} />}
           {owned && (
           <Button
             variant={inMyUpNext ? 'secondary' : 'primary'}
@@ -251,16 +252,91 @@ function BookView({ book }: { book: BookDetail }) {
 // ─── Reading progress ────────────────────────────────────────────────────────────
 
 /** Optional: the page you're on. A quiet link until you use it. */
-function ProgressPanel({ book, page }: { book: BookDetail; page: number | null }) {
+/** The day a timestamp falls on, for a date input (in your time zone). */
+const toDateInput = (ts: number | null) => {
+  if (ts === null) return ''
+  const d = new Date(ts)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+/** Midday on the chosen day, so the date doesn't shift between time zones. */
+const fromDateInput = (value: string) => {
+  const [y, m, d] = value.split('-').map(Number)
+  return value ? new Date(y!, m! - 1, d!, 12).getTime() : null
+}
+
+/** "Started 3 Dec · Finished 9 Dec", with a way to fix them (e.g. for a book read years ago). */
+function ReadingDates({ book, startedAt, finishedAt, read }: { book: BookDetail; startedAt: number | null; finishedAt: number | null; read: boolean }) {
+  const [editing, setEditing] = useState(false)
+  const parts = [startedAt && `Started ${formatDate(startedAt)}`, read && finishedAt && `Finished ${formatDate(finishedAt)}`].filter(Boolean)
+  return (
+    <>
+      <button type="button" onClick={() => setEditing(true)} className="tap -mt-1 flex min-h-11 w-full items-center justify-center gap-1.5 text-[14px] text-ink-muted">
+        {parts.length ? parts.join(' · ') : 'When did you start?'}
+        <PencilIcon className="size-4 text-accent" aria-label="Change dates" />
+      </button>
+      {editing && <DatesSheet book={book} startedAt={startedAt} finishedAt={finishedAt} read={read} onClose={() => setEditing(false)} />}
+    </>
+  )
+}
+
+function DatesSheet({ book, startedAt, finishedAt, read, onClose }: { book: BookDetail; startedAt: number | null; finishedAt: number | null; read: boolean; onClose: () => void }) {
+  const toast = useToast()
+  const save = useSetReadingDates(book.edition.id)
+  const [start, setStart] = useState(toDateInput(startedAt))
+  const [finish, setFinish] = useState(toDateInput(finishedAt))
+  const today = toDateInput(Date.now())
+  const problem = read && !finish ? 'Choose when you finished it.' : start && finish && start > finish ? 'The start can’t be after the finish.' : null
+  return (
+    <Sheet open onClose={onClose} title="Reading dates">
+      <form
+        className="space-y-4 pt-1 pb-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (problem) return
+          save.mutate(
+            { startedAt: fromDateInput(start), ...(read ? { finishedAt: fromDateInput(finish) } : {}) },
+            { onSuccess: onClose, onError: (err) => toast.show(errorMessage(err), { tone: 'error' }) },
+          )
+        }}
+      >
+        <TextField label="Started" type="date" value={start} max={finish || today} min="1900-01-01" onChange={(e) => setStart(e.target.value)} hint="Leave empty if you don’t remember." />
+        {read && <TextField label="Finished" type="date" value={finish} max={today} min={start || '1900-01-01'} onChange={(e) => setFinish(e.target.value)} required />}
+        {problem && (
+          <p className="text-[15px] text-danger" role="alert">
+            {problem}
+          </p>
+        )}
+        <Button type="submit" size="lg" className="w-full" disabled={!!problem} busy={save.isPending}>
+          Save
+        </Button>
+      </form>
+    </Sheet>
+  )
+}
+
+/** When you'll likely finish, at your usual pace: from your page if you track it,
+ *  else from when you started. */
+function finishEstimate(pace: ReadingPace | null, total: number | null, page: number | null, startedAt: number | null): string | null {
+  if (!pace || !total || pace.pagesPerDay <= 0) return null
+  const day = 86_400_000
+  const finish = page !== null ? Date.now() + (Math.max(0, total - page) / pace.pagesPerDay) * day : (startedAt ?? Date.now()) + (total / pace.pagesPerDay) * day
+  const days = Math.round((finish - Date.now()) / day)
+  const when = days <= 0 ? 'any day now' : days === 1 ? 'tomorrow' : days < 7 ? `in ${days} days` : `around ${formatDate(finish)}`
+  return `At your usual ${Math.round(pace.pagesPerDay)} pages a day, you’ll finish ${when}.`
+}
+
+function ProgressPanel({ book, page, startedAt }: { book: BookDetail; page: number | null; startedAt: number | null }) {
   const { me } = useMe()
   const toast = useToast()
   const setProgress = useSetProgress(book.edition.id, me.id)
   const [editing, setEditing] = useState(false)
   const total = book.edition.pageCount
   const share = page !== null && total ? Math.min(1, page / total) : null
+  const estimate = finishEstimate(book.myPace, total, page, startedAt)
 
   return (
     <>
+      {estimate && <p className="text-center text-[14px] text-ink-muted">{estimate}</p>}
       {page === null ? (
         <button type="button" className="min-h-11 w-full text-center text-[15px] font-semibold text-accent" onClick={() => setEditing(true)}>
           Track your page (optional)

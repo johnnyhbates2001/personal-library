@@ -181,6 +181,15 @@ export interface BookDetail {
   upNextUserIds: string[]
   /** Household members with this edition on their wishlist. */
   wishlistUserIds: string[]
+  /** How fast you usually read, while you're reading this book (null until Folio knows). */
+  myPace: ReadingPace | null
+}
+
+/** Your usual reading speed, from recent books with start and finish dates. */
+export interface ReadingPace {
+  pagesPerDay: number
+  /** How many books it's based on. */
+  books: number
 }
 
 /** Who owns a copy, from the point of view of the person asking. */

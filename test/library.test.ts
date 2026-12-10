@@ -258,6 +258,56 @@ describe('reading status', () => {
   })
 })
 
+describe('reading dates and pace', () => {
+  const day = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d, 12)
+
+  it('lets you fix when you started and finished, within reason', async () => {
+    const { alex, sam } = await createWorld()
+    const id = await seedEdition({ pageCount: 300 })
+    await add(alex, id)
+    const dates = (user: TestUser, body: unknown) => api<BookDetail>(user, 'PUT', `/api/library/books/${id}/dates`, body)
+
+    expect((await dates(alex, { startedAt: day(2020, 1, 1) })).status).toBe(400) // unread: no dates yet
+    await api(alex, 'PUT', `/api/library/books/${id}/status`, { status: 'read' })
+    const fixed = await dates(alex, { startedAt: day(2019, 6, 1), finishedAt: day(2019, 6, 20) })
+    expect(fixed.status).toBe(200)
+    expect(fixed.body.readers.find((r) => r.userId === alex.id)).toMatchObject({ startedAt: day(2019, 6, 1), finishedAt: day(2019, 6, 20) })
+
+    // Clearing the start date only.
+    expect((await dates(alex, { startedAt: null })).body.readers[0]).toMatchObject({ startedAt: null, finishedAt: day(2019, 6, 20) })
+    expect((await dates(alex, { finishedAt: null })).status).toBe(400) // a read book keeps a finish date
+    expect((await dates(alex, { startedAt: day(2019, 7, 1) })).status).toBe(400) // after the finish
+    expect((await dates(alex, { finishedAt: Date.now() + 7 * 86_400_000 })).status).toBe(400) // the future
+    expect((await dates(alex, { finishedAt: 'yesterday' })).status).toBe(400)
+    expect((await dates(sam, { startedAt: day(2019, 6, 1) })).status).toBe(400) // Sam hasn't read it
+
+    // Year in Books follows the corrected date.
+    const stats = await api(alex, 'GET', '/api/stats?year=2019&tz=0')
+    expect(stats.body.booksRead).toBe(1)
+  })
+
+  it('works out your usual pace while you read', async () => {
+    const { alex } = await createWorld()
+    const read = async (pages: number, days: number) => {
+      const id = await seedEdition({ pageCount: pages })
+      await add(alex, id)
+      await api(alex, 'PUT', `/api/library/books/${id}/status`, { status: 'read' })
+      await api(alex, 'PUT', `/api/library/books/${id}/dates`, { startedAt: day(2025, 3, 1), finishedAt: day(2025, 3, 1 + days) })
+    }
+    const current = await seedEdition({ pageCount: 400 })
+    await add(alex, current)
+    const reading = async () => (await api<BookDetail>(alex, 'PUT', `/api/library/books/${current}/status`, { status: 'reading' })).body
+
+    await read(300, 10) // 30 a day
+    expect((await reading()).myPace).toBeNull() // one book isn't enough
+    await read(500, 10) // 50 a day
+    await read(100, 0) // finished the same day: 100 a day
+    expect((await reading()).myPace).toEqual({ pagesPerDay: 50, books: 3 })
+    // Only while reading.
+    expect((await api<BookDetail>(alex, 'PUT', `/api/library/books/${current}/status`, { status: 'unread' })).body.myPace).toBeNull()
+  })
+})
+
 describe('ratings', () => {
   const rate = (user: TestUser, editionId: string, rating: unknown) => api<BookDetail>(user, 'PUT', `/api/library/books/${editionId}/rating`, { rating })
 
