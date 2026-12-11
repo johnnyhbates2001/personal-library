@@ -271,3 +271,84 @@ export async function authorCountries(authors: { key: string; olId: string | nul
   }
   return found
 }
+
+// ─── Where stories are set ───────────────────────────────────────────────────────
+
+export interface StorySetting {
+  /** ISO 3166-1 numeric country code. */
+  code: string
+  /** The country's English name. */
+  name: string
+  /** The place as Wikidata names it ("London"), or the country itself. */
+  place: string
+}
+
+/** Each place's country: the place itself when it's a country, else its country (P17). */
+const SETTING_FACTS = `
+  ?work wdt:P840 ?place .
+  ?place wdt:P17? ?c . ?c wdt:P299 ?iso .
+  OPTIONAL { ?c rdfs:label ?cName FILTER(LANG(?cName) = "en") }
+  OPTIONAL { ?place rdfs:label ?pName FILTER(LANG(?pName) IN ("en", "mul")) }`
+
+function addSetting(found: Map<string, StorySetting[]>, key: string, row: Binding) {
+  const code = row.iso?.value
+  const name = cleanText(row.cName?.value, 120)
+  if (!code || !/^\d{3}$/.test(code) || !name) return
+  const place = cleanText(row.pName?.value, 120) ?? name
+  if (/^Q\d+$/.test(place)) return
+  const list = found.get(key) ?? []
+  if (!list.some((s) => s.code === code && s.place === place)) list.push({ code, name, place })
+  found.set(key, list)
+}
+
+/**
+ * Where each work's story is set (Wikidata's "narrative location"), matched by Open
+ * Library work id, then by exact title and author surname for the rest. Fictional
+ * places with no country are left out. Works with no known setting aren't in the map.
+ */
+export async function storySettings(items: { key: string; olWorkId: string; title: string; author: string | null }[], ctx: ProviderContext): Promise<Map<string, StorySetting[]>> {
+  const found = new Map<string, StorySetting[]>()
+  const withId = items.filter((i) => OL_WORK.test(i.olWorkId))
+  if (withId.length) {
+    const keysByOl = new Map(withId.map((i) => [i.olWorkId, i.key]))
+    const rows = await sparql(
+      `SELECT ?ol ?iso ?cName ?pName WHERE {
+         VALUES ?ol { ${withId.map((i) => `"${i.olWorkId}"`).join(' ')} }
+         ?work wdt:P648 ?ol .
+         ${SETTING_FACTS}
+       }`,
+      ctx,
+    )
+    for (const row of rows) {
+      const key = keysByOl.get(row.ol?.value ?? '')
+      if (key) addSetting(found, key, row)
+    }
+  }
+
+  const wanted = new Map<string, { key: string; author: string }[]>()
+  for (const item of items) {
+    if (found.has(item.key)) continue
+    const author = surname(item.author)
+    const title = item.title.split(':')[0]!.trim()
+    if (!author || title.length < 2 || title.length > 200) continue
+    wanted.set(title, [...(wanted.get(title) ?? []), { key: item.key, author }])
+  }
+  if (wanted.size) {
+    const values = [...wanted.keys()].flatMap((t) => [`${literal(t)}@en`, `${literal(t)}@mul`]).join(' ')
+    const rows = await sparql(
+      `SELECT ?t ?an ?iso ?cName ?pName WHERE {
+         VALUES ?t { ${values} }
+         ?work rdfs:label ?t ; wdt:P50 ?author .
+         ?author rdfs:label ?an FILTER(LANG(?an) IN ("en", "mul"))
+         ${SETTING_FACTS}
+       }`,
+      ctx,
+    )
+    for (const row of rows) {
+      for (const want of wanted.get(row.t?.value ?? '') ?? []) {
+        if (surname(row.an?.value) === want.author) addSetting(found, want.key, row)
+      }
+    }
+  }
+  return found
+}

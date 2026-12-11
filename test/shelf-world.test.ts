@@ -246,7 +246,7 @@ describe('around the world', () => {
 
     // Another household can't peek, and sees nothing of ours.
     expect((await api(eve, 'GET', `/api/countries?scope=member:${alex.id}`)).status).toBe(400)
-    expect((await api<CountriesResponse>(eve, 'GET', '/api/countries?scope=shelf')).body).toEqual({ countries: [], unknown: 0, total: 0 })
+    expect((await api<CountriesResponse>(eve, 'GET', '/api/countries?scope=shelf')).body).toEqual({ basis: 'authors', countries: [], unknown: 0, total: 0, toRead: [] })
     expect((await api(alex, 'GET', '/api/countries?scope=planet')).status).toBe(400)
     expect(shortCountryName('Kingdom of the Netherlands')).toBe('Netherlands')
     expect(shortCountryName('Japan')).toBe('Japan')

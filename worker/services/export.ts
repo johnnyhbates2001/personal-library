@@ -15,7 +15,7 @@ const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOStrin
 export async function buildExport(env: Env, user: SessionUser): Promise<FolioExportV1> {
   const db = env.DB
   const household = await getHousehold(db, user.householdId)
-  const [copies, reading, upNext, wishlist, loans, tags] = await db.batch<Record<string, unknown>>([
+  const [copies, reading, upNext, wishlist, loans, tags, sessions] = await db.batch<Record<string, unknown>>([
       db
         .prepare('SELECT edition_id, owner_user_id, added_at, location, special_tags, special_note FROM library_items WHERE household_id = ? AND (owner_user_id = ? OR owner_user_id IS NULL) ORDER BY added_at')
         .bind(user.householdId, user.id),
@@ -34,10 +34,11 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
         )
         .bind(user.householdId, user.id),
       db.prepare(`SELECT t.edition_id, t.tag FROM book_tags t WHERE t.household_id = ?1 AND ${householdSeesBook('t', '?1')} ORDER BY t.tag COLLATE NOCASE`).bind(user.householdId),
+      db.prepare('SELECT edition_id, day, start_page, end_page, minutes FROM reading_sessions WHERE user_id = ? ORDER BY day, created_at').bind(user.id),
   ])
 
   const editionIds = new Set<string>()
-  for (const result of [copies, reading, upNext, wishlist, loans]) for (const row of result.results) editionIds.add(row.edition_id as string)
+  for (const result of [copies, reading, upNext, wishlist, loans, sessions]) for (const row of result.results) editionIds.add(row.edition_id as string)
 
   // Tags are the household's, so only those on books already in this export.
   const bookTags = new Map<string, string[]>()
@@ -108,6 +109,13 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
     upNext: upNext.results.map((r, index) => ({ book: r.edition_id as string, position: index + 1, addedAt: iso(r.added_at as number)! })),
     wishlist: wishlist.results.map((r) => ({ book: r.edition_id as string, addedAt: iso(r.added_at as number)!, anyEdition: r.any_edition === 1 })),
     tags: [...bookTags].map(([book, names]) => ({ book, tags: names })),
+    readingSessions: sessions.results.map((r) => ({
+      book: r.edition_id as string,
+      day: r.day as string,
+      startPage: (r.start_page as number | null) ?? null,
+      endPage: r.end_page as number,
+      minutes: (r.minutes as number | null) ?? null,
+    })),
     loans: loans.results.map((r) => ({ book: r.edition_id as string, borrower: r.borrower as string, lentAt: iso(r.lent_at as number)!, note: (r.note as string | null) ?? null })),
   }
 }

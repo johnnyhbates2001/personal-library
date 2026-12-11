@@ -19,13 +19,15 @@ import {
   handleSetCopySpecial,
   handleListLocations,
   handlePickNextRead,
+  handleLogSession,
+  handleDeleteSession,
 } from './routes/library'
 import { handleAddUpNext, handleGetUpNext, handleRemoveUpNext, handleReorderUpNext } from './routes/upNext'
 import { handleAddWishlist, handleAddWorkToWishlist, handleGetWishlist, handleMoveWishlistToLibrary, handleRemoveWishlist } from './routes/wishlist'
 import { handleGetWork, handleImportOpenLibraryEdition, handleImportTypicalEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
 import { handleExport } from './routes/export'
 import { handleImport } from './routes/import'
-import { handleGetCountries, handleGetStats, handleSetGoal } from './routes/stats'
+import { handleGetCountries, handleGetDna, handleGetStats, handleSetChallenge, handleSetGoal } from './routes/stats'
 import { handleLendCopy, handleListLoans, handleReturnLoan } from './routes/loans'
 import { handleDeleteTag, handleGetTag, handleListTags, handleRenameTag, handleSetBookTags } from './routes/tags'
 import { handleCountNewReleases, handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
@@ -46,6 +48,8 @@ router.put('/api/library/books/:editionId/status', handleSetStatus)
 router.put('/api/library/books/:editionId/rating', handleSetRating)
 router.put('/api/library/books/:editionId/progress', handleSetProgress)
 router.put('/api/library/books/:editionId/dates', handleSetReadingDates)
+router.post('/api/library/books/:editionId/sessions', handleLogSession)
+router.delete('/api/sessions/:sessionId', handleDeleteSession)
 router.get('/api/library/books/:editionId/series', handleGetSeries)
 router.get('/api/library/books/:editionId/related', handleGetRelated)
 router.put('/api/library/books/:editionId/tags', handleSetBookTags)
@@ -84,7 +88,9 @@ router.get('/api/export', handleExport)
 router.post('/api/import', handleImport)
 router.get('/api/stats', handleGetStats)
 router.put('/api/stats/goal', handleSetGoal)
+router.put('/api/stats/challenges', handleSetChallenge)
 router.get('/api/countries', handleGetCountries)
+router.get('/api/dna', handleGetDna)
 router.get('/api/loans', handleListLoans)
 router.post('/api/library/copies/:copyId/loans', handleLendCopy)
 router.post('/api/loans/:loanId/return', handleReturnLoan)

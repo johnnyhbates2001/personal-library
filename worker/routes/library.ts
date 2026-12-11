@@ -7,6 +7,7 @@ import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setProgress, 
 import { getSeriesForBook, maybeEnrich } from '../services/series'
 import { getRelatedBooks } from '../services/related'
 import { listLocations, pickNextRead, setCopyLocation, setCopySpecial } from '../services/shelf'
+import { deleteSession, logSession, parseDay, parseToday } from '../services/sessions'
 
 const PAGE_SIZE_MAX = 120
 
@@ -65,7 +66,7 @@ export const handleSetProgress = withAuth(async ({ request, env, params, user })
   if (page !== null && !(Number.isInteger(page) && (page as number) >= 0 && (page as number) <= 50_000)) {
     throw badRequest('page must be a whole number of pages, or null to clear it.')
   }
-  return json(await setProgress(env, user, requiredId(params.editionId, 'editionId'), page as number | null))
+  return json(await setProgress(env, user, requiredId(params.editionId, 'editionId'), page as number | null, parseToday(body.today)))
 })
 
 export const handleGetRelated = withAuth(async ({ env, params, user }) => json(await getRelatedBooks(env, user, requiredId(params.editionId, 'editionId'))))
@@ -75,7 +76,7 @@ export const handleGetSeries = withAuth(async ({ env, params, user }) => json(aw
 export const handleSetStatus = withAuth(async ({ request, env, params, user }) => {
   const body = await readJsonObject(request)
   const status = oneOf(body.status, 'status', READING_STATUSES)
-  return json(await setReadingStatus(env, user, requiredId(params.editionId, 'editionId'), status))
+  return json(await setReadingStatus(env, user, requiredId(params.editionId, 'editionId'), status, parseToday(body.today)))
 })
 
 export const handleSetRating = withAuth(async ({ request, env, params, user }) => {
@@ -185,4 +186,33 @@ export const handleSetReadingDates = withAuth(async ({ request, env, params, use
       finishedAt: readingDate(body.finishedAt, 'finishedAt'),
     }),
   )
+})
+
+// ─── Reading sessions ────────────────────────────────────────────────────────────
+
+function sessionPage(value: unknown, field: string): number {
+  if (!(Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 50_000)) throw badRequest(`${field} must be a whole number of pages.`)
+  return value as number
+}
+
+export const handleLogSession = withAuth(async ({ request, env, params, user }) => {
+  const body = await readJsonObject(request)
+  const editionId = requiredId(params.editionId, 'editionId')
+  const minutes = body.minutes ?? null
+  if (minutes !== null && !(Number.isInteger(minutes) && (minutes as number) >= 1 && (minutes as number) <= 1440)) {
+    throw badRequest('minutes must be a whole number from 1 to 1440, or null.')
+  }
+  await logSession(env, user, editionId, {
+    day: parseDay(body.day, 'day'),
+    startPage: body.startPage === undefined ? undefined : body.startPage === null ? null : sessionPage(body.startPage, 'startPage'),
+    endPage: sessionPage(body.endPage, 'endPage'),
+    minutes: minutes as number | null,
+    replaces: body.replaces === undefined || body.replaces === null ? undefined : requiredId(body.replaces, 'replaces'),
+  })
+  return json(await getBookDetail(env, user, editionId, { force: true }))
+})
+
+export const handleDeleteSession = withAuth(async ({ env, params, user }) => {
+  const editionId = await deleteSession(env, user, requiredId(params.sessionId, 'sessionId'))
+  return json(await getBookDetail(env, user, editionId, { force: true }))
 })

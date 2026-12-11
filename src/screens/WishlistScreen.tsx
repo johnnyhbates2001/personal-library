@@ -6,8 +6,10 @@ import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
 import { OwnerPicker } from '../components/OwnerPicker'
-import { Button, EmptyState, ErrorNotice, IconButton, PageHeader, PageSpinner, Sheet } from '../components/ui'
-import { BagIcon, CheckIcon, ChevronRightIcon, PlusIcon, SparkleIcon, WishlistIcon } from '../components/icons'
+import { Button, EmptyState, ErrorNotice, PageHeader, PageSpinner, Sheet } from '../components/ui'
+import { OwnerDot } from '../components/BookGrid'
+import { surname } from '../lib/spine'
+import { BagIcon, PlusIcon, WishlistIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { editionLine } from '../lib/format'
 import { BuyLinks } from '../components/BuyLinks'
@@ -23,17 +25,19 @@ export function WishlistScreen() {
     <main className="pb-tabbar">
       <PageHeader
         title="Wishlist"
-        subtitle={mine.length ? (mine.length === 1 ? 'One book to look out for' : `${mine.length} books to look out for`) : undefined}
+        lamp={false}
+        subtitle={mine.length ? (mine.length === 1 ? '1 book to look out for' : `${mine.length} books to look out for`) : undefined}
         actions={
           <>
             {mine.length > 0 && (
-              <button type="button" className="min-h-11 px-3 text-[17px] font-semibold text-accent" onClick={() => setEditing((v) => !v)}>
+              <button type="button" className="tap min-h-11 rounded-full bg-raised px-4 text-[15px] font-medium" onClick={() => setEditing((v) => !v)}>
                 {editing ? 'Done' : 'Edit'}
               </button>
             )}
-            <IconButton label="Add to wishlist" className="text-accent" onClick={() => navigate('/add?for=wishlist')}>
-              <PlusIcon />
-            </IconButton>
+            <button type="button" className="tap flex min-h-11 items-center gap-1.5 rounded-full bg-raised pr-4 pl-3 text-[15px]" onClick={() => navigate('/add?for=wishlist')}>
+              <PlusIcon className="size-[18px]" strokeWidth={2} />
+              Add
+            </button>
           </>
         }
       />
@@ -51,7 +55,7 @@ export function WishlistScreen() {
               action={<Button onClick={() => navigate('/add?for=wishlist')}>Find a book</Button>}
             />
           ) : (
-            <ul className="space-y-3 px-5">
+            <ul className="mt-5 space-y-2.5 px-5">
               {mine.map((entry) => (
                 <WishlistRow key={entry.id} entry={entry} editing={editing} onBuy={() => setBuying(entry)} />
               ))}
@@ -61,23 +65,28 @@ export function WishlistScreen() {
           <ForYouStrip />
 
           {wishlist.data?.others.map(({ member, entries }) => (
-            <section key={member.id} className="mt-10">
-              <h2 className="font-display px-5 text-[22px] font-medium">{member.displayName}’s wishlist</h2>
-              <p className="px-5 text-[14px] text-ink-muted">{entries.length ? 'Gift ideas, perhaps.' : 'Nothing on it yet.'}</p>
+            <section key={member.id} aria-labelledby={`wl-${member.id}`} className="mx-5 mt-[30px]">
+              <div className="flex items-center gap-2.5">
+                <OwnerDot userId={member.id} size="md" />
+                <div>
+                  <h2 id={`wl-${member.id}`} className="font-display text-[20px] leading-tight">
+                    {member.displayName}’s wishlist
+                  </h2>
+                  <p className="text-[13px] text-ink-muted">{entries.length ? 'Gift ideas, perhaps.' : 'Nothing on it yet.'}</p>
+                </div>
+              </div>
               {entries.length > 0 && (
-                <ul className="scroll-x mt-3 flex gap-4 px-5 pb-2">
+                <ul className="mt-3 border-t border-line">
                   {entries.map((entry) => (
-                    <li key={entry.id} className="w-[92px] shrink-0">
-                      <Link to={`/book/${entry.edition.id}`} className="tap block">
-                        <div className="relative">
-                          <BookCover title={entry.edition.title} authors={entry.edition.authors} coverUrl={entry.edition.coverUrl} />
-                          {entry.inLibrary && (
-                            <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent" title="Already on your shelf">
-                              <CheckIcon className="size-3.5" strokeWidth={2.6} />
-                            </span>
-                          )}
-                        </div>
-                        <p className="font-display mt-1.5 line-clamp-2 text-[14px] leading-tight">{entry.edition.title}</p>
+                    <li key={entry.id} className="border-b border-line">
+                      <Link to={`/book/${entry.edition.id}`} className="tap flex min-h-12 items-center justify-between gap-2.5 py-3 text-[15px]">
+                        <span className="min-w-0 truncate">
+                          {entry.edition.title}
+                          {entry.edition.authors && <span className="text-ink-muted"> · {surname(entry.edition.authors) ?? entry.edition.authors}</span>}
+                        </span>
+                        <span className={`shrink-0 text-[12px] ${entry.inLibrary ? 'text-good' : 'text-ink-muted'}`}>
+                          {entry.inLibrary ? 'On the shelf' : entry.anyEdition ? 'Any edition' : 'This edition'}
+                        </span>
                       </Link>
                     </li>
                   ))}
@@ -98,24 +107,23 @@ function ForYouStrip() {
   const picks = recs.data?.picks.slice(0, 8) ?? []
   if (!picks.length) return null
   return (
-    <section className="mt-10">
-      <div className="flex items-end justify-between px-5">
-        <div>
-          <h2 className="font-display flex items-center gap-2 text-[22px] font-medium">
-            For you <SparkleIcon className="size-5 text-accent" />
-          </h2>
-          <p className="text-[14px] text-ink-muted">Picked from what you’ve read and loved.</p>
-        </div>
-        <Link to="/discover" className="tap -mr-2 flex min-h-11 items-center gap-0.5 px-2 text-[15px] font-semibold text-accent">
-          See all <ChevronRightIcon className="size-4" />
+    <section aria-labelledby="fy-h" className="mt-[30px]">
+      <div className="flex items-baseline justify-between px-5">
+        <h2 id="fy-h" className="font-display text-[21px]">
+          For you
+        </h2>
+        <Link to="/discover" className="tap -my-3 flex min-h-11 items-center text-[14px] text-accent">
+          See all
         </Link>
       </div>
-      <ul className="scroll-x mt-3 flex gap-4 px-5 pb-2">
+      <p className="mx-5 mt-1 text-[13px] text-ink-muted">Picked from what you’ve read and loved</p>
+      <ul className="scroll-x flex gap-3 px-5 pt-3.5 pb-1">
         {picks.map((pick) => (
-          <li key={pick.workId} className="w-[92px] shrink-0">
+          <li key={pick.workId} className="w-[118px] shrink-0">
             <Link to={`/add/work/${pick.workId}`} className="tap block">
               <BookCover title={pick.title} authors={pick.authors} coverUrl={pick.coverUrl} />
-              <p className="font-display mt-1.5 line-clamp-2 text-[14px] leading-tight">{pick.title}</p>
+              <p className="font-display mt-2 line-clamp-2 text-[15px] leading-[1.2]">{pick.title}</p>
+              <p className="mt-0.5 line-clamp-2 text-[12px] text-ink-muted italic">{pick.reason}</p>
             </Link>
           </li>
         ))}
@@ -127,41 +135,46 @@ function ForYouStrip() {
 function WishlistRow({ entry, editing, onBuy }: { entry: WishlistEntry; editing: boolean; onBuy: () => void }) {
   const remove = useRemoveFromWishlist()
   const toast = useToast()
+  const [shops, setShops] = useState(false)
   const { edition } = entry
   const details = entry.anyEdition ? 'Any edition' : editionLine(edition)
   return (
-    <li className="anim-fade rounded-2xl bg-surface p-3 shadow-card">
-      <div className="flex items-center gap-3.5">
-        <Link to={`/book/${edition.id}`} className="flex min-w-0 flex-1 items-center gap-3.5">
-          <div className="w-[56px] shrink-0">
-            <BookCover title={edition.title} authors={edition.authors} coverUrl={edition.coverUrl} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="font-display line-clamp-2 text-[17px] leading-tight font-medium">{edition.title}</p>
-            {edition.authors && <p className="truncate text-[14px] text-ink-muted">{edition.authors}</p>}
-            {details && <p className="mt-0.5 truncate text-[12.5px] text-ink-faint">{details}</p>}
-          </div>
+    <li className="anim-rise rounded-[20px] bg-surface p-3.5">
+      <div className="flex gap-3.5">
+        <Link to={`/book/${edition.id}`} className="w-[58px] shrink-0" aria-label={edition.title}>
+          <BookCover title={edition.title} authors={edition.authors} coverUrl={edition.coverUrl} />
         </Link>
-      {editing ? (
-        <button
-          type="button"
-          className="tap min-h-11 shrink-0 rounded-full px-3 text-[15px] font-semibold text-danger"
-          onClick={() => remove.mutate(entry.id, { onSuccess: () => toast.show('Removed from wishlist'), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })}
-        >
-          Remove
-        </button>
-      ) : (
-        <button type="button" onClick={onBuy} className="tap flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-accent-tint px-3.5 text-[14px] font-semibold text-accent">
-          <BagIcon className="size-4.5" />
-          Bought it
-        </button>
-      )}
-      </div>
-      {!editing && !entry.inLibrary && (
-        <div className="mt-2.5 border-t border-line pt-2.5">
-          <BuyLinks compact book={{ title: edition.title, authors: edition.authors, isbn13: entry.anyEdition ? null : edition.isbn13 }} />
+        <div className="min-w-0 flex-1">
+          <Link to={`/book/${edition.id}`} className="font-display line-clamp-2 block text-[18px] leading-[1.15]">
+            {edition.title}
+          </Link>
+          <p className="mt-[3px] truncate text-[13px] text-ink-muted">{[edition.authors, details].filter(Boolean).join(' · ')}</p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {editing ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="bg-danger-tint !font-normal !text-danger"
+                onClick={() => remove.mutate(entry.id, { onSuccess: () => toast.show('Removed from wishlist'), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })}
+              >
+                Remove
+              </Button>
+            ) : (
+              <>
+                <Button size="sm" onClick={onBuy}>
+                  Bought it
+                </Button>
+                {!entry.inLibrary && (
+                  <Button size="sm" variant="secondary" className="!font-normal" aria-expanded={shops} onClick={() => setShops((v) => !v)}>
+                    Where to buy
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
         </div>
-      )}
+      </div>
+      {shops && !editing && <BuyLinks compact book={{ title: edition.title, authors: edition.authors, isbn13: entry.anyEdition ? null : edition.isbn13 }} />}
     </li>
   )
 }
@@ -191,13 +204,18 @@ function BuySheet({ entry, onClose }: { entry: WishlistEntry; onClose: () => voi
     )
 
   return (
-    <Sheet open onClose={onClose} title="Add to your library">
+    <Sheet open onClose={onClose} title="Bought it">
       <div className="space-y-4 pt-1 pb-3">
-        <p className="text-[15px] text-ink-muted">
-          <span className="font-display font-medium text-ink">{entry.edition.title}</span> will join your library as unread and leave your wishlist.
-        </p>
+        <div className="flex items-center gap-3.5">
+          <div className="w-14 shrink-0">
+            <BookCover title={entry.edition.title} authors={entry.edition.authors} coverUrl={entry.edition.coverUrl} />
+          </div>
+          <p className="text-[14px] leading-[1.45] text-ink-soft">
+            <em className="font-display text-ink">{entry.edition.title}</em> will join your library as unread and leave your wishlist.
+          </p>
+        </div>
         {entry.anyEdition && (
-          <div className="rounded-xl bg-sunken px-4 py-3 text-[15px]">
+          <div className="rounded-2xl bg-raised px-4 py-3 text-[15px]">
             <p>Which edition did you get?</p>
             <div className="mt-2 flex flex-wrap gap-x-4">
               <Link to="/scan" onClick={onClose} className="min-h-11 content-center font-semibold text-accent">
@@ -215,7 +233,7 @@ function BuySheet({ entry, onClose }: { entry: WishlistEntry; onClose: () => voi
         {others.length > 0 && <OwnerPicker value={owner} onChange={setOwner} />}
         {duplicate ? (
           <>
-            <p className="rounded-xl bg-sunken px-4 py-3 text-[15px]">Someone in your household already owns this book. Add a second copy?</p>
+            <p className="rounded-2xl bg-raised px-4 py-3 text-[15px]">Someone in your household already owns this book. Add a second copy?</p>
             <Button size="lg" className="w-full" busy={move.isPending} onClick={() => buy(true)}>
               Yes, add another copy
             </Button>

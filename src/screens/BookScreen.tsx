@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { MAX_RATING, SPECIAL_TAG_LABEL, SPECIAL_TAGS, type BookDetail, type Copy, type ReadingPace, type SpecialCopy, type SpecialTag, type EditableEditionFields, type OwnerChoice, type ReadingStatus } from '../../shared/api'
 import {
@@ -28,12 +28,15 @@ import { BookTags } from '../components/BookTags'
 import { RelatedBooks } from '../components/RelatedBooks'
 import { OwnerDot } from '../components/BookGrid'
 import { Button, Chip, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
-import { BagIcon, CheckIcon, ChevronRightIcon, PencilIcon, PinIcon, RosetteIcon, PlusIcon, StarIcon, TrashIcon, UpNextIcon } from '../components/icons'
+import { useSpineColour } from '../lib/useSpineColour'
+import { CLOTH, hash } from '../lib/cloth'
+import { BagIcon, CheckIcon, HandoffIcon, PencilIcon, PeopleIcon, PinIcon, RosetteIcon, PlusIcon, StarIcon, TrashIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { formatDate, languageName, STATUS_LABEL, timeSince } from '../lib/format'
 import { OwnerPicker } from '../components/OwnerPicker'
 import { LocationField } from '../components/LocationField'
 import { BuyLinks } from '../components/BuyLinks'
+import { ReadingSessions } from '../components/ReadingSessions'
 
 export function BookScreen() {
   const { editionId = '' } = useParams()
@@ -100,64 +103,78 @@ function BookView({ book }: { book: BookDetail }) {
       <NavBar
         right={
           owned && (
-            <IconButton label="Edit details" onClick={() => setEditing(true)} className="text-accent">
+            <IconButton raised label="Edit details" onClick={() => setEditing(true)} className="glass-raised">
               <PencilIcon />
             </IconButton>
           )
         }
       />
 
-      {/* Hero */}
-      <section className="relative overflow-hidden px-6 pt-2 pb-6 text-center">
-        <div className="anim-rise mx-auto w-[46%] max-w-[210px] min-w-[150px]">
+      {/* Hero: the cover, lit from behind in its own colour. */}
+      <section className="relative isolate -mt-14 flex flex-col items-center overflow-x-clip px-6 pt-16 text-center">
+        <CoverGlow coverUrl={edition.coverUrl} title={edition.title} />
+        <div className="anim-lift w-[172px] [&>div]:shadow-[inset_6px_0_0_rgb(0_0_0/0.2),0_40px_60px_-20px_rgb(0_0_0/0.9)]">
           <BookCover title={edition.title} authors={edition.authors} coverUrl={edition.coverUrl} size="L" eager />
         </div>
-        <h1 className="font-display anim-rise mt-6 text-[28px] leading-[1.12] font-medium tracking-tight text-balance">{edition.title}</h1>
-        {edition.subtitle && <p className="font-display mt-1.5 text-[18px] text-ink-muted italic text-balance">{edition.subtitle}</p>}
-        {edition.authors && <p className="mt-2.5 text-[16px] font-medium">{edition.authors}</p>}
+        <h1 className="font-display anim-rise mt-7 text-[32px] leading-[1.08] font-[350] tracking-[-0.01em] text-balance">{edition.title}</h1>
+        {edition.subtitle && <p className="font-display mt-1.5 text-[17px] text-ink-muted italic text-balance">{edition.subtitle}</p>}
+        {edition.authors && <p className="mt-2 text-[15px] text-ink-soft">{edition.authors}</p>}
         {edition.series && (
-          <p className="mt-1.5 text-[15px] text-ink-muted">
+          <a href="#series" className="font-display mt-1.5 min-h-6 text-[15px] text-accent italic">
             {edition.seriesNumber ? `Book ${edition.seriesNumber} of ` : 'Part of '}
-            <span className="font-display italic">{edition.series}</span>
-          </p>
+            {edition.series}
+          </a>
         )}
       </section>
 
-      <section className="space-y-3 px-5">
-          {!owned && (
-            <p className="text-center text-[14px] text-ink-muted">
-              {myStatus === 'unread' && myRating === null ? 'Not on your shelf. Read it somewhere else?' : 'Not on your shelf · in your reading history'}
-            </p>
-          )}
-          <Segmented<ReadingStatus>
-            label="Your reading status"
-            value={myStatus}
-            onChange={changeStatus}
-            options={(['unread', 'reading', 'read'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
-          />
-          {(myStatus === 'read' || myRating !== null) && (
-            <div className="anim-fade flex flex-col items-center pt-1">
-              <StarRating
-                value={myRating}
-                // Tapping your current rating again clears it.
-                onChange={(rating) =>
-                  setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
-                }
-              />
-              <p className="text-[13px] text-ink-faint">
-                {myRating ? RATING_WORDS[myRating] : 'How did you like it?'}
-              </p>
-            </div>
-          )}
-          {mine && myStatus !== 'unread' && <ReadingDates book={book} startedAt={mine.startedAt} finishedAt={mine.finishedAt} read={myStatus === 'read'} />}
-          {myStatus === 'reading' && <ProgressPanel book={book} page={mine?.progressPage ?? null} startedAt={mine?.startedAt ?? null} />}
-          {owned && (
-          <Button
-            variant={inMyUpNext ? 'secondary' : 'primary'}
-            size="lg"
-            className="w-full"
-            busy={toggleUpNext.isPending}
-            icon={inMyUpNext ? <CheckIcon /> : <UpNextIcon />}
+      <section aria-label="Your reading" className="mx-5 mt-7">
+        {!owned && (
+          <p className="mb-3 text-center text-[13px] text-ink-muted">
+            {myStatus === 'unread' && myRating === null ? 'Not on your shelf. Read it somewhere else?' : 'Not on your shelf · in your reading history'}
+          </p>
+        )}
+        <Segmented<ReadingStatus>
+          label="Your status"
+          tone="accent"
+          value={myStatus}
+          onChange={changeStatus}
+          options={(['unread', 'reading', 'read'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
+        />
+
+        {myStatus === 'reading' && (
+          <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
+            <ProgressPanel book={book} page={mine?.progressPage ?? null} startedAt={mine?.startedAt ?? null} />
+            <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={null} read={false} />
+            <ReadingSessions book={book} reading />
+          </div>
+        )}
+        {myStatus === 'read' && (
+          <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px] text-center">
+            <StarRating
+              value={myRating}
+              // Tapping your current rating again clears it.
+              onChange={(rating) => setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })}
+            />
+            <p className="font-display mt-1.5 text-[17px] text-accent italic">{myRating ? RATING_WORDS[myRating] : 'How did you like it?'}</p>
+            <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={mine?.finishedAt ?? null} read />
+            <ReadingSessions book={book} reading={false} />
+          </div>
+        )}
+        {myStatus === 'unread' && myRating !== null && (
+          <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px]">
+            <StarRating value={myRating} onChange={(rating) => setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })} />
+            <p className="font-display mt-1.5 text-[17px] text-accent italic">{RATING_WORDS[myRating]}</p>
+          </div>
+        )}
+        {myStatus === 'unread' && myRating === null && owned && (
+          <p className="anim-fade mx-1 mt-3.5 text-[13px] text-ink-muted">Not started. Choose Reading when you open it and Folio will note the date.</p>
+        )}
+
+        {owned && (
+          <button
+            type="button"
+            aria-pressed={inMyUpNext}
+            disabled={toggleUpNext.isPending}
             onClick={() =>
               toggleUpNext.mutate(
                 { editionId: edition.id, add: !inMyUpNext },
@@ -167,52 +184,64 @@ function BookView({ book }: { book: BookDetail }) {
                 },
               )
             }
+            className="tap mt-3 flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-line px-4 text-left disabled:opacity-60"
           >
-            {inMyUpNext ? 'In your Up Next' : 'Add to Up Next'}
-          </Button>
-          )}
-          {housemateReaders.length > 0 && (
-            <p className="pt-1 text-center text-[14px] text-ink-muted">
-              {housemateReaders.map((r, i) => (
-                <span key={r.userId}>
-                  {i > 0 && ' · '}
-                  {nameOf(r.userId)} {r.status === 'read' ? 'has read this' : r.status === 'reading' ? 'is reading this' : ''}
-                  {r.rating ? (
-                    <>
-                      {r.status !== 'unread' && ' and '}rated it <Stars value={r.rating} />
-                    </>
-                  ) : null}
-                </span>
-              ))}
+            <span className={`flex size-[26px] shrink-0 items-center justify-center rounded-full transition-colors ${inMyUpNext ? 'bg-accent text-accent-ink' : 'border border-line-strong text-ink-muted'}`}>
+              {inMyUpNext ? <CheckIcon className="size-3.5" strokeWidth={3} /> : <PlusIcon className="size-3.5" strokeWidth={2.4} />}
+            </span>
+            <span className="flex-1 text-[15px]">{inMyUpNext ? 'In your Up Next' : 'Add to your Up Next'}</span>
+            {inMyUpNext && <span className="text-[13px] text-ink-muted">Remove</span>}
+          </button>
+        )}
+
+        {housemateReaders.map((r) => (
+          <div key={r.userId} className="mt-3 flex items-center gap-3 px-1">
+            <OwnerDot userId={r.userId} size="md" />
+            <p className="text-[14px] text-ink-soft">
+              {nameOf(r.userId)} {r.status === 'read' ? 'has read this' : r.status === 'reading' ? 'is reading this' : ''}
+              {r.rating ? (
+                <>
+                  {r.status !== 'unread' && ' and '}rated it <Stars value={r.rating} />
+                </>
+              ) : null}
             </p>
-          )}
-        </section>
+          </div>
+        ))}
+      </section>
       {!owned && <NotOwnedPanel book={book} />}
       {!owned && <BuyLinks book={{ title: edition.title, authors: edition.authors, isbn13: edition.isbn13 }} />}
 
       {owned && (
-        <section className="mx-5 mt-6">
-          <button type="button" onClick={() => setManagingCopies(true)} className="tap flex min-h-14 w-full items-center gap-3 rounded-2xl bg-surface px-4 py-3 text-left shadow-card">
-            <span className="flex -space-x-1.5">
-              {book.copies.map((c) => (
-                <OwnerDot key={c.id} userId={c.ownerUserId} size="md" />
+        <section aria-labelledby="copy-h" className="mx-5 mt-[30px] rounded-[20px] bg-surface p-[18px]">
+          <div className="flex items-center justify-between">
+            <h2 id="copy-h" className="eyebrow">
+              {others.length ? 'On our shelf' : 'On your shelf'}
+            </h2>
+            <button type="button" onClick={() => setManagingCopies(true)} className="tap -my-2 min-h-11 text-[13px] text-accent">
+              {book.copies.length > 1 ? 'Manage copies' : 'Manage copy'}
+            </button>
+          </div>
+          <dl className="mt-3 grid grid-cols-[24px_1fr] items-start gap-x-2.5 gap-y-3 text-[15px]">
+            <dt aria-label="Owner" className="pt-px text-ink-muted">
+              <PeopleIcon className="size-5" strokeWidth={1.6} />
+            </dt>
+            <dd>{ownershipSummary(book.copies, nameOf)}</dd>
+            {book.copies
+              .filter((c) => c.loan)
+              .map((c) => (
+                <Fragment key={c.id}>
+                  <dt aria-label="Lent out" className="pt-px text-accent">
+                    <HandoffIcon className="size-5" strokeWidth={1.6} />
+                  </dt>
+                  <dd className="text-accent">
+                    Lent to {c.loan!.borrower}
+                    <span className="text-ink-muted"> · {timeSince(c.loan!.lentAt) === 'today' ? 'today' : `${timeSince(c.loan!.lentAt)} ago`}</span>
+                  </dd>
+                </Fragment>
               ))}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-semibold tracking-wide text-ink-faint uppercase">{others.length ? 'Belongs to' : 'Your copy'}</span>
-              <span className="block truncate text-[16px] font-medium">{ownershipSummary(book.copies, nameOf)}</span>
-              {book.copies
-                .filter((c) => c.loan)
-                .map((c) => (
-                  <span key={c.id} className="block truncate text-[14px] font-medium text-accent">
-                    Lent to {c.loan!.borrower} · {timeSince(c.loan!.lentAt) === 'today' ? 'today' : `${timeSince(c.loan!.lentAt)} ago`}
-                  </span>
-                ))}
-              <CopyPlaces copies={book.copies} nameOf={nameOf} />
-              <CopySpecials copies={book.copies} nameOf={nameOf} />
-            </span>
-            <ChevronRightIcon className="size-5 text-ink-faint" />
-          </button>
+            <CopyPlaces copies={book.copies} nameOf={nameOf} />
+            <CopySpecials copies={book.copies} nameOf={nameOf} />
+          </dl>
         </section>
       )}
 
@@ -226,9 +255,9 @@ function BookView({ book }: { book: BookDetail }) {
       {removable.length > 0 && (
         <section className="mx-5 mt-8">
           <Button
-            variant="secondary"
+            variant="ghost"
             size="lg"
-            className="w-full !text-danger"
+            className="w-full bg-danger-tint !font-normal !text-danger"
             icon={<TrashIcon />}
             // One copy you can remove: straight to the confirmation. Several: choose which.
             onClick={() => (removable.length === 1 ? setRemoving(removable[0]) : setManagingCopies(true))}
@@ -268,16 +297,18 @@ const fromDateInput = (value: string) => {
   return value ? new Date(y!, m! - 1, d!, 12).getTime() : null
 }
 
-/** "Started 3 Dec · Finished 9 Dec", with a way to fix them (e.g. for a book read years ago). */
+/** "Started 3 Dec · Finished 9 Dec · Edit", with a way to fix them (e.g. for a book read years ago). */
 function ReadingDates({ book, startedAt, finishedAt, read }: { book: BookDetail; startedAt: number | null; finishedAt: number | null; read: boolean }) {
   const [editing, setEditing] = useState(false)
   const parts = [startedAt && `Started ${formatDate(startedAt)}`, read && finishedAt && `Finished ${formatDate(finishedAt)}`].filter(Boolean)
   return (
     <>
-      <button type="button" onClick={() => setEditing(true)} className="tap -mt-1 flex min-h-11 w-full items-center justify-center gap-1.5 text-[14px] text-ink-muted">
-        {parts.length ? parts.join(' · ') : 'When did you start?'}
-        <PencilIcon className="size-4 text-accent" aria-label="Change dates" />
-      </button>
+      <p className="mt-2.5 text-[12px] text-ink-faint">
+        {parts.length ? `${parts.join(' · ')} · ` : ''}
+        <button type="button" onClick={() => setEditing(true)} className="-my-3 min-h-11 text-accent">
+          {parts.length ? (read ? 'Edit' : 'Edit dates') : 'When did you start?'}
+        </button>
+      </p>
       {editing && <DatesSheet book={book} startedAt={startedAt} finishedAt={finishedAt} read={read} onClose={() => setEditing(false)} />}
     </>
   )
@@ -327,10 +358,11 @@ function finishEstimate(pace: ReadingPace | null, total: number | null, page: nu
   const finish = page !== null ? Date.now() + (Math.max(0, total - page) / pace.pagesPerDay) * day : (startedAt ?? Date.now()) + (total / pace.pagesPerDay) * day
   const days = Math.round((finish - Date.now()) / day)
   const when = days <= 0 ? 'any day now' : days === 1 ? 'tomorrow' : days < 7 ? `in ${days} days` : `around ${formatDate(finish)}`
-  return `At your usual ${Math.round(pace.pagesPerDay)} pages a day, you’ll finish ${when}.`
+  const rate = `${Math.round(pace.pagesPerDay)} ${Math.round(pace.pagesPerDay) === 1 ? 'page' : 'pages'} a day`
+  return pace.basis === 'sessions' ? `At your recent ${rate}, you’ll finish ${when}.` : `At your usual ${rate}, you’ll finish ${when}.`
 }
 
-/** Optional: the page you're on. A quiet link until you use it. */
+/** The page you're on, with quick nudges forward, and when you'll likely finish. */
 function ProgressPanel({ book, page, startedAt }: { book: BookDetail; page: number | null; startedAt: number | null }) {
   const { me } = useMe()
   const toast = useToast()
@@ -339,44 +371,53 @@ function ProgressPanel({ book, page, startedAt }: { book: BookDetail; page: numb
   const total = book.edition.pageCount
   const share = page !== null && total ? Math.min(1, page / total) : null
   const estimate = finishEstimate(book.myPace, total, page, startedAt)
+  const save = (next: number | null) =>
+    setProgress.mutate(next, { onSuccess: () => setEditing(false), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
 
   return (
     <>
-      {estimate && <p className="text-center text-[14px] text-ink-muted">{estimate}</p>}
       {page === null ? (
-        <button type="button" className="min-h-11 w-full text-center text-[15px] font-semibold text-accent" onClick={() => setEditing(true)}>
-          Track your page (optional)
-        </button>
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-display text-[22px]">Reading</p>
+          <Button variant="solid" size="sm" onClick={() => setEditing(true)}>
+            Track your page
+          </Button>
+        </div>
       ) : (
-        <button type="button" onClick={() => setEditing(true)} className="tap block w-full rounded-2xl bg-surface px-4 py-3 text-left shadow-card" aria-label={`On page ${page}${total ? ` of ${total}` : ''}. Change`}>
-          <span className="flex items-baseline justify-between gap-3">
-            <span className="text-[15px] font-medium">
+        <>
+          <div className="flex items-baseline justify-between">
+            <p className="font-display text-[22px]">
               Page {page.toLocaleString()}
-              {total ? <span className="text-ink-muted"> of {total.toLocaleString()}</span> : null}
-            </span>
-            {share !== null && <span className="text-[14px] text-ink-muted">{Math.round(share * 100)}%</span>}
-          </span>
+              {total ? <span className="text-[15px] text-ink-muted"> of {total.toLocaleString()}</span> : null}
+            </p>
+            {share !== null && <p className="text-[13px] font-semibold text-accent">{Math.round(share * 100)}%</p>}
+          </div>
           {share !== null && (
-            <span className="mt-2 block h-2 overflow-hidden rounded-full bg-accent-tint" aria-hidden="true">
-              <span className="block h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${share * 100}%` }} />
-            </span>
+            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
+              <div className="h-full rounded-full bg-accent transition-[width] duration-[600ms] ease-[var(--ease-out-soft)]" style={{ width: `${share * 100}%` }} />
+            </div>
           )}
-        </button>
+          <div className="mt-3.5 flex gap-2">
+            {[10, 25, 50].map((n) => (
+              <button
+                key={n}
+                type="button"
+                disabled={setProgress.isPending}
+                aria-label={`Add ${n} pages`}
+                onClick={() => save(total ? Math.min(total, page + n) : page + n)}
+                className="tap h-11 flex-1 rounded-xl border border-line-strong text-[14px] font-medium"
+              >
+                +{n}
+              </button>
+            ))}
+            <button type="button" onClick={() => setEditing(true)} className="tap h-11 flex-[1.3] rounded-xl bg-ink text-[14px] font-semibold text-paper">
+              Set page
+            </button>
+          </div>
+        </>
       )}
-      {editing && (
-        <PageSheet
-          initial={page}
-          total={total}
-          busy={setProgress.isPending}
-          onClose={() => setEditing(false)}
-          onSave={(next) =>
-            setProgress.mutate(next, {
-              onSuccess: () => setEditing(false),
-              onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-            })
-          }
-        />
-      )}
+      {estimate && <p className="mt-3.5 text-[13px] leading-[1.45] text-ink-soft">{estimate}</p>}
+      {editing && <PageSheet initial={page} total={total} busy={setProgress.isPending} onClose={() => setEditing(false)} onSave={save} />}
     </>
   )
 }
@@ -385,30 +426,48 @@ function PageSheet({ initial, total, busy, onClose, onSave }: { initial: number 
   const [value, setValue] = useState(initial === null ? '' : String(initial))
   const page = Number(value)
   const valid = value !== '' && Number.isInteger(page) && page >= 0 && page <= 50_000
+  const share = valid && total ? Math.min(1, page / total) : 0
+  const left = valid && total ? Math.max(0, total - page) : null
   return (
-    <Sheet open onClose={onClose} title="What page are you on?">
+    <Sheet open onClose={onClose} title="Which page are you on?">
       <form
-        className="space-y-4 pt-1 pb-4"
+        className="pt-3 pb-2"
         onSubmit={(e) => {
           e.preventDefault()
           if (valid) onSave(page)
         }}
       >
-        <TextField label={total ? `Page (of ${total.toLocaleString()})` : 'Page'} inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))} autoFocus />
-        {initial !== null && (
-          <div className="flex flex-wrap gap-2">
-            {[10, 25, 50].map((n) => (
-              <button key={n} type="button" className="tap min-h-9 rounded-full bg-sunken px-3.5 text-[14px] font-medium" onClick={() => setValue(String((Number(value) || 0) + n))}>
-                +{n}
-              </button>
-            ))}
-          </div>
-        )}
-        <Button type="submit" size="lg" className="w-full" disabled={!valid} busy={busy}>
-          Save
+        <label className="flex items-baseline justify-center gap-2.5">
+          <span className="sr-only">Page number</span>
+          <input
+            inputMode="numeric"
+            value={value}
+            onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))}
+            autoFocus
+            className="font-display w-[170px] border-b-2 border-accent bg-transparent pb-1 text-center !text-[72px] leading-none font-light outline-none"
+          />
+          {total ? <span className="text-[17px] text-ink-muted">of {total.toLocaleString()}</span> : null}
+        </label>
+        {total ? (
+          <>
+            <div className="mt-5 h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
+              <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${share * 100}%` }} />
+            </div>
+            <p className="mt-2.5 text-center text-[14px] text-ink-soft">{left === null ? '\u00a0' : left === 0 ? 'The last page!' : `${left.toLocaleString()} pages to go`}</p>
+          </>
+        ) : null}
+        <div className="mt-[18px] flex gap-2">
+          {[10, 25, 50].map((n) => (
+            <button key={n} type="button" className="tap h-[52px] flex-1 rounded-2xl border border-line-strong text-[16px] font-medium" onClick={() => setValue(String((Number(value) || 0) + n))}>
+              +{n}
+            </button>
+          ))}
+        </div>
+        <Button type="submit" size="lg" className="mt-3 w-full" disabled={!valid} busy={busy}>
+          {valid ? `Save page ${page.toLocaleString()}` : 'Save'}
         </Button>
         {initial !== null && (
-          <Button variant="ghost" className="w-full" onClick={() => onSave(null)} disabled={busy}>
+          <Button variant="ghost" className="mt-1.5 w-full !font-normal !text-ink-muted" onClick={() => onSave(null)} disabled={busy}>
             Stop tracking pages
           </Button>
         )}
@@ -425,31 +484,27 @@ function SeriesStrip({ editionId }: { editionId: string }) {
   const books = series.data?.books ?? []
   if (books.length < 2) return null
   return (
-    <section className="mt-7">
-      <h2 className="px-5 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">In this series</h2>
-      <ul className="scroll-x mt-2 flex gap-3.5 px-5 pt-1 pb-2">
+    <section id="series" aria-labelledby="series-h" className="mt-[30px] scroll-mt-20">
+      <h2 id="series-h" className="font-display px-5 text-[20px]">
+        In this series
+      </h2>
+      <ul className="scroll-x mt-1 flex gap-3 px-5 pt-3.5 pb-1">
         {books.map((b, i) => {
           const here = b.editionId === editionId
+          const inFolio = b.owned || !!b.editionId
           const to = b.editionId ? `/book/${b.editionId}` : b.workId ? `/add/work/${b.workId}` : `/add?q=${encodeURIComponent(b.title)}`
-          const label = [
-            b.position && `Book ${b.position}`,
-            b.title,
-            here ? 'this book' : b.myStatus === 'read' ? 'read' : b.myStatus === 'reading' ? 'reading' : b.owned ? 'on your shelf' : b.editionId ? 'in your household' : 'not in Folio',
-          ]
-            .filter(Boolean)
-            .join(', ')
+          const mark = here ? 'This book' : b.myStatus === 'read' ? 'Read' : b.myStatus === 'reading' ? 'Reading' : b.owned ? 'On your shelf' : b.editionId ? 'In your household' : 'Not in Folio'
+          const label = [b.position && `Book ${b.position}`, b.title, mark].filter(Boolean).join(', ')
           const inner = (
             <>
-              <div className={`relative ${here ? 'rounded-[6px] ring-2 ring-accent ring-offset-2 ring-offset-paper' : ''} ${!b.owned && !b.editionId ? 'opacity-60' : ''}`}>
+              <div className={`relative ${here ? 'rounded-[4px_8px_8px_4px] outline-2 outline-offset-[3px] outline-accent' : ''} ${inFolio ? '' : 'opacity-50'}`}>
                 <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
-                {b.myStatus === 'read' && (
-                  <span className="absolute top-1 right-1 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent shadow-card">
-                    <CheckIcon className="size-3.5" strokeWidth={2.6} />
-                  </span>
-                )}
               </div>
-              <p className="mt-1.5 text-[12px] font-semibold text-ink-faint">{b.position ? `Book ${b.position}` : '\u00a0'}</p>
-              <p className="font-display line-clamp-2 text-[13px] leading-tight">{b.title}</p>
+              <p className={`mt-1.5 line-clamp-2 text-[12px] leading-tight ${inFolio ? '' : 'opacity-50'}`}>{b.title}</p>
+              <p className={`mt-0.5 text-[11px] ${here ? 'text-accent' : 'text-ink-muted'} ${inFolio ? '' : 'opacity-60'}`}>
+                {b.position && !here ? `${b.position} · ` : ''}
+                {mark}
+              </p>
             </>
           )
           return (
@@ -475,7 +530,7 @@ const RATING_WORDS: Record<number, string> = { 1: 'Didn’t like it', 2: 'It was
 
 function StarRating({ value, onChange }: { value: number | null; onChange: (rating: number) => void }) {
   return (
-    <div role="group" aria-label="Your rating" className="flex">
+    <div role="group" aria-label="Your rating" className="flex gap-1.5">
       {Array.from({ length: MAX_RATING }, (_, i) => i + 1).map((n) => {
         const filled = value !== null && n <= value
         return (
@@ -485,9 +540,9 @@ function StarRating({ value, onChange }: { value: number | null; onChange: (rati
             aria-label={`${n} star${n === 1 ? '' : 's'}${n === value ? ' (tap to clear)' : ''}`}
             aria-pressed={n === value}
             onClick={() => onChange(n)}
-            className={`tap flex size-11 items-center justify-center ${filled ? 'text-brass' : 'text-ink-faint'}`}
+            className="tap flex size-11 items-center justify-center text-accent"
           >
-            <StarIcon filled={filled} className="size-7" />
+            <StarIcon filled={filled} className="size-[30px]" strokeWidth={1.4} />
           </button>
         )
       })}
@@ -498,7 +553,7 @@ function StarRating({ value, onChange }: { value: number | null; onChange: (rati
 /** A small read-only row of stars, e.g. for a housemate's rating. */
 function Stars({ value }: { value: number }) {
   return (
-    <span className="inline-flex translate-y-[2px] text-brass" role="img" aria-label={`${value} out of ${MAX_RATING} stars`}>
+    <span className="inline-flex translate-y-[2px] text-accent" role="img" aria-label={`${value} out of ${MAX_RATING} stars`}>
       {Array.from({ length: MAX_RATING }, (_, i) => (
         <StarIcon key={i} filled={i < value} className={`size-3.5 ${i < value ? '' : 'text-ink-faint'}`} />
       ))}
@@ -506,10 +561,18 @@ function Stars({ value }: { value: number }) {
   )
 }
 
-function ownershipSummary(copies: Copy[], nameOf: (id: string | null) => string): string {
+function ownershipSummary(copies: Copy[], nameOf: (id: string | null) => string): ReactNode {
   if (copies.length === 1) {
     const owner = copies[0].ownerUserId
-    return owner === null ? 'Both of you (Ours)' : nameOf(owner)
+    return owner === null ? (
+      <>
+        Ours <span className="text-ink-muted">· both of you</span>
+      </>
+    ) : nameOf(owner) === 'You' ? (
+      'Yours'
+    ) : (
+      `${nameOf(owner)}’s`
+    )
   }
   return `${copies.length} copies: ${copies.map((c) => (c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId))).join(', ')}`
 }
@@ -526,7 +589,7 @@ function NotOwnedPanel({ book }: { book: BookDetail }) {
   if (!myItem && !wishers.length) return <AddOwnedCopy book={book} />
 
   return (
-    <section className="mx-5 mt-5 space-y-3 rounded-2xl bg-surface p-4 shadow-card">
+    <section className="mx-5 mt-5 space-y-3 rounded-[20px] bg-surface p-4">
       <p className="text-center text-[15px] text-ink-muted">
         {myItem ? 'On your wishlist' : ''}
         {myItem && wishers.length ? ' · ' : ''}
@@ -574,7 +637,7 @@ function AddOwnedCopy({ book }: { book: BookDetail }) {
     )
   }
   return (
-    <section className="mx-5 mt-4 space-y-3 rounded-2xl bg-surface p-4 shadow-card">
+    <section className="mx-5 mt-4 space-y-3 rounded-[20px] bg-surface p-4">
       <p className="text-[15px] font-medium">Whose copy is it?</p>
       <OwnerPicker value={owner} onChange={setOwner} />
       <Button
@@ -614,7 +677,7 @@ function Details({ book }: { book: BookDetail }) {
     <>
       {edition.description && (
         <section className="mx-5 mt-8">
-          <h2 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">About this book</h2>
+          <h2 className="mb-2 eyebrow">About this book</h2>
           <p className={`font-display text-[17px] leading-relaxed whitespace-pre-line ${long && !expanded ? 'line-clamp-6' : ''}`}>{edition.description}</p>
           {long && (
             <button type="button" className="mt-1 min-h-11 text-[15px] font-semibold text-accent" onClick={() => setExpanded((v) => !v)}>
@@ -626,8 +689,8 @@ function Details({ book }: { book: BookDetail }) {
 
       {visible.length > 0 && (
         <section className="mx-5 mt-7">
-          <h2 className="mb-2 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">This edition</h2>
-          <dl className="divide-y divide-line rounded-2xl bg-surface px-4 shadow-card">
+          <h2 className="mb-2 eyebrow">This edition</h2>
+          <dl className="divide-y divide-line rounded-[20px] bg-surface px-4">
             {visible.map(([label, value, field]) => (
               <div key={label} className="flex min-h-12 items-center justify-between gap-4 py-3">
                 <dt className="text-[15px] text-ink-muted">{label}</dt>
@@ -653,82 +716,191 @@ function canManageCopy(copy: Copy, myId: string) {
 }
 
 function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open: boolean; onClose: () => void; onRemove: (copy: Copy) => void }) {
-  const { me, others, nameOf } = useMe()
-  const toast = useToast()
-  const changeOwner = useChangeOwner(book.edition.id)
-  const canEdit = (c: Copy) => canManageCopy(c, me.id)
+  const { me, others } = useMe()
+  const [lending, setLending] = useState<Copy | null>(null)
+  const n = book.copies.length
 
   return (
-    <Sheet open={open} onClose={onClose} title={book.copies.length > 1 ? 'Your copies' : 'Who owns this book?'}>
-      <div className="space-y-4 pt-1 pb-4">
-        {book.copies.map((copy) => (
-          <div key={copy.id} className="rounded-2xl bg-surface p-4 shadow-card">
-            {canEdit(copy) && others.length > 0 ? (
-              <OwnerPicker
-                value={copy.ownerUserId === null ? 'ours' : copy.ownerUserId === me.id ? 'me' : `member:${copy.ownerUserId}`}
-                onChange={(owner) =>
-                  changeOwner.mutate({ copyId: copy.id, owner }, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
-                }
-              />
-            ) : (
-              <p className="text-[16px] font-medium">{copy.ownerUserId === null ? 'Both of you' : `${nameOf(copy.ownerUserId)}’s copy`}</p>
-            )}
-            {!copy.loan && <LocationControls book={book} copy={copy} />}
-            <SpecialControls book={book} copy={copy} />
-            <LoanControls book={book} copy={copy} />
-            <div className="mt-3 flex items-center justify-between">
-              <span className="text-[13px] text-ink-faint">Added {formatDate(copy.addedAt)}</span>
-              {canEdit(copy) ? (
-                <Button variant="quiet-danger" className="-mr-3" onClick={() => onRemove(copy)}>
-                  Remove
-                </Button>
-              ) : (
-                <span className="text-[13px] text-ink-faint">Only {nameOf(copy.ownerUserId)} can change this</span>
-              )}
-            </div>
-          </div>
-        ))}
+    <Sheet open={open} onClose={onClose} label={n > 1 ? 'Our copies' : 'This copy'}>
+      <div className="pb-4">
+        <div className="-mt-2 -ml-1 flex">
+          <button type="button" onClick={onClose} className="tap h-11 px-1 text-[15px] text-ink-muted">
+            Close
+          </button>
+        </div>
+        <h2 className="font-display mt-1 text-[30px] leading-tight font-[350]">{n > 1 ? 'Our copies' : others.length ? 'Our copy' : 'Your copy'}</h2>
+        <p className="mt-1 text-[14px] text-ink-muted">
+          <em className="font-display">{book.edition.title}</em>
+          {n > 1 && ` · ${n} copies`}
+        </p>
+        <div className="mt-[18px] space-y-3">
+          {book.copies.map((copy) => (
+            <CopyCard key={copy.id} book={book} copy={copy} canEdit={canManageCopy(copy, me.id)} onLend={() => setLending(copy)} onRemove={() => onRemove(copy)} />
+          ))}
+        </div>
         {others.length > 0 && <AddAnotherCopy book={book} />}
       </div>
+      <LendSheet book={book} copy={lending} onClose={() => setLending(null)} />
     </Sheet>
   )
 }
 
-/** Where the copies at home are, on the ownership row: one place, or each copy's. */
+/** One line of a copy card: a small label, the value, and an action on the right. */
+function CopyRow({ label, children, action, className = '' }: { label: string; children: ReactNode; action?: ReactNode; className?: string }) {
+  return (
+    <div className={`grid min-h-[52px] grid-cols-[76px_1fr_auto] items-center gap-2.5 border-t border-line py-1.5 text-[15px] first:border-t-0 ${className}`}>
+      <span className="text-[12px] text-ink-faint">{label}</span>
+      <div className={`min-w-0 ${action ? '' : 'col-span-2'}`}>{children}</div>
+      {action}
+    </div>
+  )
+}
+
+const rowAction = 'tap min-h-11 text-[14px] text-accent'
+
+function CopyCard({ book, copy, canEdit, onLend, onRemove }: { book: BookDetail; copy: Copy; canEdit: boolean; onLend: () => void; onRemove: () => void }) {
+  const { me, others, nameOf } = useMe()
+  const toast = useToast()
+  const changeOwner = useChangeOwner(book.edition.id)
+  const giveBack = useReturnLoan(book.edition.id)
+  const [welcome, setWelcome] = useState(false)
+  const value: OwnerChoice = copy.ownerUserId === null ? 'ours' : copy.ownerUserId === me.id ? 'me' : `member:${copy.ownerUserId}`
+  const options: { value: OwnerChoice; label: string }[] = [
+    { value: 'me', label: 'Mine' },
+    ...others.map((m) => ({ value: `member:${m.id}` as OwnerChoice, label: `${m.displayName}’s` })),
+    { value: 'ours', label: 'Ours' },
+  ]
+
+  return (
+    <article className="rounded-[22px] bg-raised px-4 pt-1 pb-2">
+      <CopyRow label="Owner">
+        {canEdit && others.length > 0 ? (
+          <div role="radiogroup" aria-label="Owner of this copy" className="grid gap-1 rounded-xl bg-paper p-[3px]" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+            {options.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={o.value === value}
+                onClick={() =>
+                  o.value !== value && changeOwner.mutate({ copyId: copy.id, owner: o.value }, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
+                }
+                className={`h-9 truncate rounded-[9px] px-1 text-[13px] transition-colors duration-200 ${o.value === value ? 'bg-line-strong font-semibold text-ink' : 'text-ink-muted'}`}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="flex items-center gap-2">
+            <OwnerDot userId={copy.ownerUserId} />
+            {copy.ownerUserId === null ? 'Ours' : copy.ownerUserId === me.id ? 'Your copy' : `${nameOf(copy.ownerUserId)}’s copy`}
+          </span>
+        )}
+      </CopyRow>
+
+      {copy.loan ? (
+        <CopyRow
+          label="Loan"
+          className="py-3"
+          action={
+            <button
+              type="button"
+              disabled={giveBack.isPending}
+              onClick={() =>
+                giveBack.mutate(copy.loan!.id, {
+                  onSuccess: () => setWelcome(true),
+                  onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+                })
+              }
+              className="tap h-10 rounded-full bg-ink px-3.5 text-[14px] font-semibold text-paper disabled:opacity-60"
+            >
+              Returned
+            </button>
+          }
+        >
+          <span className="block">Lent to {copy.loan.borrower}</span>
+          <span className="block text-[12px] text-ink-muted">
+            {formatDate(copy.loan.lentAt)} · {timeSince(copy.loan.lentAt) === 'today' ? 'today' : `${timeSince(copy.loan.lentAt)} ago`}
+          </span>
+          {copy.loan.note && <span className="font-display mt-0.5 block text-[13px] text-ink-muted italic">“{copy.loan.note}”</span>}
+        </CopyRow>
+      ) : welcome ? (
+        <CopyRow label="Loan" className="anim-pop">
+          <span role="status" className="text-good">
+            Welcome back, <em className="font-display">{book.edition.title}</em>
+          </span>
+        </CopyRow>
+      ) : null}
+
+      {!copy.loan && <LocationControls book={book} copy={copy} />}
+      <SpecialControls book={book} copy={copy} />
+      {!copy.loan && !welcome && (
+        <CopyRow label="Loan">
+          <button type="button" onClick={onLend} className={rowAction}>
+            Lend it to someone
+          </button>
+        </CopyRow>
+      )}
+      <CopyRow label="Added">
+        <span className="text-ink-soft">{formatDate(copy.addedAt)}</span>
+      </CopyRow>
+      {canEdit ? (
+        <button type="button" onClick={onRemove} className="tap mt-1.5 h-[46px] w-full rounded-[14px] bg-danger-tint text-[15px] text-danger">
+          Remove this copy
+        </button>
+      ) : (
+        <p className="mt-1.5 border-t border-line pt-3 pb-1 text-[13px] text-ink-faint">Only {nameOf(copy.ownerUserId)} can change the owner or remove this copy.</p>
+      )}
+    </article>
+  )
+}
+
+/** Where the copies at home are, in the shelf card: one place, or each copy's. */
 function CopyPlaces({ copies, nameOf }: { copies: Copy[]; nameOf: (id: string | null) => string }) {
   const home = copies.filter((c) => !c.loan)
   if (!home.length) return null
   const places = new Set(home.map((c) => c.location ?? ''))
-  const line = (text: string, key: string, faint = false) => (
-    <span key={key} className={`mt-0.5 flex items-center gap-1 text-[14px] ${faint ? 'text-ink-faint' : 'text-ink-muted'}`}>
-      <PinIcon className="size-4 shrink-0" />
-      <span className="truncate">{text}</span>
-    </span>
-  )
-  if (places.size === 1) {
-    const [only] = places
-    return only ? line(only, 'one') : line('Add where it’s kept', 'none', true)
-  }
-  return <>{home.map((c) => line(`${c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId)}: ${c.location ?? 'not set'}`, c.id, !c.location))}</>
-}
-
-/** Signed, first edition…: shown on the ownership row, with the note. */
-function CopySpecials({ copies, nameOf }: { copies: Copy[]; nameOf: (id: string | null) => string }) {
-  const special = copies.filter((c) => c.special)
+  const lines =
+    places.size === 1
+      ? [[...places][0] || null]
+      : home.map((c) => `${c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId)}: ${c.location ?? 'not set'}`)
   return (
     <>
-      {special.map((c) => (
-        <span key={c.id} className="mt-1 block">
-          <span className="flex items-center gap-1 text-[14px] font-semibold text-brass">
-            <RosetteIcon className="size-4 shrink-0" />
-            <span className="truncate">
+      <dt aria-label="Where it’s kept" className="pt-px text-ink-muted">
+        <PinIcon className="size-5" strokeWidth={1.6} />
+      </dt>
+      <dd>
+        {lines.map((line, i) => (
+          <span key={i} className={`block ${line ? '' : 'text-ink-faint'}`}>
+            {line ?? 'Not sure where it’s kept'}
+          </span>
+        ))}
+      </dd>
+    </>
+  )
+}
+
+/** Signed, first edition…: in the shelf card, with the note. */
+function CopySpecials({ copies, nameOf }: { copies: Copy[]; nameOf: (id: string | null) => string }) {
+  const special = copies.filter((c) => c.special)
+  if (!special.length) return null
+  return (
+    <>
+      <dt aria-label="Special copy" className="pt-px text-brass">
+        <RosetteIcon className="size-5" strokeWidth={1.6} />
+      </dt>
+      <dd>
+        {special.map((c) => (
+          <span key={c.id} className="block">
+            <span className="text-brass">
               {copies.length > 1 ? `${c.ownerUserId === null ? 'Ours' : nameOf(c.ownerUserId)}: ` : ''}
               {c.special!.tags.map((t) => SPECIAL_TAG_LABEL[t]).join(' · ') || 'Special copy'}
             </span>
+            {c.special!.note && <span className="font-display mt-0.5 line-clamp-2 block text-[14px] text-ink-muted italic">“{c.special!.note}”</span>}
           </span>
-          {c.special!.note && <span className="mt-0.5 line-clamp-2 block text-[14px] text-ink-muted italic">{c.special!.note}</span>}
-        </span>
-      ))}
+        ))}
+      </dd>
     </>
   )
 }
@@ -745,28 +917,37 @@ function SpecialControls({ book, copy }: { book: BookDetail; copy: Copy }) {
 
   if (!editing) {
     return (
-      <div className="mt-1 flex min-h-11 items-center gap-2">
-        <RosetteIcon className={`size-5 shrink-0 ${copy.special ? 'text-brass' : 'text-ink-faint'}`} />
-        <span className={`min-w-0 flex-1 truncate text-[15px] ${copy.special ? 'font-medium' : 'text-ink-faint'}`}>
-          {copy.special ? copy.special.tags.map((t) => SPECIAL_TAG_LABEL[t]).join(' · ') || copy.special.note : 'An ordinary copy'}
-        </span>
-        <Button
-          variant="ghost"
-          className="-mr-3 shrink-0"
-          onClick={() => {
-            setTags(copy.special?.tags ?? [])
-            setNote(copy.special?.note ?? '')
-            setEditing(true)
-          }}
-        >
-          {copy.special ? 'Edit' : 'Mark special'}
-        </Button>
-      </div>
+      <CopyRow
+        label="Special"
+        className="py-2.5"
+        action={
+          <button
+            type="button"
+            className={rowAction}
+            onClick={() => {
+              setTags(copy.special?.tags ?? [])
+              setNote(copy.special?.note ?? '')
+              setEditing(true)
+            }}
+          >
+            {copy.special ? 'Edit' : 'Mark'}
+          </button>
+        }
+      >
+        {copy.special ? (
+          <>
+            {copy.special.tags.length > 0 && <span className="block text-brass">{copy.special.tags.map((t) => SPECIAL_TAG_LABEL[t]).join(' · ')}</span>}
+            {copy.special.note && <span className="font-display block text-[13px] text-ink-muted italic">“{copy.special.note}”</span>}
+          </>
+        ) : (
+          <span className="text-ink-muted">An ordinary copy</span>
+        )}
+      </CopyRow>
     )
   }
   return (
     <form
-      className="mt-3 space-y-3"
+      className="space-y-3 border-t border-line py-3"
       onSubmit={(e) => {
         e.preventDefault()
         save({ tags, note: note.trim() || null })
@@ -815,25 +996,28 @@ function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
 
   if (!editing) {
     return (
-      <div className="mt-3 flex min-h-11 items-center gap-2">
-        <PinIcon className={`size-5 shrink-0 ${copy.location ? 'text-ink-muted' : 'text-ink-faint'}`} />
-        <span className={`min-w-0 flex-1 truncate text-[15px] ${copy.location ? 'font-medium' : 'text-ink-faint'}`}>{copy.location ?? 'Not sure where it is'}</span>
-        <Button
-          variant="ghost"
-          className="-mr-3 shrink-0"
-          onClick={() => {
-            setValue(copy.location ?? '')
-            setEditing(true)
-          }}
-        >
-          {copy.location ? 'Move' : 'Set place'}
-        </Button>
-      </div>
+      <CopyRow
+        label="Where"
+        action={
+          <button
+            type="button"
+            className={rowAction}
+            onClick={() => {
+              setValue(copy.location ?? '')
+              setEditing(true)
+            }}
+          >
+            {copy.location ? 'Move' : 'Set'}
+          </button>
+        }
+      >
+        <span className={`block truncate ${copy.location ? '' : 'text-ink-muted'}`}>{copy.location ?? 'Not sure where it is'}</span>
+      </CopyRow>
     )
   }
   return (
     <form
-      className="mt-3 space-y-3"
+      className="space-y-3 border-t border-line py-3"
       onSubmit={(e) => {
         e.preventDefault()
         save(value.trim() || null)
@@ -858,93 +1042,111 @@ function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
   )
 }
 
-/** Lent out to a friend: who has it and since when. Anyone in the household can lend or take back. */
-function LoanControls({ book, copy }: { book: BookDetail; copy: Copy }) {
+/** Lending a copy to a friend, written out like a library slip. Anyone in the household can lend. */
+function LendSheet({ book, copy, onClose }: { book: BookDetail; copy: Copy | null; onClose: () => void }) {
   const toast = useToast()
+  const { household } = useMe()
   const lend = useLendCopy(book.edition.id)
-  const giveBack = useReturnLoan(book.edition.id)
   const loans = useLoans()
-  const [form, setForm] = useState(false)
   const [borrower, setBorrower] = useState('')
   const [note, setNote] = useState('')
-  const listId = `borrowers-${copy.id}`
+  const [lentTo, setLentTo] = useState<string | null>(null)
+  const [openFor, setOpenFor] = useState<string | null>(null)
+  if ((copy?.id ?? null) !== openFor) {
+    setOpenFor(copy?.id ?? null)
+    setBorrower('')
+    setNote('')
+    setLentTo(null)
+  }
+  const name = borrower.trim()
+  const [today] = useState(() => new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))
 
-  if (copy.loan) {
-    return (
-      <div className="mt-3 flex items-center gap-3 rounded-xl bg-accent-tint px-3.5 py-2.5">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-semibold">Lent to {copy.loan.borrower}</p>
-          <p className="truncate text-[13px] text-ink-muted">
-            {formatDate(copy.loan.lentAt)} · {timeSince(copy.loan.lentAt) === 'today' ? 'today' : `${timeSince(copy.loan.lentAt)} ago`}
-            {copy.loan.note ? ` · ${copy.loan.note}` : ''}
-          </p>
-        </div>
-        <Button
-          variant="secondary"
-          className="min-h-10 shrink-0 !px-3 text-[14px]"
-          busy={giveBack.isPending}
-          onClick={() =>
-            giveBack.mutate(copy.loan!.id, {
-              onSuccess: () => toast.show(`Welcome back, ${book.edition.title}`),
-              onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-            })
-          }
-        >
-          Returned
-        </Button>
-      </div>
-    )
-  }
-  if (!form) {
-    return (
-      <Button variant="ghost" className="mt-2 -ml-3" onClick={() => setForm(true)}>
-        Lend it to someone
-      </Button>
-    )
-  }
   return (
-    <form
-      className="mt-3 space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (!borrower.trim()) return
-        lend.mutate(
-          { copyId: copy.id, borrower: borrower.trim(), note: note.trim() || null },
-          {
-            onSuccess: () => {
-              setForm(false)
-              toast.show(`Lent to ${borrower.trim()}`)
+    <Sheet open={!!copy} onClose={onClose} title="Lend it to someone">
+      <form
+        className="pb-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!name || !copy || lentTo) return
+          lend.mutate(
+            { copyId: copy.id, borrower: name, note: note.trim() || null },
+            {
+              onSuccess: () => {
+                setLentTo(name)
+                setTimeout(onClose, 900)
+              },
+              onError: (err) => toast.show(errorMessage(err), { tone: 'error' }),
             },
-            onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-          },
-        )
-      }}
-    >
-      <TextField label="Who’s borrowing it?" value={borrower} onChange={(e) => setBorrower(e.target.value)} list={listId} autoComplete="off" maxLength={80} autoFocus />
-      <datalist id={listId}>
-        {loans.data?.borrowers.map((b) => (
-          <option key={b} value={b} />
-        ))}
-      </datalist>
-      {!!loans.data?.borrowers.length && (
-        <div className="scroll-x -mx-1 flex gap-2 px-1">
-          {loans.data.borrowers.slice(0, 6).map((b) => (
-            <button key={b} type="button" onClick={() => setBorrower(b)} className="tap min-h-9 shrink-0 rounded-full bg-sunken px-3.5 text-[14px] font-medium">
-              {b}
-            </button>
-          ))}
+          )
+        }}
+      >
+        <div aria-hidden="true" className="relative mx-auto mt-2 w-[250px] rotate-[1.5deg] rounded-md bg-[#e9dfcb] px-4 py-3.5 text-[#3a2e24] shadow-[0_20px_40px_-14px_rgb(0_0_0/0.8)]">
+          <p className="truncate pr-14 text-[9px] tracking-[0.2em] uppercase opacity-70">Folio · {household.name}</p>
+          <p className="font-display mt-1.5 line-clamp-2 text-[17px] leading-[1.1]">{book.edition.title}</p>
+          <div className="mt-2.5 grid grid-cols-[1fr_64px] text-[11px]">
+            <span className="font-display min-h-[29px] truncate border-b border-[rgb(58_46_36/0.3)] py-1 text-[14px] italic">{name || '\u00a0'}</span>
+            <span className="border-b border-[rgb(58_46_36/0.3)] py-1.5 text-right">{today}</span>
+            <span className="h-[27px] border-b border-[rgb(58_46_36/0.3)]" />
+            <span className="border-b border-[rgb(58_46_36/0.3)]" />
+          </div>
+          {lentTo && (
+            <span className="anim-stamp absolute top-3 right-2.5 rounded-md border-2 border-[#a8432b] px-2.5 py-1 text-[12px] font-bold tracking-[0.12em] text-[#a8432b] uppercase">
+              Lent
+            </span>
+          )}
         </div>
-      )}
-      <TextField label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Back after the holidays" />
-      <div className="flex gap-2">
-        <Button variant="secondary" className="flex-1" onClick={() => setForm(false)}>
-          Cancel
+
+        <label className="mt-6 block">
+          <span className="mx-1 mb-1.5 block text-[13px] text-ink-muted">Who’s borrowing it?</span>
+          <input
+            value={borrower}
+            onChange={(e) => {
+              setBorrower(e.target.value)
+              setLentTo(null)
+            }}
+            maxLength={80}
+            autoComplete="off"
+            autoFocus
+            className="block h-[52px] w-full rounded-[14px] border border-line bg-surface px-3.5 text-[16px] outline-none focus:border-accent"
+          />
+        </label>
+        {!!loans.data?.borrowers.length && (
+          <div aria-label="Recent borrowers" role="group" className="mt-2.5 flex flex-wrap gap-1.5">
+            {loans.data.borrowers.slice(0, 6).map((b) => (
+              <button
+                key={b}
+                type="button"
+                onClick={() => setBorrower(b)}
+                className={`tap h-[38px] rounded-full border px-3.5 text-[14px] ${b === name ? 'border-ink bg-ink text-paper' : 'border-line-strong'}`}
+              >
+                {b}
+              </button>
+            ))}
+          </div>
+        )}
+        <label className="mt-4 block">
+          <span className="mx-1 mb-1.5 block text-[13px] text-ink-muted">
+            Note <span className="text-ink-faint">· optional</span>
+          </span>
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            maxLength={300}
+            placeholder="e.g. Back after the holidays"
+            className="block h-[52px] w-full rounded-[14px] border border-line bg-surface px-3.5 text-[16px] outline-none placeholder:text-ink-faint focus:border-accent"
+          />
+        </label>
+        <Button
+          type="submit"
+          size="lg"
+          className={`mt-6 !min-h-14 w-full transition-colors duration-300 ${lentTo ? '!bg-good !text-paper' : ''}`}
+          busy={lend.isPending}
+          disabled={!name}
+        >
+          {lentTo ? `Lent to ${lentTo}` : 'Lend'}
         </Button>
-        <Button type="submit" className="flex-1" busy={lend.isPending} disabled={!borrower.trim()}>
-          Lend
-        </Button>
-      </div>
-    </form>
+      </form>
+    </Sheet>
   )
 }
 
@@ -991,15 +1193,14 @@ function AddAnotherCopy({ book }: { book: BookDetail }) {
   if (book.copies.some((c) => c.ownerUserId === me.id) && book.copies.some((c) => c.ownerUserId === null)) return null
   if (!adding) {
     return (
-      <Button variant="ghost" icon={<PlusIcon />} className="w-full" onClick={() => setAdding(true)}>
+      <button type="button" onClick={() => setAdding(true)} className="tap mt-3.5 h-[52px] w-full rounded-2xl border border-dashed border-line-strong text-[15px]">
         We have another copy
-      </Button>
+      </button>
     )
   }
   return (
-    <div className="rounded-2xl bg-surface p-4 shadow-card">
-      <p className="mb-3 text-[15px] font-medium">Whose is the other copy?</p>
-      <OwnerPicker value={owner} onChange={setOwner} />
+    <div className="mt-3.5 rounded-[22px] bg-raised p-4">
+      <OwnerPicker value={owner} onChange={setOwner} label="Whose is the other copy?" />
       <Button
         className="mt-3 w-full"
         busy={isPending}
@@ -1087,7 +1288,7 @@ function EditSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
         {EDIT_FIELDS.map(({ key, label, multiline, inputMode }) =>
           multiline ? (
             <label key={key} className="block">
-              <span className="mb-1.5 block text-[13px] font-semibold tracking-wide text-ink-muted uppercase">{label}</span>
+              <span className="mb-1.5 block eyebrow">{label}</span>
               <textarea
                 rows={6}
                 value={values[key]}
@@ -1114,5 +1315,18 @@ function EditSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
         )}
       </form>
     </Sheet>
+  )
+}
+
+/** A pool of light behind the cover, in the cover's own colour. */
+function CoverGlow({ coverUrl, title }: { coverUrl: string | null; title: string }) {
+  const fromCover = useSpineColour(coverUrl)
+  const colour = fromCover?.cloth ?? CLOTH[hash(title) % CLOTH.length]![0]
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute top-0 left-1/2 -z-10 size-[460px] -translate-x-1/2 rounded-full opacity-80 transition-[background] duration-700"
+      style={{ background: `radial-gradient(circle, color-mix(in srgb, ${colour} 60%, transparent), transparent 65%)` }}
+    />
   )
 }

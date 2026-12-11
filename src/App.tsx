@@ -16,6 +16,7 @@ import { WishlistScreen } from './screens/WishlistScreen'
 import { SettingsScreen } from './screens/SettingsScreen'
 import { NotFoundScreen, RouteErrorScreen } from './screens/ErrorScreens'
 import { unlockAudio } from './lib/feedback'
+import { useRememberScreens } from './lib/backLabel'
 
 // Loaded on demand: the scanner brings ~1 MB of barcode-reading WebAssembly.
 const ScanScreen = lazy(() => import('./screens/ScanScreen'))
@@ -27,6 +28,9 @@ const StatsScreen = lazy(() => import('./screens/StatsScreen'))
 const ImportScreen = lazy(() => import('./screens/ImportScreen'))
 // Brings the world map (d3-geo and a 100 KB atlas).
 const WorldScreen = lazy(() => import('./screens/WorldScreen'))
+const DnaScreen = lazy(() => import('./screens/DnaScreen'))
+const PickScreen = lazy(() => import('./screens/PickScreen'))
+const LentScreen = lazy(() => import('./screens/LentScreen'))
 const TagsScreen = lazy(() => import('./screens/TagsScreen'))
 const TagScreen = lazy(() => import('./screens/TagsScreen').then((m) => ({ default: m.TagScreen })))
 
@@ -35,6 +39,7 @@ const TAB_PATHS = new Set(['/', '/up-next', '/wishlist', '/settings'])
 function SignedInLayout() {
   const { status } = useAuth()
   const location = useLocation()
+  useRememberScreens()
   if (status === 'loading') return <SplashScreen />
   if (status === 'signedOut') return <Navigate to="/login" replace state={{ from: location.pathname }} />
   return (
@@ -103,12 +108,15 @@ const router = createBrowserRouter([
       { path: '/add', element: <AddBookScreen /> },
       { path: '/add/work/:workId', element: <WorkEditionsScreen /> },
       { path: '/add/manual', element: <ManualEntryScreen /> },
+      { path: '/pick', element: <PickScreen /> },
       { path: '/discover', element: <DiscoverScreen /> },
       { path: '/stats', element: <StatsScreen /> },
       { path: '/world', element: <WorldScreen /> },
+      { path: '/dna', element: <DnaScreen /> },
       { path: '/tags', element: <TagsScreen /> },
       { path: '/tags/:name', element: <TagScreen /> },
       { path: '/import', element: <ImportScreen /> },
+      { path: '/lent', element: <LentScreen /> },
       { path: '*', element: <NotFoundScreen /> },
     ],
   },

@@ -7,7 +7,7 @@
  * than a day or when the person's ratings or lists have changed. Opening Discover
  * then shows the stored picks at once while new ones are worked out in the background.
  */
-import { maybeEnrich, nextInSeries } from './series'
+import { maybeEnrich, newInSeries, nextInSeries } from './series'
 import type { HouseholdPick, NewReleaseBook, RecommendationsResponse, RecommendedBook, TogetherPick } from '../../shared/api'
 import type { Env } from '../env'
 import { listHouseholdMembers, type SessionUser } from '../db/users'
@@ -240,6 +240,8 @@ export async function computeRecommendations(env: Env, user: SessionUser): Promi
     } else {
       candidates = await weeklyTrending(ctx)
     }
+    // New books in series you read: from the cached series lists, so they don't depend on Open Library's search.
+    const seriesReleases = taste.personalised ? await newInSeries(env, user, sinceYear, excludeWorkIds).catch(() => []) : []
     const nytBookKeys = await nytBestsellerKeys(env.NYT_API_KEY, ctx)
     // Unless they read books in another script, leave out titles in one.
     const latinOnly = [...languages].every((l) => LATIN_SCRIPT.has(l))
@@ -252,9 +254,10 @@ export async function computeRecommendations(env: Env, user: SessionUser): Promi
       const byWork = new Map(candidates.map((c) => [c.workId, c]))
       for (const [rank, p] of picks.entries()) statements.push(insertPick(db, user.id, rank, p, byWork.get(p.workId)))
     }
-    if (releases) {
+    const found = [...(releases ?? []), ...seriesReleases.filter((r) => !releases?.some((x) => x.workId === r.workId))]
+    if (found.length || releases) {
       // Found before: keep when it was found and whether it's been seen.
-      for (const r of releases) {
+      for (const r of found) {
         statements.push(
           db
             .prepare(
@@ -266,12 +269,15 @@ export async function computeRecommendations(env: Env, user: SessionUser): Promi
             .bind(user.id, r.workId, r.title, r.authors, r.coverUrl, r.year, r.editionId, r.reason, now.getTime()),
         )
       }
-      const keep = releases.map((r) => r.workId)
-      statements.push(
-        db
-          .prepare(`DELETE FROM new_releases WHERE user_id = ? AND (year < ? OR ol_work_id NOT IN (${keep.map(() => '?').join(', ') || "''"}))`)
-          .bind(user.id, sinceYear, ...keep),
-      )
+      // Only a full run (Open Library answered) decides what's no longer new.
+      if (releases) {
+        const keep = found.map((r) => r.workId)
+        statements.push(
+          db
+            .prepare(`DELETE FROM new_releases WHERE user_id = ? AND (year < ? OR ol_work_id NOT IN (${keep.map(() => '?').join(', ') || "''"}))`)
+            .bind(user.id, sinceYear, ...keep),
+        )
+      }
     }
     statements.push(
       db

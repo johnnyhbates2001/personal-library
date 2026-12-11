@@ -6,7 +6,7 @@ import { errorMessage } from '../api/client'
 import { BookCover } from '../components/BookCover'
 import { BookResult } from '../components/BookResult'
 import { Button, EmptyState, ErrorNotice, NavBar, PageSpinner, Sheet, Spinner } from '../components/ui'
-import { BookOpenIcon, CheckIcon, ChevronRightIcon, LibraryIcon, WishlistIcon } from '../components/icons'
+import { BookOpenIcon, CheckIcon } from '../components/icons'
 import { editionLine, languageName } from '../lib/format'
 import { useToast } from '../components/Toast'
 import { useResultHandler } from '../lib/useResultHandler'
@@ -52,12 +52,12 @@ export default function WorkEditionsScreen() {
   return (
     <main className="pb-16">
       <NavBar />
-      <WorkOverview workId={workId} fallback={state} forWishlist={forWishlist} />
-      <header className="px-5 pt-8 pb-2">
-        <h2 className="font-display text-[22px] font-medium">Editions</h2>
-        <p className="mt-1 text-[14px] text-ink-muted">
+      <WorkOverview workId={workId} fallback={state} />
+      <header className="px-5 pt-[30px] pb-3">
+        <h2 className="font-display text-[21px]">Editions</h2>
+        <p className="mt-1.5 text-[13px] leading-normal text-ink-muted">
           Got a copy? Pick the one that matches it: check the cover, publisher and year. Or{' '}
-          <Link to="/scan" className="font-semibold text-accent">
+          <Link to="/scan" className="text-accent">
             scan its barcode
           </Link>
           .
@@ -70,26 +70,22 @@ export default function WorkEditionsScreen() {
       ) : editions.data.length === 0 ? (
         <EmptyState icon={<BookOpenIcon />} title="No editions listed" message="You can still add your copy by hand." />
       ) : (
-        <ul className="divide-y divide-line px-5">
+        <ul className="mx-5 divide-y divide-line border-y border-line">
           {(showAll ? editions.data : editions.data.slice(0, EDITIONS_SHOWN)).map((e) => {
             const line = editionLine(e)
             return (
               <li key={e.openLibraryEditionId}>
-                <button type="button" disabled={!!opening} onClick={() => void open(e)} className="tap flex w-full items-center gap-3.5 py-3 text-left disabled:opacity-60">
-                  <div className="w-[52px] shrink-0">
+                <button type="button" disabled={!!opening} onClick={() => void open(e)} className="tap flex w-full items-center gap-3 py-3 text-left disabled:opacity-60">
+                  <div className="w-10 shrink-0">
                     <BookCover title={e.title} coverUrl={e.coverUrl} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="font-display line-clamp-2 text-[16px] leading-tight font-medium">
-                      {e.title}
-                      {e.subtitle ? `: ${e.subtitle}` : ''}
-                    </p>
-                    {line && <p className="mt-0.5 text-[13.5px] text-ink-muted">{line}</p>}
-                    <p className="mt-0.5 text-[12.5px] text-ink-faint">
-                      {[e.pageCount && `${e.pageCount} pages`, languageName(e.language), e.isbn13 && `ISBN ${e.isbn13}`].filter(Boolean).join(' · ')}
+                    <p className="line-clamp-2 text-[15px] leading-snug">{line || `${e.title}${e.subtitle ? `: ${e.subtitle}` : ''}`}</p>
+                    <p className="mt-0.5 text-[12px] text-ink-faint">
+                      {[e.pageCount && `${e.pageCount} pages`, languageName(e.language), e.isbn13].filter(Boolean).join(' · ')}
                     </p>
                   </div>
-                  {opening === e.openLibraryEditionId ? <Spinner className="size-5 text-ink-faint" /> : <ChevronRightIcon className="size-5 shrink-0 text-ink-faint" />}
+                  {opening === e.openLibraryEditionId && <Spinner className="size-5 text-ink-faint" />}
                 </button>
               </li>
             )
@@ -97,19 +93,19 @@ export default function WorkEditionsScreen() {
         </ul>
       )}
       {!showAll && (editions.data?.length ?? 0) > EDITIONS_SHOWN && (
-        <div className="px-5 pt-2">
-          <Button variant="secondary" className="w-full" onClick={() => setShowAll(true)}>
+        <div className="px-5 pt-3">
+          <Button variant="secondary" size="md" className="w-full" onClick={() => setShowAll(true)}>
             Show all {editions.data!.length} editions
           </Button>
         </div>
       )}
-      <p className="px-5 pt-6 text-center text-[15px] text-ink-muted">
+      <p className="px-5 pt-3.5 text-[13px] text-ink-muted">
         Can’t see yours?{' '}
-        <Link to={`/add/manual${forWishlist ? '?for=wishlist' : ''}`} className="font-semibold text-accent">
-          Add it by hand
+        <Link to={`/add/manual${forWishlist ? '?for=wishlist' : ''}`} className="text-accent">
+          Add it by hand.
         </Link>
       </p>
-      <Sheet open={!!result} onClose={() => setResult(null)} title="Is this your book?">
+      <Sheet open={!!result} onClose={() => setResult(null)} label="Is this your book?">
         {result && <BookResult result={result} prefer={forWishlist ? 'wishlist' : 'library'} onDone={handleResult} />}
       </Sheet>
     </main>
@@ -117,7 +113,7 @@ export default function WorkEditionsScreen() {
 }
 
 /** The book itself: cover, author, year and what it's about, with Add to wishlist. */
-function WorkOverview({ workId, fallback, forWishlist }: { workId: string; fallback: WorkFallback | null; forWishlist: boolean }) {
+function WorkOverview({ workId, fallback }: { workId: string; fallback: WorkFallback | null }) {
   const work = useWork(workId)
   const wish = useWishlistWork()
   const quick = useWorkWithoutEdition()
@@ -131,35 +127,42 @@ function WorkOverview({ workId, fallback, forWishlist }: { workId: string; fallb
   const d = work.data
 
   return (
-    <section className="px-5 pt-2">
-      <div className="flex gap-4">
-        <div className="w-[104px] shrink-0">{title ? <BookCover title={title} authors={authors ?? null} coverUrl={cover} /> : <div className="skeleton aspect-[2/3] rounded-[4px]" />}</div>
-        <div className="min-w-0 flex-1 pt-1">
-          {title ? <h1 className="font-display text-[26px] leading-tight font-medium">{title}</h1> : <div className="skeleton h-7 w-4/5 rounded" />}
-          {authors && <p className="mt-1 text-[16px] text-ink-muted">{authors}</p>}
-          {year && <p className="mt-1 text-[14px] text-ink-faint">First published {year}</p>}
+    <section>
+      <div className="flex items-end gap-[18px] px-5 pt-1">
+        <div className="w-[118px] shrink-0 drop-shadow-[0_30px_22px_rgb(0_0_0/0.45)]">
+          {title ? <BookCover title={title} authors={authors ?? null} coverUrl={cover} /> : <div className="skeleton aspect-[2/3] rounded-[4px]" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          {d && <p className="eyebrow">{d.owned ? 'In your household' : 'Not in your household'}</p>}
+          {title ? <h1 className="font-display mt-1.5 text-[30px] leading-[1.05] font-[350]">{title}</h1> : <div className="skeleton mt-1.5 h-7 w-4/5 rounded" />}
+          {authors && <p className="mt-1.5 text-[15px] text-ink-soft">{authors}</p>}
+          {year && <p className="mt-0.5 text-[13px] text-ink-faint">First published {year}</p>}
         </div>
       </div>
 
-      {work.isError && !d && <p className="mt-4 text-[14px] text-ink-faint">Couldn’t load more about this book. You can still pick an edition below.</p>}
+      {work.isError && !d && <p className="mx-5 mt-4 text-[14px] text-ink-faint">Couldn’t load more about this book. You can still pick an edition below.</p>}
 
       {d && (
-        <div className="mt-5">
+        <div className="mx-5 mt-[22px] rounded-[20px] bg-surface p-4">
           {d.owned ? (
-            <p className="flex items-center gap-2 rounded-xl bg-accent-tint px-4 py-3 text-[15px] font-medium">
-              <LibraryIcon className="size-5 shrink-0 text-accent" />
-              Your household already has this book.
-            </p>
+            <div>
+              <p className="font-display text-[18px] leading-snug">Your household already has this book.</p>
+              <p className="mt-1 text-[13px] text-ink-muted">Pick an edition below if you have another copy.</p>
+            </div>
           ) : d.onMyWishlist ? (
-            <Button variant="secondary" size="lg" className="w-full" icon={<CheckIcon />} onClick={() => navigate('/wishlist')}>
+            <button
+              type="button"
+              aria-pressed="true"
+              onClick={() => navigate('/wishlist')}
+              className="tap flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-accent text-[16px] font-semibold text-accent transition-all duration-300"
+            >
+              <CheckIcon className="size-5" />
               On your wishlist
-            </Button>
+            </button>
           ) : (
             <Button
               size="lg"
-              variant={forWishlist ? 'primary' : 'secondary'}
-              className="w-full"
-              icon={<WishlistIcon />}
+              className="!min-h-[52px] w-full !rounded-2xl"
               busy={wish.isPending}
               onClick={() =>
                 wish.mutate(workId, {
@@ -171,14 +174,15 @@ function WorkOverview({ workId, fallback, forWishlist }: { workId: string; fallb
               Add to wishlist
             </Button>
           )}
-          {!d.owned && !d.onMyWishlist && <p className="mt-2 text-center text-[13px] text-ink-faint">Any edition: choose one when you buy it.</p>}
+          {!d.owned && !d.onMyWishlist && <p className="mx-0.5 mt-2 text-[12px] text-ink-faint">Any edition: choose one when you buy it.</p>}
           {!d.owned && (
-            <div className="mt-4 grid grid-cols-2 gap-2.5">
+            <div className="mt-3.5 flex gap-2">
               {(['own', 'read'] as const).map((action) => (
                 <Button
                   key={action}
                   variant="secondary"
-                  icon={action === 'own' ? <LibraryIcon /> : <CheckIcon />}
+                  size="md"
+                  className="!min-h-12 flex-1"
                   busy={quick.isPending && quick.variables?.action === action}
                   disabled={quick.isPending}
                   onClick={() =>
@@ -199,28 +203,32 @@ function WorkOverview({ workId, fallback, forWishlist }: { workId: string; fallb
               ))}
             </div>
           )}
-          {!d.owned && <p className="mt-2 text-center text-[13px] text-ink-faint">Adds a typical edition. Want the exact one? Pick it below.</p>}
+          {!d.owned && <p className="mx-0.5 mt-2 text-[12px] text-ink-faint">Adds a typical edition. Want the exact one? Pick it below.</p>}
         </div>
       )}
 
-      {d?.description && (
-        <div className="mt-6">
-          <p className={`text-[16px] leading-relaxed whitespace-pre-line ${more ? '' : 'line-clamp-5'}`}>{d.description}</p>
-          {d.description.length > 280 && (
-            <button type="button" onClick={() => setMore(!more)} className="mt-1 min-h-11 text-[15px] font-semibold text-accent">
-              {more ? 'Less' : 'More'}
-            </button>
+      {(d?.description || !!d?.subjects.length) && (
+        <div className="mx-5 mt-6" aria-label="About this book" role="group">
+          {d?.description && (
+            <>
+              <p className={`font-display text-[16px] leading-[1.55] whitespace-pre-line text-ink-soft ${more ? '' : 'line-clamp-3'}`}>{d.description}</p>
+              {d.description.length > 160 && (
+                <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="mt-1.5 min-h-11 text-[14px] text-accent">
+                  {more ? 'Show less' : 'Read more'}
+                </button>
+              )}
+            </>
+          )}
+          {!!d?.subjects.length && (
+            <ul className="mt-1 flex flex-wrap gap-1.5" aria-label="Subjects">
+              {d.subjects.slice(0, 6).map((s) => (
+                <li key={s} className="flex h-[30px] items-center rounded-full bg-raised px-3 text-[12px] text-ink-soft">
+                  {s}
+                </li>
+              ))}
+            </ul>
           )}
         </div>
-      )}
-      {!!d?.subjects.length && (
-        <ul className="mt-4 flex flex-wrap gap-1.5" aria-label="Subjects">
-          {d.subjects.slice(0, 6).map((s) => (
-            <li key={s} className="rounded-full bg-sunken px-2.5 py-1 text-[13px] text-ink-muted">
-              {s}
-            </li>
-          ))}
-        </ul>
       )}
     </section>
   )

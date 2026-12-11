@@ -2,6 +2,10 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import type {
   AddToLibraryResponse,
   CountriesResponse,
+  CountryBasis,
+  ChallengeId,
+  DnaResponse,
+  LogSessionRequest,
   LocationsResponse,
   PickLength,
   PickResponse,
@@ -33,6 +37,7 @@ import type {
 } from '../../shared/api'
 import type { ImportRequest, ImportResponse } from '../../shared/importCsv'
 import { api } from './client'
+import { localDay } from '../lib/format'
 
 export const keys = {
   me: ['me'] as const,
@@ -50,7 +55,7 @@ export const keys = {
   series: (editionId: string) => ['series', editionId] as const,
   stats: (year: number | null) => ['stats', year] as const,
   locations: ['locations'] as const,
-  countries: (scope: string) => ['countries', scope] as const,
+  countries: (scope: string, basis: CountryBasis) => ['countries', scope, basis] as const,
   tags: ['tags'] as const,
   tag: (name: string) => ['tags', name.toLowerCase()] as const,
 }
@@ -103,13 +108,14 @@ function invalidateBooks(qc: QueryClient, editionId?: string) {
   // Ratings, statuses and lists shape recommendations and stats.
   void qc.invalidateQueries({ queryKey: keys.recommendations })
   void qc.invalidateQueries({ queryKey: ['stats'] })
+  void qc.invalidateQueries({ queryKey: ['dna'] })
   void qc.invalidateQueries({ queryKey: keys.loans })
 }
 
 export function useSetStatus(editionId: string, myId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (status: ReadingStatus) => api.put<BookDetail>(`/library/books/${editionId}/status`, { status }),
+    mutationFn: (status: ReadingStatus) => api.put<BookDetail>(`/library/books/${editionId}/status`, { status, today: localDay() }),
     // Change the screen immediately; roll back if the server says no.
     onMutate: async (status) => {
       await qc.cancelQueries({ queryKey: keys.book(editionId) })
@@ -166,7 +172,7 @@ export function useSetRating(editionId: string, myId: string) {
 export function useSetProgress(editionId: string, myId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (page: number | null) => api.put<BookDetail>(`/library/books/${editionId}/progress`, { page }),
+    mutationFn: (page: number | null) => api.put<BookDetail>(`/library/books/${editionId}/progress`, { page, today: localDay() }),
     onMutate: async (page) => {
       await qc.cancelQueries({ queryKey: keys.book(editionId) })
       const previous = qc.getQueryData<BookDetail>(keys.book(editionId))
@@ -196,6 +202,8 @@ export function useSetProgress(editionId: string, myId: string) {
       qc.setQueryData(keys.book(editionId), book)
       void qc.invalidateQueries({ queryKey: keys.upNext })
       void qc.invalidateQueries({ queryKey: keys.library })
+      // Moving your page records today's reading session.
+      void qc.invalidateQueries({ queryKey: ['stats'] })
     },
   })
 }
@@ -208,6 +216,29 @@ export function useSetReadingDates(editionId: string) {
     onSuccess: (book) => {
       qc.setQueryData(keys.book(editionId), book)
       void qc.invalidateQueries({ queryKey: ['stats'] })
+    },
+  })
+}
+
+/** Log a reading session (or correct one: `replaces` moves it to another day). */
+export function useLogSession(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: LogSessionRequest & { replaces?: string }) => api.post<BookDetail>(`/library/books/${editionId}/sessions`, input),
+    onSuccess: (book) => {
+      qc.setQueryData(keys.book(editionId), book)
+      invalidateBooks(qc)
+    },
+  })
+}
+
+export function useDeleteSession(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (sessionId: string) => api.delete<BookDetail>(`/sessions/${sessionId}`),
+    onSuccess: (book) => {
+      qc.setQueryData(keys.book(editionId), book)
+      invalidateBooks(qc)
     },
   })
 }
@@ -553,6 +584,14 @@ export function useStats(year: number | null) {
   })
 }
 
+export function useSetChallenge() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { year: number; challenge: ChallengeId; chosen: boolean }) => api.put('/stats/challenges', input),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['stats'] }),
+  })
+}
+
 export function useSetGoal() {
   const qc = useQueryClient()
   return useMutation({
@@ -658,10 +697,14 @@ export function pickNextRead(filters: PickFilters, exclude: string[]) {
 // ─── Around the world ────────────────────────────────────────────────────────────
 
 /** scope: 'me', 'member:<id>' or 'shelf'. */
-export function useCountries(scope: string) {
+export function useCountries(scope: string, basis: CountryBasis) {
   return useQuery({
-    queryKey: keys.countries(scope),
-    queryFn: () => api.get<CountriesResponse>(`/countries?scope=${encodeURIComponent(scope)}`),
+    queryKey: keys.countries(scope, basis),
+    queryFn: () => api.get<CountriesResponse>(`/countries?scope=${encodeURIComponent(scope)}&by=${basis}`),
     placeholderData: keepPreviousData,
   })
+}
+
+export function useDna() {
+  return useQuery({ queryKey: ['dna'] as const, queryFn: () => api.get<DnaResponse>('/dna') })
 }

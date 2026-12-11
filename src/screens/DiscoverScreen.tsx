@@ -59,7 +59,7 @@ export function DiscoverScreen() {
           <HouseholdSection picks={data.fromHousehold} />
 
           <section className="mt-6">
-            <h2 className="font-display px-5 text-[22px] font-medium">Picked for you</h2>
+            <h2 className="font-display px-5 text-[22px]">Picked for you</h2>
             {!data.personalised && data.picks.length > 0 && (
               <p className="mx-5 mt-2 rounded-xl bg-accent-tint px-4 py-3 text-[14px]">
                 Mark books as read and give them stars, and these picks will follow your taste. For now, here’s what readers love this week.
@@ -92,12 +92,12 @@ export function DiscoverScreen() {
   )
 }
 
-/** Recent books by authors you like, newest first; ones you haven't seen are marked. */
+/** Recent books by authors you like and in series you read, newest first; ones you haven't seen are marked. */
 function NewReleases({ books }: { books: NewReleaseBook[] }) {
   if (!books.length) return null
   return (
     <section className="mt-4">
-      <h2 className="font-display px-5 text-[22px] font-medium">New from authors you like</h2>
+      <h2 className="font-display px-5 text-[22px]">{books.some((b) => b.reason.startsWith('New in ')) ? 'New from authors and series you like' : 'New from authors you like'}</h2>
       <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
         {books.map((b) => (
           <li key={b.workId} className="w-[100px] shrink-0">
@@ -108,7 +108,7 @@ function NewReleases({ books }: { books: NewReleaseBook[] }) {
                 {b.isNew && <span className="rounded-full bg-brass px-1.5 py-px text-[10px] font-bold tracking-wide text-white uppercase">New</span>}
               </p>
               <p className="font-display line-clamp-2 text-[14px] leading-tight">{b.title}</p>
-              <p className="mt-0.5 truncate text-[12px] text-ink-muted">{b.authors}</p>
+              <p className="mt-0.5 line-clamp-2 text-[12px] leading-tight text-ink-muted">{b.reason.startsWith('New in ') ? b.reason.slice(7) : b.authors}</p>
             </Link>
           </li>
         ))}
@@ -121,7 +121,7 @@ function NextInSeries({ books }: { books: SeriesBook[] }) {
   if (!books.length) return null
   return (
     <section className="mt-4">
-      <h2 className="font-display px-5 text-[22px] font-medium">Next in your series</h2>
+      <h2 className="font-display px-5 text-[22px]">Next in your series</h2>
       <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
         {books.map((b) => {
           const to = b.editionId ? `/book/${b.editionId}` : b.workId ? `/add/work/${b.workId}` : `/add?q=${encodeURIComponent(b.title)}`
@@ -149,7 +149,7 @@ function TogetherSection({ groups }: { groups: RecommendationsResponse['together
     <>
       {groups.map(({ memberId, books }) => (
         <section key={memberId} className="mt-4">
-          <h2 className="font-display px-5 text-[22px] font-medium">For you and {nameOf(memberId)}</h2>
+          <h2 className="font-display px-5 text-[22px]">For you and {nameOf(memberId)}</h2>
           <p className="px-5 text-[14px] text-ink-muted">Books you’d both enjoy, from what you’ve each read and rated.</p>
           <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
             {books.map((b) => (
@@ -181,7 +181,7 @@ function HouseholdSection({ picks }: { picks: HouseholdPick[] }) {
     <>
       {[...byMember].map(([memberId, books]) => (
         <section key={memberId} className="mt-4">
-          <h2 className="font-display px-5 text-[22px] font-medium">{nameOf(memberId)} loved these</h2>
+          <h2 className="font-display px-5 text-[22px]">{nameOf(memberId)} loved these</h2>
           <p className="px-5 text-[14px] text-ink-muted">Already on your shelf, and you haven’t read them yet.</p>
           <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
             {books.map((b) => (
@@ -224,13 +224,13 @@ function PickRow({ pick }: { pick: RecommendedBook }) {
   }
 
   return (
-    <li className="anim-fade flex gap-3.5 rounded-2xl bg-surface p-3 shadow-card">
+    <li className="anim-fade flex gap-3.5 rounded-[20px] bg-surface p-3">
       <Link to={workLink} className="tap w-[68px] shrink-0 self-start" aria-label={`Choose an edition of ${pick.title}`}>
         <BookCover title={pick.title} authors={pick.authors} coverUrl={pick.coverUrl} />
       </Link>
       <div className="flex min-w-0 flex-1 flex-col">
         <Link to={workLink} className="min-w-0">
-          <p className="font-display line-clamp-2 text-[17px] leading-tight font-medium">{pick.title}</p>
+          <p className="font-display line-clamp-2 text-[17px] leading-tight">{pick.title}</p>
           <p className="mt-0.5 truncate text-[14px] text-ink-muted">
             {[pick.authors, pick.year].filter(Boolean).join(' · ')}
           </p>

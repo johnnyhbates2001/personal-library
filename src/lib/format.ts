@@ -33,6 +33,25 @@ export function coverAtSize(url: string | null, size: 'M' | 'L'): string | null 
   return url.replace(/-(S|M|L)\.jpg$/, `-${size}.jpg`)
 }
 
+/** A day in your time zone as YYYY-MM-DD (today by default). */
+export function localDay(date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+/** "Tue 9 Dec" for a YYYY-MM-DD day (with the year when it isn't this year). */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split('-').map(Number)
+  const date = new Date(y!, m! - 1, d!)
+  return date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(y === new Date().getFullYear() ? {} : { year: 'numeric' }) })
+}
+
+/** "40 min", "1 h 20 min". */
+export function formatMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`
+}
+
 export function formatDate(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
@@ -50,4 +69,9 @@ export function timeSince(ms: number, now = Date.now()): string {
   const months = Math.floor(days / 30.44)
   if (months < 24) return `${months} months`
   return `${Math.floor(days / 365.25)} years`
+}
+
+/** 9780441478125 → 978 0 441 47812 5: grouped loosely, so it is easy to check against the book. */
+export function formatIsbn(isbn: string): string {
+  return /^\d{13}$/.test(isbn) ? `${isbn.slice(0, 3)} ${isbn.slice(3, 4)} ${isbn.slice(4, 7)} ${isbn.slice(7, 12)} ${isbn.slice(12)}` : isbn
 }

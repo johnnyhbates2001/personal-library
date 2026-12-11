@@ -5,9 +5,10 @@ import { parseIsbn } from '../../shared/isbn'
 import { lookupIsbn } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { BarcodeScanner, CameraError, startCamera, stopCamera, type CameraProblem, type Detection } from '../scan/scanner'
+import { formatIsbn } from '../lib/format'
 import { scanReject, scanSuccess, unlockAudio } from '../lib/feedback'
 import { BookResult, type ResultOutcome } from '../components/BookResult'
-import { Button, IconButton, Sheet, Spinner } from '../components/ui'
+import { Button, Sheet, Spinner } from '../components/ui'
 import { CameraOffIcon, CheckIcon, CloseIcon, KeyboardIcon, PinIcon } from '../components/icons'
 import { LocationField } from '../components/LocationField'
 
@@ -51,7 +52,7 @@ export default function ScanScreen() {
   const [place, setPlace] = useState(() => localStorage.getItem(SHELF_PLACE_KEY) ?? '')
   const [placing, setPlacing] = useState(false)
   const [added, setAdded] = useState<string[]>([])
-  const [flash, setFlash] = useState<string | null>(null)
+  const [flash, setFlash] = useState<{ message: string; title?: string } | null>(null)
   const [hint, setHint] = useState<string | null>(null)
   const [typing, setTyping] = useState(false)
 
@@ -149,13 +150,13 @@ export default function ScanScreen() {
     setAdded((list) => [...list, outcome.title])
     const message = outcome.kind === 'library' ? 'Added to your library' : 'Added to your wishlist'
     if (shelfMode) {
-      setFlash(`${message}: ${outcome.title}`)
+      setFlash({ message, title: outcome.title })
       setTimeout(() => setFlash(null), 2200)
       resume()
     } else if (outcome.kind === 'library') {
       navigate(`/book/${outcome.editionId}`, { replace: true })
     } else {
-      setFlash(message)
+      setFlash({ message })
       setTimeout(() => setFlash(null), 2200)
       resume()
     }
@@ -171,19 +172,22 @@ export default function ScanScreen() {
   const close = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/'))
   const cameraLive = phase.kind !== 'camera-problem'
 
+  const glass = 'bg-[rgb(20_17_15/0.6)] backdrop-blur-[16px]'
+
   return (
-    <main className="fixed inset-0 z-40 overflow-hidden bg-black text-white select-none">
+    <main className="fixed inset-0 z-40 overflow-hidden bg-[#0b0907] text-[#f2ebe1] select-none">
+      <div aria-hidden="true" className="absolute inset-0 bg-[radial-gradient(120%_80%_at_40%_40%,#3a3028,#0b0907_70%)]" />
       <video ref={videoRef} className="absolute inset-0 h-full w-full object-cover" playsInline muted aria-hidden="true" />
 
-      {/* Dim everything except the viewfinder band. */}
+      {/* Dim everything except the viewfinder. */}
       {cameraLive && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="relative h-[min(30vh,220px)] w-[86%] max-w-md rounded-[22px] shadow-[0_0_0_200vmax_rgb(0_0_0/0.5)]">
+          <div className="relative h-[min(24vh,170px)] w-[72%] max-w-[300px] rounded-[10px] shadow-[0_0_0_200vmax_rgb(11_9_7/0.45)]">
             <Corners />
-            {phase.kind === 'scanning' && <span className="absolute inset-x-6 top-1/2 h-0.5 rounded-full bg-[oklch(80%_0.12_155)] shadow-[0_0_14px_oklch(80%_0.12_155)]" style={{ animation: 'scan-line 2.2s ease-in-out infinite' }} />}
+            {phase.kind === 'scanning' && <span className="scan-sweep absolute inset-x-4 h-0.5 rounded-[1px] bg-[#e0a86a] shadow-[0_0_16px_3px_rgb(224_168_106/0.6)]" />}
             {phase.kind === 'looking-up' && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-[22px] bg-black/40">
-                <Spinner className="size-7" />
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-[10px] bg-[rgb(11_9_7/0.55)]">
+                <Spinner className="size-7 text-[#e0a86a]" />
                 <span className="text-[15px] font-medium">Finding your book…</span>
               </div>
             )}
@@ -192,53 +196,61 @@ export default function ScanScreen() {
       )}
 
       {/* Top bar */}
-      <div className="absolute inset-x-0 top-0 flex items-center justify-between px-3" style={{ paddingTop: 'max(var(--safe-top), 0.75rem)' }}>
-        <IconButton label="Close scanner" onClick={close} className="bg-black/40 text-white backdrop-blur-md">
-          <CloseIcon />
-        </IconButton>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={shelfMode}
-          onClick={toggleShelfMode}
-          className={`tap flex min-h-11 items-center gap-2 rounded-full px-4 text-[15px] font-semibold backdrop-blur-md ${shelfMode ? 'bg-white text-black' : 'bg-black/40 text-white'}`}
-        >
-          <span className={`size-2 rounded-full ${shelfMode ? 'bg-[oklch(55%_0.12_155)]' : 'bg-white/50'}`} />
-          Shelf mode
+      <div className="absolute inset-x-0 top-0 flex items-center justify-between px-4" style={{ paddingTop: 'max(var(--safe-top), 0.75rem)' }}>
+        <button type="button" aria-label="Close scanner" onClick={close} className={`tap flex size-11 items-center justify-center rounded-full ${glass}`}>
+          <CloseIcon className="size-5" />
         </button>
+        {phase.kind === 'found' || phase.kind === 'not-found' || phase.kind === 'lookup-failed' ? (
+          <span className={`flex h-11 items-center rounded-full px-4 text-[14px] text-[#cfc5b8] ${glass}`}>Scanning paused</span>
+        ) : (
+          <button type="button" role="switch" aria-checked={shelfMode} onClick={toggleShelfMode} className={`tap flex h-11 items-center gap-2.5 rounded-full pr-2 pl-4 text-[14px] font-medium ${glass}`}>
+            Shelf mode
+            <span aria-hidden="true" className={`relative h-7 w-[46px] rounded-full transition-colors duration-300 ${shelfMode ? 'bg-[#e0a86a]' : 'bg-[#3a322b]'}`}>
+              <span
+                className={`absolute top-0.5 size-6 rounded-full transition-all duration-300 ease-[var(--ease-spring)] ${shelfMode ? 'left-[20px] bg-[#14110f]' : 'left-0.5 bg-[#a89e92]'}`}
+              />
+            </span>
+          </button>
+        )}
       </div>
-      {shelfMode && (
-        <div className="absolute inset-x-0 flex justify-end px-3" style={{ top: 'calc(max(var(--safe-top), 0.75rem) + 3.25rem)' }}>
+
+      <div className="absolute inset-x-4 flex flex-col items-center gap-2.5" style={{ top: 'calc(max(var(--safe-top), 0.75rem) + 3.625rem)' }}>
+        {shelfMode && (
           <button
             type="button"
             onClick={() => {
               scannerRef.current?.stop()
               setPlacing(true)
             }}
-            className="tap flex min-h-11 max-w-[75vw] items-center gap-1.5 rounded-full bg-black/40 px-4 text-[15px] font-semibold text-white backdrop-blur-md"
+            className={`tap flex h-10 max-w-full items-center gap-2 rounded-full border border-[rgb(224_168_106/0.5)] px-4 text-[14px] ${glass}`}
           >
-            <PinIcon className="size-4.5 shrink-0" />
-            <span className="truncate">{place || 'Which shelf is this?'}</span>
+            <PinIcon className="size-4 shrink-0 text-[#e0a86a]" />
+            <span className="truncate">{place ? <><span className="text-[#a89e92]">Filing on</span> {place}</> : 'Which shelf is this?'}</span>
           </button>
-        </div>
-      )}
-
-      {/* Guidance */}
-      <div className="pointer-events-none absolute inset-x-0 top-[calc(50%+min(15vh,110px)+1.25rem)] px-8 text-center">
-        {flash ? (
-          <p className="anim-pop mx-auto inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-[15px] font-semibold text-black" role="status">
-            <CheckIcon className="size-5 text-[oklch(45%_0.1_155)]" />
-            {flash}
+        )}
+        {added.length > 0 && (
+          <p className="text-[13px] text-[#cfc5b8]">
+            <span key={added.length} className="anim-tick font-display inline-block text-[17px] text-[#f2ebe1]">
+              {added.length}
+            </span>{' '}
+            added this session
           </p>
-        ) : hint ? (
-          <p className="anim-pop mx-auto max-w-xs rounded-2xl bg-black/60 px-4 py-2.5 text-[15px] backdrop-blur-md" role="status">
-            {hint}
+        )}
+        {flash && (
+          <p className="anim-toast mt-1.5 flex w-full max-w-sm items-center gap-3 rounded-2xl bg-[rgb(242_235_225/0.96)] px-4 py-3 text-[14px] leading-[1.35] text-[#14110f]" role="status">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#2f6b4a] text-white">
+              <CheckIcon className="size-3.5" />
+            </span>
+            <span>
+              {flash.message}
+              {flash.title && (
+                <>
+                  : <em className="font-display">{flash.title}</em>
+                </>
+              )}
+            </span>
           </p>
-        ) : phase.kind === 'scanning' ? (
-          <p className="text-[16px] font-medium text-white/90 drop-shadow">{shelfMode ? 'Scan one book after another' : 'Point at the barcode on the back of a book'}</p>
-        ) : phase.kind === 'starting' ? (
-          <p className="text-[16px] text-white/80">Starting camera…</p>
-        ) : null}
+        )}
       </div>
 
       {phase.kind === 'needs-tap' && (
@@ -257,15 +269,17 @@ export default function ScanScreen() {
 
       {phase.kind === 'camera-problem' && (
         <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
-          <CameraOffIcon className="mb-4 size-12 text-white/70" />
-          <h1 className="font-display text-[24px] font-medium">{CAMERA_MESSAGES[phase.problem].title}</h1>
-          <p className="mt-2 max-w-sm text-[16px] text-white/75">{CAMERA_MESSAGES[phase.problem].message}</p>
-          <div className="mt-6 flex flex-col gap-3">
+          <span className="mb-5 flex size-14 items-center justify-center rounded-[18px] bg-[#2a241f]">
+            <CameraOffIcon className="size-7 text-[#e0a86a]" />
+          </span>
+          <h1 className="font-display text-[24px]">{CAMERA_MESSAGES[phase.problem].title}</h1>
+          <p className="mt-2 max-w-sm text-[15px] leading-relaxed text-[#cfc5b8]">{CAMERA_MESSAGES[phase.problem].message}</p>
+          <div className="mt-6 flex w-full max-w-xs flex-col gap-2">
             <Button size="lg" icon={<KeyboardIcon />} onClick={() => setTyping(true)}>
               Type the ISBN
             </Button>
             {phase.problem !== 'unsupported' && phase.problem !== 'insecure' && (
-              <Button size="lg" variant="secondary" className="!bg-white/15 !text-white" onClick={() => void start()}>
+              <Button size="md" variant="secondary" className="!border-[#3a322b] !text-[#f2ebe1]" onClick={() => void start()}>
                 Try again
               </Button>
             )}
@@ -273,31 +287,42 @@ export default function ScanScreen() {
         </div>
       )}
 
-      {/* Bottom bar */}
-      <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 px-4" style={{ paddingBottom: 'max(var(--safe-bottom), 1rem)' }}>
-        <div className="min-h-11 content-center text-[14px] font-medium text-white/85">{added.length > 0 && `${added.length} added this session`}</div>
-        {phase.kind !== 'camera-problem' && (
-          <button type="button" onClick={() => setTyping(true)} className="tap flex min-h-12 items-center gap-2 rounded-full bg-black/45 px-5 text-[15px] font-semibold backdrop-blur-md">
-            <KeyboardIcon className="size-5" />
-            Type ISBN
+      {/* Guidance and typing */}
+      {phase.kind !== 'camera-problem' && (
+        <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3.5 px-6 text-center" style={{ paddingBottom: 'max(var(--safe-bottom), 2.75rem)' }}>
+          {hint ? (
+            <p className="anim-pop max-w-xs rounded-2xl bg-[rgb(20_17_15/0.75)] px-4 py-2.5 text-[15px] backdrop-blur-md" role="status">
+              {hint}
+            </p>
+          ) : phase.kind === 'scanning' ? (
+            <p className="text-[15px]">{shelfMode ? 'Scan one book after another' : 'Point at the barcode on the back of a book'}</p>
+          ) : phase.kind === 'starting' ? (
+            <p className="text-[15px] text-[#cfc5b8]">Starting camera…</p>
+          ) : null}
+          <button type="button" onClick={() => setTyping(true)} className="tap flex h-11 items-center rounded-full bg-[rgb(242_235_225/0.14)] px-5 text-[15px] font-medium backdrop-blur-[16px]">
+            Type the ISBN
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Results */}
-      <Sheet open={phase.kind === 'found'} onClose={() => resume()} title="Found it">
-        {phase.kind === 'found' && <BookResult result={phase.result} onDone={onResult} location={shelfMode ? place.trim() || null : null} />}
+      <Sheet open={phase.kind === 'found'} onClose={() => resume()} label="Book found">
+        {phase.kind === 'found' && <BookResult result={phase.result} onDone={onResult} onScanAnother={() => resume()} location={shelfMode ? place.trim() || null : null} />}
       </Sheet>
-      <Sheet open={phase.kind === 'not-found'} onClose={() => resume(true)} title="We couldn’t find this book">
+      <Sheet open={phase.kind === 'not-found'} onClose={() => resume(true)} label="We couldn’t find this book">
         {phase.kind === 'not-found' && (
-          <div className="space-y-3 pt-1 pb-3">
-            <p className="text-[15px] text-ink-muted">
-              ISBN <span className="font-mono">{phase.isbn}</span> isn’t in Open Library or Google Books. You can add it by hand. The ISBN is filled in for you.
+          <div className="pb-2">
+            <span className="flex size-14 items-center justify-center rounded-[18px] bg-raised text-accent">
+              <NotFoundIcon />
+            </span>
+            <h2 className="font-display mt-3.5 text-[24px]">We couldn’t find this book</h2>
+            <p className="mt-2 text-[14px] leading-normal text-ink-soft">
+              ISBN {formatIsbn(phase.isbn)} isn’t in Open Library or Google Books. You can add it by hand. The ISBN is filled in for you.
             </p>
-            <Button size="lg" className="w-full" icon={<KeyboardIcon />} onClick={() => navigate(`/add/manual?isbn=${phase.isbn}`)}>
+            <Button size="lg" className="mt-4.5 w-full" onClick={() => navigate(`/add/manual?isbn=${phase.isbn}`)}>
               Enter details by hand
             </Button>
-            <Button size="lg" variant="secondary" className="w-full" onClick={() => resume(true)}>
+            <Button size="md" variant="secondary" className="mt-2 w-full" onClick={() => resume(true)}>
               Scan another book
             </Button>
           </div>
@@ -305,12 +330,12 @@ export default function ScanScreen() {
       </Sheet>
       <Sheet open={phase.kind === 'lookup-failed'} onClose={() => resume(true)} title="Couldn’t look that up">
         {phase.kind === 'lookup-failed' && (
-          <div className="space-y-3 pt-1 pb-3">
-            <p className="text-[15px] text-ink-muted">{phase.message}</p>
+          <div className="space-y-2 pt-1 pb-2">
+            <p className="pb-2 text-[15px] text-ink-soft">{phase.message}</p>
             <Button size="lg" className="w-full" onClick={() => void lookUp(phase.isbn)}>
               Try again
             </Button>
-            <Button size="lg" variant="secondary" className="w-full" onClick={() => resume(true)}>
+            <Button size="md" variant="secondary" className="w-full" onClick={() => resume(true)}>
               Scan another book
             </Button>
           </div>
@@ -341,14 +366,25 @@ export default function ScanScreen() {
 }
 
 function Corners() {
-  const corner = 'absolute size-7 border-white'
   return (
-    <>
-      <span className={`${corner} top-0 left-0 rounded-tl-[22px] border-t-[3px] border-l-[3px]`} />
-      <span className={`${corner} top-0 right-0 rounded-tr-[22px] border-t-[3px] border-r-[3px]`} />
-      <span className={`${corner} bottom-0 left-0 rounded-bl-[22px] border-b-[3px] border-l-[3px]`} />
-      <span className={`${corner} right-0 bottom-0 rounded-br-[22px] border-r-[3px] border-b-[3px]`} />
-    </>
+    <svg viewBox="0 0 280 170" preserveAspectRatio="none" className="absolute inset-0 h-full w-full overflow-visible" fill="none" aria-hidden="true">
+      <path
+        d="M2 30V10a8 8 0 018-8h20M250 2h20a8 8 0 018 8v20M278 140v20a8 8 0 01-8 8h-20M30 168H10a8 8 0 01-8-8v-20"
+        stroke="#e0a86a"
+        strokeWidth="3"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  )
+}
+
+function NotFoundIcon() {
+  return (
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M20 20l-4-4M9 9l4 4M13 9l-4 4" />
+    </svg>
   )
 }
 
@@ -388,7 +424,7 @@ function TypeIsbnSheet({ open, onClose, onSubmit }: { open: boolean; onClose: ()
             setValue(e.target.value)
             setError(null)
           }}
-          className="min-h-13 w-full rounded-xl bg-surface px-4 py-3 font-mono text-[20px] tracking-wider ring-1 ring-line outline-none focus:ring-2 focus:ring-accent"
+          className="min-h-13 w-full rounded-[14px] border border-line bg-paper px-4 py-3 font-mono text-[20px] tracking-wider outline-none focus:border-accent"
         />
         {error && (
           <p className="text-[15px] text-danger" role="alert">

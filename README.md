@@ -64,26 +64,41 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   on the book and on Up Next, and clears when you finish. Start and finish dates are
   recorded as you change status, and can be fixed by hand on the book's page (for a
   book read years ago, say). Once Folio knows your usual pace, a book you're reading
-  shows when you'll likely finish it: the pace is the median pages a day over your
+  shows when you'll likely finish it. The pace comes from your reading sessions over
+  the last four weeks (pages read, over the days since the first of them, at least a
+  week) when there are three or more; otherwise it's the median pages a day over your
   last dozen books with both dates and a page count, and needs at least two.
+- **Reading sessions.** A session is a day you read a book and how far you got: one
+  per book and day. Moving your page forward records today's session by itself, and
+  marking the book read takes it to the last page. On the book's page you can see your
+  sessions, log one for another day (with the page you reached and, if you like, how
+  many minutes), and correct or remove one. Logging a session on a book you haven't
+  started marks it as reading from that day. Your current page follows your latest
+  session. Sessions are your own, and setting a book back to unread forgets them.
 - **Where's that book.** Each copy can record where it's kept, in your own words
   ("Living room · shelf 2"). Places you've used before are offered as you type, and
   "living room" files with "Living room". The place shows on the book's page, the
   Library has a **Where** filter (including *No place set*), and search matches
   places too. In the scanner's shelf mode, say which shelf you're scanning and every
   book you add is filed there. A lent copy shows who has it instead.
-- **Pick our next read.** On Up Next, Folio picks a random book from the shelf that
+- **Pick our next read.** From Up Next, the pick screen chooses a random book from the shelf that
   you haven't read or started, or that neither of you has. You can narrow it by length
   (short is under 250 pages, long over 450) and by place. It skips copies that are lent
   out, and books partway through a series when you haven't read an earlier one. Then
   add it to Up Next, start reading, or pick another.
 - **Around the world.** **You → Around the world** maps where the authors of your
-  books come from: what you've read, what your housemate has read, or the whole shelf.
-  The map is shaded by how many books come from each country, and a list beneath it
-  shows each country's books. Countries come from Wikidata in the background: the
-  author's citizenship (the one matching their birthplace, if they have several), or
-  else where they were born. Authors Wikidata doesn't know, or whose name matches more
-  than one person, stay unplaced. There are no targets or challenges.
+  books come from, or where the stories are set: what you've read, what your
+  housemate has read, or the whole shelf. The map is shaded by how many books come
+  from each country, and a list beneath it shows each country's books. On your own
+  map, a country also shows books you could read from there next (unread on the
+  shelf, on your wishlist, or Discover picks by authors Folio has placed), and
+  **Somewhere new** lists countries you haven't read yet that you have books from.
+  Author countries come from Wikidata in the background: the author's citizenship (the
+  one matching their birthplace, if they have several), or else where they were born.
+  Authors Wikidata doesn't know, or whose name matches more than one person, stay
+  unplaced. Settings come from Wikidata's "narrative location", matched by Open
+  Library work or by title and author; only some books have one, mostly well-known
+  ones, and imaginary places aren't mapped. There are no targets or challenges.
 - **Special copies.** Mark a copy as signed, a first edition, a special edition,
   sentimental or a gift, with an optional note ("Signed at Hay Festival, 2019").
   Special copies get a brass rosette on their cover, and the Library has a **Special**
@@ -98,7 +113,8 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   rating, or year first published. The year is the household's corrected date if
   there is one, else Open Library's first publication year for the book, else the
   edition's date, so a 1991 reprint of Pride and Prejudice sorts under 1813.
-- **Shelf view.** The library can show covers or a bookshelf of spines. A spine's
+- **Shelf view.** The library opens on a bookshelf of spines (grouped by when books
+  were added, or by series) and can switch to covers. A spine's
   thickness follows the page count and its colour comes from the cover (darkened
   where needed so the lettering stays readable). The title runs from the top and the
   author's surname sits at the foot. The choice of view is remembered on each phone.
@@ -107,17 +123,38 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   subjects, then well-rated books from Open Library. Each says why ("Also by…",
   "Also about…").
 - **Lending.** Mark a copy as lent to a friend, with an optional note, and mark it
-  returned later. Lent books show a badge, and the **Lent out** filter lists them.
+  returned later. Lent books show a badge, the **Lent out** filter lists them, and
+  **You → Lent out** shows each loan as a library slip, longest out first.
   Either of you can lend or take back any copy on the household shelf.
 - **Year in Books.** **You → Year in Books** shows books and pages read per year, a
   reading goal, books per month, your ratings, favourite authors and subjects, and
   your housemate's totals. A book counts in the year you finished it, in your own time
   zone. Pages come from each edition's page count, or, when an edition has none, from
-  Open Library's typical page count for the book. A calendar marks the days you
-  started or finished a book (tap a day, or show them as a list). Below that, **Your
-  library** shows the shelf at a glance: how many books and copies, how much of it
-  each of you has read, what you haven't read yet, special copies, the average
-  length and how many books were added that year.
+  Open Library's typical page count for the book. Tap a month to see the books you
+  finished then and the days you read. A calendar marks the days you read, started or
+  finished a book (tap a day, or show them as a list), and the year's reading days and
+  logged time sit with the other totals. **Your reading over the years** compares
+  each year: how many books, their average length and rating, what they were about and
+  your most-read author. Below that, **Your library** shows the shelf at a glance: how
+  many books and copies, how much of it each of you has read, what you haven't read
+  yet, special copies, the average length and how many books were added that year, and
+  **How the shelf grew** charts books added each year (counted from when they were
+  added to Folio, so an import shows as one big year).
+- **Literary DNA.** **You → Literary DNA** sums up your tastes from everything you've
+  read: the themes you read about most (from Open Library's subjects), how long and how
+  old your books are, fiction against non-fiction, how you rate, how often you go back
+  to an author, how many countries your authors come from, and a few plain traits
+  ("Drawn to long books", "Always trying new authors") once there's enough to go on.
+  Below that it compares you with your housemate: how alike your themes are (0–100%,
+  from the subjects you've both read), each theme side by side, what only one of you
+  reads, and the books you both rated four or five stars.
+- **Reading challenges.** Optional and off until you choose one, in Year in Books:
+  *New voices* (5 books by authors you hadn't read before), *Passport stamps* (authors
+  from 5 countries), *Shelf rescue* (5 books that were on the shelf before the year
+  began), *Old friend* (a book first published before 1900), *Doorstop* (a book over
+  600 pages) and *Their favourite* (a book your housemate gave 4 or 5 stars). Books
+  already finished that year count, progress shows the books that count, and nothing
+  nags you. Each person chooses their own, per year.
 - **Import.** Bring in a Goodreads or StoryGraph export. See
   [Import from Goodreads or StoryGraph](#import-from-goodreads-or-storygraph).
 - **Wishlist.** Wish for a book in any edition straight from search, or for one
@@ -478,8 +515,10 @@ Nothing here costs money or uses AI services.
 Books your housemate rated ★4–5 that you haven't read come straight from the
 database, so they're always up to date.
 
-**New from authors you like** looks at your four favourite authors' books first
-published this year or last. It keeps books in your languages and leaves out
+**New from authors and series you like** looks at your four favourite authors' books first
+published this year or last, and at the series you've read or are reading (and didn't
+rate below three stars): any book in them first published this year or last that you
+don't have, as Wikidata lists the series and Open Library dates it. It keeps books in your languages and leaves out
 reissues (illustrated editions, box sets, anniversary editions), titles the author
 had already published, and anything you have or have wished for or dismissed. New
 finds put a dot on the Discover button until you've seen them, and they drop off
@@ -507,7 +546,7 @@ shared/            Types and ISBN logic used by both the app and the Worker
 worker/
   index.ts         Request routing, origin checks, security headers
   routes/          HTTP handlers (validation → service call → JSON)
-  services/        Business rules (library, Up Next, wishlist, catalogue, series, shelf, countries, export)
+  services/        Business rules (library, sessions, Up Next, wishlist, catalogue, series, shelf, countries, stats, export)
   db/              SQL queries
   providers/       Open Library, Google Books and Wikidata clients and normalisation
   migrations/      D1 schema
@@ -536,11 +575,17 @@ public/            Icons, splash screens, _headers (CSP)
   image arrives. Once loaded, the service worker caches covers.
 - **Works.** Folio groups editions into a work only when Open Library says they belong
   together. Books added by hand stay standalone editions.
-- **Finish dates** come from the moment you mark a book read, or from an import.
-  They can't yet be edited by hand.
 - **Author countries** are one per author, as Wikidata records them. An author whose
   citizenship is a country that no longer exists may be listed under it (and not
   shaded on the map), or left unplaced. Very small countries (Singapore, Malta and others) are too small
   for the world map but still appear in the list below it.
+- **Literary DNA** leans on Open Library's subjects, which are crowd-sourced: books
+  without subjects only count towards length, age and ratings, and fiction against
+  non-fiction is a guess from the subject words.
+- **Story settings** are sparse: Wikidata records a narrative location for a minority
+  of books, and a place in a country that no longer exists isn't mapped.
+- **Reading sessions** are one per book and day, so several sittings on one day add
+  up to one session. A day you read but didn't move your page or log a session doesn't
+  show.
 - **Offline changes** aren't queued. Without a connection, Folio shows a clear "you're
   offline" message.

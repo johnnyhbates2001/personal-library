@@ -24,12 +24,12 @@ export const BookCover = memo(function BookCover({ title, authors, coverUrl, siz
   const [cloth, foil] = CLOTH[hash(title) % CLOTH.length]
 
   return (
-    <div className={`relative aspect-[2/3] overflow-hidden rounded-[4px] shadow-cover ${className}`} style={{ backgroundColor: cloth, containerType: 'inline-size' }}>
+    <div className={`relative aspect-[2/3] overflow-hidden rounded-[4px_8px_8px_4px] shadow-cover ${className}`} style={{ backgroundColor: cloth, containerType: 'inline-size' }}>
       {(!src || failed || !loaded) && (
         <div className="absolute inset-0 flex flex-col justify-between p-[9%] text-left" style={{ color: foil }} aria-hidden={!!src && !failed}>
           <span className="absolute inset-y-0 left-[6%] w-px opacity-25" style={{ background: foil }} />
           {/* Sized to the cover's width (cqw); older iOS falls back to the px class. */}
-          <span className="font-display line-clamp-4 pl-[6%] text-[13px] leading-[1.12] font-medium" style={{ fontSize: 'clamp(10px, 12cqw, 24px)' }}>
+          <span className="font-display line-clamp-4 pl-[6%] text-[13px] leading-[1.1]" style={{ fontSize: 'clamp(10px, 12cqw, 24px)' }}>
             {title}
           </span>
           {authors && <span className="line-clamp-2 pl-[6%] text-[9px] tracking-wide uppercase opacity-80" style={{ fontSize: 'clamp(8px, 6.5cqw, 13px)' }}>
@@ -53,8 +53,9 @@ export const BookCover = memo(function BookCover({ title, authors, coverUrl, siz
         />
       )}
       {/* Subtle spine crease and sheen, so covers feel like objects. */}
-      <span className="pointer-events-none absolute inset-y-0 left-0 w-[7%] bg-gradient-to-r from-black/20 via-white/10 to-transparent" />
-      <span className="pointer-events-none absolute inset-0 rounded-[4px] ring-1 ring-black/10 ring-inset" />
+      <span className="pointer-events-none absolute inset-y-0 left-0 w-[5%] bg-black/20" />
+      <span className="pointer-events-none absolute inset-y-0 left-[5%] w-[4%] bg-gradient-to-r from-white/10 to-transparent" />
+      <span className="pointer-events-none absolute inset-0 rounded-[4px_8px_8px_4px] ring-1 ring-black/10 ring-inset" />
     </div>
   )
 })

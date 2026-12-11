@@ -151,9 +151,9 @@ describe('reading stats', () => {
       { memberId: sam.id, read: 1, reading: 0 },
     ])
     expect(s.activity).toEqual([
-      { date: '2025-02-01', started: [{ editionId: a, title: 'Glance A' }], finished: [] },
-      { date: '2025-02-14', started: [{ editionId: b, title: 'Glance B' }], finished: [{ editionId: a, title: 'Glance A' }] },
-      { date: '2025-06-03', started: [], finished: [expect.objectContaining({ title: 'Library loan' })] },
+      { date: '2025-02-01', started: [{ editionId: a, title: 'Glance A' }], finished: [], read: [] },
+      { date: '2025-02-14', started: [{ editionId: b, title: 'Glance B' }], finished: [{ editionId: a, title: 'Glance A' }], read: [] },
+      { date: '2025-06-03', started: [], finished: [expect.objectContaining({ title: 'Library loan' })], read: [] },
     ])
     // Days follow the reader's time zone: 22:00 UTC on the 14th is the 15th in Tokyo.
     const tokyo = (await api<StatsResponse>(alex, 'GET', '/api/stats?year=2025&tz=-540')).body

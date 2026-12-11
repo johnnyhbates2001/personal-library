@@ -4,19 +4,19 @@ import type { UpNextEntry } from '../../shared/api'
 import { useReorderUpNext, useToggleUpNext, useUpNext } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { BookCover } from '../components/BookCover'
-import { Button, EmptyState, ErrorNotice, PageHeader, PageSpinner } from '../components/ui'
-import { DiceIcon, GripIcon, UpNextIcon } from '../components/icons'
-import { PickSheet } from '../components/PickSheet'
+import { EmptyState, ErrorNotice, PageHeader, PageSpinner } from '../components/ui'
+import { OwnerDot } from '../components/BookGrid'
+import { surname } from '../lib/spine'
+import { ChevronRightIcon, ChevronUpIcon, DiceIcon, GripIcon, MinusIcon, UpNextIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { STATUS_LABEL } from '../lib/format'
 import { haptic } from '../lib/feedback'
 
-const ROW_HEIGHT = 96 // px, including the gap; rows are a fixed height so drag maths stays simple.
+const ROW_HEIGHT = 86 // px, including the gap; rows are a fixed height so drag maths stays simple.
 
 export function UpNextScreen() {
   const upNext = useUpNext()
   const [editing, setEditing] = useState(false)
-  const [picking, setPicking] = useState(false)
   const navigate = useNavigate()
   const mine = upNext.data?.mine ?? []
 
@@ -24,10 +24,11 @@ export function UpNextScreen() {
     <main className="pb-tabbar">
       <PageHeader
         title="Up Next"
-        subtitle={mine.length ? (mine.length === 1 ? 'One book waiting' : `${mine.length} books waiting`) : undefined}
+        lamp="right"
+        subtitle={mine.length ? (mine.length === 1 ? '1 book waiting' : `${mine.length} books waiting`) : undefined}
         actions={
           mine.length > 0 && (
-            <button type="button" className="min-h-11 px-3 text-[17px] font-semibold text-accent" onClick={() => setEditing((v) => !v)}>
+            <button type="button" className="tap min-h-11 rounded-full bg-raised px-4 text-[15px] font-medium" onClick={() => setEditing((v) => !v)}>
               {editing ? 'Done' : 'Edit'}
             </button>
           )
@@ -39,70 +40,73 @@ export function UpNextScreen() {
         <ErrorNotice message={errorMessage(upNext.error)} onRetry={() => void upNext.refetch()} />
       ) : (
         <>
+          <Link
+            to="/pick"
+            className="tap mx-5 mt-5 flex items-center gap-3.5 rounded-[22px] border border-accent/40 bg-gradient-to-br from-accent-tint to-surface p-4 text-left"
+          >
+            <span className="flex size-12 shrink-0 items-center justify-center rounded-[14px] bg-accent text-accent-ink">
+              <DiceIcon className="size-[26px]" strokeWidth={1.8} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="font-display block text-[19px]">Pick our next read</span>
+              <span className="block text-[13px] text-ink-muted">A random unread book from your shelf</span>
+            </span>
+            <ChevronRightIcon className="size-[18px] shrink-0 text-ink-muted" strokeWidth={2} />
+          </Link>
+
           {mine.length === 0 ? (
             <EmptyState
               icon={<UpNextIcon />}
-              title="Not sure what to read next?"
-              message="Let Folio pick something from your shelf, or browse your unread books."
+              title="Nothing lined up yet"
+              message="Add books from their page, or let Folio pick one from your shelf."
               action={
-                <div className="flex flex-col items-center gap-3">
-                  <Button icon={<DiceIcon />} onClick={() => setPicking(true)}>
-                    Pick our next read
-                  </Button>
-                  <button type="button" onClick={() => navigate('/?status=unread')} className="min-h-11 text-[15px] font-semibold text-accent">
-                    Browse unread books
-                  </button>
-                </div>
+                <button type="button" onClick={() => navigate('/?status=unread')} className="min-h-11 text-[15px] text-accent">
+                  Browse unread books
+                </button>
               }
             />
           ) : (
             <>
+              <h2 className="eyebrow mx-5 mt-7 mb-2.5">Yours, in order</h2>
               <ReorderableList entries={mine} editing={editing} />
-              {!editing && (
-                <div className="px-5 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setPicking(true)}
-                    className="tap flex min-h-14 w-full items-center gap-3 rounded-2xl bg-accent-tint px-4 py-3 text-left"
-                  >
-                    <DiceIcon className="size-6 shrink-0 text-accent" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[16px] font-semibold">Pick our next read</span>
-                      <span className="block text-[14px] text-ink-muted">A random unread book from your shelf</span>
-                    </span>
-                  </button>
-                </div>
-              )}
+              <p className="mx-5 mt-3 text-[12px] text-ink-faint">{editing ? 'Move books up, or take them off the list.' : 'Hold and drag to reorder. Edit gives you buttons instead.'}</p>
             </>
           )}
           {upNext.data?.others.map(({ member, entries }) => (
-            <section key={member.id} className="mt-10">
-              <h2 className="font-display px-5 text-[22px] font-medium">{member.displayName}’s Up Next</h2>
+            <section key={member.id} aria-labelledby={`un-${member.id}`} className="mx-5 mt-[30px]">
+              <div className="flex items-center gap-2.5">
+                <OwnerDot userId={member.id} size="md" />
+                <h2 id={`un-${member.id}`} className="font-display text-[20px]">
+                  {member.displayName}’s Up Next
+                </h2>
+              </div>
               {entries.length === 0 ? (
-                <p className="px-5 pt-2 text-[15px] text-ink-muted">Nothing lined up yet.</p>
+                <p className="pt-2 text-[14px] text-ink-muted">Nothing lined up yet.</p>
               ) : (
-                <ol className="scroll-x mt-1 flex gap-4 px-5 pt-2 pb-2">
+                <ol className="mt-3 border-t border-line">
                   {entries.map((entry, i) => (
-                    <li key={entry.editionId} className="w-[92px] shrink-0">
-                      <Link to={`/book/${entry.editionId}`} className="tap block">
-                        <div className="relative">
-                          <BookCover title={entry.title} authors={entry.authors} coverUrl={entry.coverUrl} />
-                          <span className="absolute -top-1.5 -left-1.5 flex size-6 items-center justify-center rounded-full bg-ink text-[12px] font-bold text-paper ring-2 ring-paper">{i + 1}</span>
-                        </div>
-                        <p className="font-display mt-1.5 line-clamp-2 text-[14px] leading-tight">{entry.title}</p>
+                    <li key={entry.editionId} className="border-b border-line">
+                      <Link to={`/book/${entry.editionId}`} className="tap flex min-h-12 items-center gap-3 py-3 text-[15px]">
+                        <span className="font-display w-4 text-ink-faint">{i + 1}</span>
+                        <span className="min-w-0 flex-1 truncate">
+                          {entry.title}
+                          {entry.authors && <span className="text-ink-muted"> · {surnameOf(entry.authors)}</span>}
+                        </span>
                       </Link>
                     </li>
                   ))}
                 </ol>
               )}
+              <p className="mt-2.5 text-[12px] text-ink-faint">Only {member.displayName} can change this list.</p>
             </section>
           ))}
         </>
       )}
-      <PickSheet open={picking} onClose={() => setPicking(false)} />
     </main>
   )
 }
+
+const surnameOf = (authors: string) => surname(authors) ?? authors
 
 function ReorderableList({ entries, editing }: { entries: UpNextEntry[]; editing: boolean }) {
   const reorder = useReorderUpNext()
@@ -143,7 +147,7 @@ function ReorderableList({ entries, editing }: { entries: UpNextEntry[]; editing
   }
 
   return (
-    <ol className="relative px-5" style={{ height: entries.length * ROW_HEIGHT }}>
+    <ol className="relative px-3" style={{ height: entries.length * ROW_HEIGHT - 6 }}>
       {entries.map((entry, i) => {
         // Rows between the dragged row's origin and target slide out of its way.
         let offset = 0
@@ -156,43 +160,55 @@ function ReorderableList({ entries, editing }: { entries: UpNextEntry[]; editing
         return (
           <li
             key={entry.editionId}
-            className={`absolute inset-x-5 flex h-[84px] items-center gap-3.5 rounded-2xl bg-surface pr-1 pl-2.5 ${dragging ? 'z-10 scale-[1.02] shadow-float' : 'shadow-card'}`}
+            className={`absolute inset-x-3 flex h-20 items-center gap-3 rounded-[18px] bg-surface px-2 ${dragging ? 'z-10 scale-[1.02] shadow-float' : ''}`}
             style={{ transform: `translateY(${y}px)`, transition: dragging ? 'none' : 'transform 260ms var(--ease-out-soft), box-shadow 200ms' }}
           >
-            <span className="w-5 shrink-0 text-center font-display text-[18px] font-medium text-ink-faint">{i + 1}</span>
-            <Link to={`/book/${entry.editionId}`} className="flex min-w-0 flex-1 items-center gap-3.5" draggable={false}>
-              <div className="w-[46px] shrink-0">
+            <span className="font-display w-[26px] shrink-0 text-center text-[24px] text-accent">{i + 1}</span>
+            <Link to={`/book/${entry.editionId}`} className="flex min-w-0 flex-1 items-center gap-3" draggable={false}>
+              <div className="w-10 shrink-0">
                 <BookCover title={entry.title} coverUrl={entry.coverUrl} />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="font-display truncate text-[17px] leading-tight font-medium">{entry.title}</p>
-                {entry.authors && <p className="truncate text-[14px] text-ink-muted">{entry.authors}</p>}
+                <p className="font-display truncate text-[17px] leading-tight">{entry.title}</p>
+                {entry.authors && <p className="truncate text-[13px] text-ink-muted">{entry.authors}</p>}
                 {entry.status === 'reading' &&
                   (entry.progressPage !== null ? (
                     <ProgressLine page={entry.progressPage} of={entry.pageCount} />
                   ) : (
-                    <span className="mt-1 inline-block rounded-full bg-accent-tint px-2 py-0.5 text-[11px] font-bold tracking-wide text-accent uppercase">{STATUS_LABEL.reading}</span>
+                    <span className="mt-1 inline-block text-[11px] text-accent">{STATUS_LABEL.reading}</span>
                   ))}
               </div>
             </Link>
             {editing ? (
-              <button
-                type="button"
-                className="tap min-h-11 shrink-0 rounded-full px-3 text-[15px] font-semibold text-danger"
-                onClick={() =>
-                  remove.mutate(
-                    { editionId: entry.editionId, add: false },
-                    { onSuccess: () => toast.show(`Removed ${entry.title}`), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) },
-                  )
-                }
-              >
-                Remove
-              </button>
+              <span className="flex shrink-0 gap-0.5">
+                <button
+                  type="button"
+                  aria-label={`Move ${entry.title} up`}
+                  disabled={i === 0}
+                  onClick={() => commit(i, i - 1)}
+                  className="tap flex h-11 w-10 items-center justify-center rounded-xl bg-raised disabled:opacity-30"
+                >
+                  <ChevronUpIcon className="size-4" strokeWidth={2.2} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove ${entry.title} from Up Next`}
+                  className="tap flex h-11 w-10 items-center justify-center rounded-xl bg-danger-tint text-danger"
+                  onClick={() =>
+                    remove.mutate(
+                      { editionId: entry.editionId, add: false },
+                      { onSuccess: () => toast.show(`Removed ${entry.title}`), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) },
+                    )
+                  }
+                >
+                  <MinusIcon className="size-4" strokeWidth={2.2} />
+                </button>
+              </span>
             ) : (
               <button
                 type="button"
                 aria-label={`Reorder ${entry.title}. Use the arrow keys to move it.`}
-                className="flex size-11 shrink-0 cursor-grab touch-none items-center justify-center text-ink-faint active:cursor-grabbing"
+                className="flex h-11 w-8 shrink-0 cursor-grab touch-none items-center justify-center text-ink-faint/60 active:cursor-grabbing [&_svg]:size-4"
                 onPointerDown={onPointerDown(i)}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
@@ -218,11 +234,11 @@ function ProgressLine({ page, of }: { page: number; of: number | null }) {
   return (
     <span className="mt-1.5 flex items-center gap-2">
       {share !== null && (
-        <span className="h-1.5 w-16 overflow-hidden rounded-full bg-accent-tint" aria-hidden="true">
+        <span className="h-1 flex-1 overflow-hidden rounded-full bg-line" aria-hidden="true">
           <span className="block h-full rounded-full bg-accent" style={{ width: `${share * 100}%` }} />
         </span>
       )}
-      <span className="text-[12px] text-ink-muted">
+      <span className="shrink-0 text-[11px] text-accent">
         p. {page.toLocaleString()}
         {of ? ` of ${of.toLocaleString()}` : ''}
       </span>

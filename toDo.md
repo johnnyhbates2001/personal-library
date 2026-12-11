@@ -36,45 +36,6 @@ want to do myself.
 
 ## Features
 
-- **New release alerts** for new books by an author or in a series you like
-    - *Already in Folio:* new books from your favourite authors in Discover, with a dot
-      on the Discover button until seen (v1.8).
-    - *Note:* new books in a series aren't flagged yet; Discover only suggests the next
-      book in series you're reading.
-
-- **Literary DNA**
-    - Analyse reading history and show a visual profile of your tastes
-    - e.g. genre spread, favourite themes, reading preferences
-    - Compare against other household members
-
-- **Insights dashboard**
-    - Library at a glance: books owned, books read, % of the library read, unread count,
-      special editions, etc.
-    - Reading stats: books/pages this month or year, average book length, reading pace,
-      favourite genres and authors
-    - Visuals: a reading calendar of days you read, how your tastes change over time,
-      library growth, household comparison
-    - *Already in Folio:* Year in Books (You → Year in Books) shows books and pages read
-      per year, a yearly goal, books per month, ratings, favourite authors and subjects,
-      and your housemate's totals. Since v1.8 it also has the library at a glance and a
-      calendar of days you started or finished a book.
-    - *Note:* still to do: a monthly view, how your tastes change over time, and library
-      growth over the years. The calendar can only show start and finish days until
-      reading sessions exist.
-
-- **More from the map**
-    - *Already in Folio:* Around the world maps where authors are from (v1.5).
-    - Another view: where stories are set
-    - Recommendations that widen the spread of countries
-    - Tap a country to see books read, wishlist books and recommendations from there
-
-- **Reading challenges / achievements**
-    - Books from new authors, from different countries, from your unread pile, a book
-      published before 1900, etc.
-    - *Already in Folio:* a yearly books goal in Year in Books.
-    - *Note:* we decided against targets on the world map, so keep any of this optional
-      and low-pressure.
-
 - **Virtual bookshelf designer**
     - Rooms, then bookcases in each room, then individual shelves
     - Arrange books in the order they really stand
@@ -114,7 +75,7 @@ want to do myself.
 - **Series pages**
     - Each series: which books are owned, read or missing
     - One tap to wishlist a missing one
-    - Could be where new releases in a series show up (see New release alerts)
+    - Could also list new releases in the series (already flagged in Discover since v1.11)
 
 - **Buddy read**
     - When you're both reading the same book, see each other's page progress on it
@@ -143,23 +104,34 @@ want to do myself.
 - **More Library filters for the household**
     - "Unread by both", "Read by them, not me"
 
-- **New UI design (not for Claude)**
-    - Get Claude Design to create a better interface, then implement it
-
-- **Better reading tracking**
-    - Start date, current page, mark as finished, series tracking
-    - Estimated finish time from your reading speed
-    - Reading sessions
-    - *Already in Folio:* start and finish dates are recorded when you change status,
-      page progress is optional (v1.4), and series are tracked (v1.4). Dates can be
-      fixed by hand, and a book you're reading shows an estimated finish (v1.7).
-    - *Note:* reading sessions are the part not built yet.
-
 ---
 
 ## Done
 
 *Move ideas here when they ship: version, then a line on what was built.*
+
+- **v1.11:** Literary DNA: You → Literary DNA, a profile of your tastes (themes,
+  length, age, fiction or not, ratings, author loyalty, countries, a few traits) and a
+  side-by-side with your housemate. This also finishes the *Insights dashboard*'s
+  household comparison.
+- **v1.11:** New release alerts (the rest): new books in series you read join
+  "New from authors and series you like" in Discover, with the dot until seen.
+- **v1.11:** Reading challenges: six optional yearly challenges you can switch on in
+  Year in Books (new authors, five countries, shelf rescue, pre-1900, 600+ pages, a
+  housemate's favourite), with progress and the books that count.
+
+- **v1.10:** Better reading tracking (the rest): reading sessions. Moving your page
+  records the day's session; log or correct one on a book's page, with minutes. The
+  finish estimate uses your recent sessions.
+- **v1.10:** Insights dashboard (part): a month view in Year in Books, a calendar of
+  the days you read, your reading year by year, and how the shelf grew.
+- **v1.10:** More from the map: a second map of where stories are set (from Wikidata),
+  books to read from each country (shelf, wishlist, Discover), and a *Somewhere new*
+  list of countries you haven't read yet.
+
+- **v1.9:** New UI design: Folio restyled in the Lamplight design from Claude Design,
+  across every screen, including a goal shelf in Year in Books, a Lent out screen of
+  library slips, Collections as little shelves, and a stepped Import.
 
 - **v1.8:** Related books explorer: "More like this" on a book's page, from the household
   (same author, shared subjects) then well-rated Open Library books, each with a reason.

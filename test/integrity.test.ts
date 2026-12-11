@@ -134,6 +134,7 @@ describe('export', () => {
     expect(data.books.map((b) => b.title)).not.toContain('Eves')
     expect(data.books.map((b) => b.title)).not.toContain('Sams Wish')
     expect(data.books.find((b) => b.title === 'Mine')?.isbn13).toBe('9780261102217')
-    expect(JSON.stringify(data)).not.toMatch(/password|salt|session/i)
+    // Nothing about sign-in: no passwords, salts or login sessions ("readingSessions" are your reading days).
+    expect(JSON.stringify(data).replaceAll('"readingSessions"', '')).not.toMatch(/password|salt|session|token/i)
   })
 })

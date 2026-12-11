@@ -6,6 +6,7 @@ import { ApiError, errorMessage } from '../api/client'
 import { BookCover } from '../components/BookCover'
 import { BookGrid } from '../components/BookGrid'
 import { tagPath } from '../lib/tags'
+import { CLOTH, hash } from '../lib/cloth'
 import { Button, ConfirmSheet, EmptyState, ErrorNotice, IconButton, NavBar, PageSpinner, Sheet, TextField } from '../components/ui'
 import { CheckIcon, LibraryIcon, PencilIcon, TagIcon, TrashIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
@@ -19,7 +20,8 @@ export function TagsScreen() {
     <main className="pb-16">
       <NavBar />
       <header className="px-5 pb-1">
-        <h1 className="page-title">Collections</h1>
+        <h1 className="font-display text-[40px] leading-none font-[350]">Collections</h1>
+        <p className="mt-1.5 text-[14px] text-ink-muted">Your tags as themed shelves</p>
       </header>
       {tags.isPending ? (
         <PageSpinner />
@@ -32,9 +34,9 @@ export function TagsScreen() {
           message="Tag a book from its page, like Classics or Summer reads, and each tag becomes a shelf here."
         />
       ) : (
-        <ul className="grid grid-cols-2 gap-x-4 gap-y-6 px-5 pt-4 sm:grid-cols-3">
-          {tags.data.tags.map((tag) => (
-            <CollectionCard key={tag.name} tag={tag} />
+        <ul className="grid grid-cols-2 gap-3 px-5 pt-5 sm:grid-cols-3">
+          {tags.data.tags.map((tag, i) => (
+            <CollectionCard key={tag.name} tag={tag} delay={i * 45} />
           ))}
         </ul>
       )}
@@ -42,33 +44,39 @@ export function TagsScreen() {
   )
 }
 
-/** Where each cover sits in the fan, front first, by how many there are. */
-const FAN: Record<number, { left: number; turn: number }[]> = {
-  1: [{ left: 28, turn: 0 }],
-  2: [{ left: 40, turn: 5 }, { left: 16, turn: -5 }],
-  3: [{ left: 28, turn: 0 }, { left: 47, turn: 8 }, { left: 9, turn: -8 }],
-}
+/** Three spines per collection: a tall one, a slim one, and one leaning on them. */
+const SPINES = [
+  { width: 22, height: 70 },
+  { width: 16, height: 62 },
+  { width: 28, height: 80, lean: true },
+]
 
-function CollectionCard({ tag }: { tag: TagSummary }) {
-  // Up to three covers, fanned like books leaning on each other; the newest in front.
-  const covers: (string | null)[] = tag.covers.length ? tag.covers.slice(0, 3) : [null]
-  const fan = FAN[covers.length]!
+function CollectionCard({ tag, delay }: { tag: TagSummary; delay: number }) {
+  const seed = hash(tag.name)
   return (
-    <li>
-      <Link to={tagPath(tag.name)} className="tap block">
-        <div className="relative aspect-[4/3.4] rounded-2xl bg-sunken" aria-hidden="true">
-          {covers.map((url, i) => (
-            <div
-              key={i}
-              className="absolute bottom-[10%] w-[44%] origin-bottom"
-              style={{ left: `${fan[i]!.left}%`, transform: `rotate(${fan[i]!.turn}deg)`, zIndex: 3 - i }}
-            >
-              <BookCover title={tag.name} coverUrl={url} />
-            </div>
+    <li className="anim-rise" style={{ animationDelay: `${delay}ms` }}>
+      <Link to={tagPath(tag.name)} className="tap block rounded-[20px] bg-surface pt-4 transition-transform duration-300 ease-[var(--ease-spring)] hover:-translate-y-1">
+        <span aria-hidden="true" className="flex h-[86px] items-end gap-0.5 px-3">
+          {SPINES.slice(0, Math.min(3, Math.max(1, tag.count))).map((sp, k) => (
+            <span
+              key={k}
+              className="block rounded-[2px] shadow-[inset_2px_0_0_rgb(255_255_255/0.08),inset_-2px_0_0_rgb(0_0_0/0.25)]"
+              style={{
+                width: sp.width,
+                height: sp.height,
+                background: CLOTH[(seed + k * 3) % CLOTH.length]![0],
+                transform: sp.lean ? 'rotate(10deg)' : undefined,
+                transformOrigin: 'bottom left',
+                marginLeft: sp.lean ? 3 : undefined,
+              }}
+            />
           ))}
-        </div>
-        <p className="font-display mt-2 truncate text-[17px] leading-tight font-medium">{tag.name}</p>
-        <p className="mt-0.5 text-[13px] text-ink-muted">{plural(tag.count, 'book')}</p>
+        </span>
+        <span aria-hidden="true" className="mx-1.5 block h-1.5 rounded-[2px] bg-plank" />
+        <span className="block px-3.5 pt-3 pb-3.5">
+          <span className="font-display block truncate text-[17px] leading-[1.15]">{tag.name}</span>
+          <span className="mt-0.5 block text-[12px] text-ink-muted">{plural(tag.count, 'book')}</span>
+        </span>
       </Link>
     </li>
   )
@@ -107,7 +115,7 @@ export function TagScreen() {
         }
       />
       <header className="px-5 pb-1">
-        <p className="flex items-center gap-1.5 text-[13px] font-semibold tracking-wide text-ink-faint uppercase">
+        <p className="flex items-center gap-1.5 eyebrow">
           <TagIcon className="size-4" />
           Collection
         </p>
@@ -144,15 +152,15 @@ function TaggedTile({ book }: { book: TaggedBook }) {
         <div className={`relative ${book.owned ? '' : 'opacity-75'}`}>
           <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
           {book.myStatus === 'reading' && (
-            <span className="absolute top-1.5 left-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-accent-ink uppercase shadow-card">Reading</span>
+            <span className="absolute top-1.5 left-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-accent-ink uppercase">Reading</span>
           )}
           {book.myStatus === 'read' && (
-            <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent shadow-card" title="Read">
+            <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent" title="Read">
               <CheckIcon className="size-3.5" strokeWidth={2.6} />
             </span>
           )}
         </div>
-        <p className="font-display mt-2 line-clamp-2 text-[15px] leading-tight font-medium">{book.title}</p>
+        <p className="font-display mt-2 line-clamp-2 text-[15px] leading-tight">{book.title}</p>
         {book.authors && <p className="mt-0.5 truncate text-[13px] text-ink-muted">{book.authors}</p>}
         {!book.owned && <p className="mt-0.5 truncate text-[13px] text-ink-faint">Not on the shelf</p>}
       </Link>

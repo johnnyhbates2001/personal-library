@@ -185,13 +185,47 @@ export interface BookDetail {
   myPace: ReadingPace | null
   /** The household's tags on this book, A to Z. */
   tags: string[]
+  /** Your reading sessions of this book, most recent day first. */
+  mySessions: ReadingSession[]
 }
 
-/** Your usual reading speed, from recent books with start and finish dates. */
+/**
+ * Your usual reading speed, in pages a day (counting days you didn't read). From
+ * your reading sessions over the last four weeks when there are enough of them,
+ * else from recent books with start and finish dates.
+ */
 export interface ReadingPace {
   pagesPerDay: number
-  /** How many books it's based on. */
-  books: number
+  basis: 'sessions' | 'books'
+  /** How many sessions or books it's based on. */
+  count: number
+}
+
+/** A day you read a book: where you started and stopped, and for how long. */
+export interface ReadingSession {
+  id: string
+  /** The day in the reader's time zone, as YYYY-MM-DD. */
+  day: string
+  /** Null when Folio doesn't know where you began that day. */
+  startPage: number | null
+  endPage: number
+  /** Pages read that day, when the start is known. */
+  pages: number | null
+  minutes: number | null
+}
+
+/** Log (or correct) the session for one day. Your current page follows the latest session. */
+export interface LogSessionRequest {
+  day: string
+  startPage?: number | null
+  endPage: number
+  minutes?: number | null
+}
+
+/** Today in the reader's time zone (YYYY-MM-DD), sent with page and status changes
+ *  so they can be recorded as a reading session. */
+export interface TodayField {
+  today?: string
 }
 
 /** Who owns a copy, from the point of view of the person asking. */
@@ -472,10 +506,40 @@ export interface StatsResponse {
   allTime: { booksRead: number; pagesRead: number }
   /** Your housemates' totals for the same year (their reading is visible to you). */
   household: { memberId: string; booksRead: number; pagesRead: number }[]
-  /** Days in the year you started or finished a book, in date order. */
+  /** Days in the year you read, started or finished a book, in date order. */
   activity: ActivityDay[]
+  /** Your reading sessions in the year, added up. */
+  sessions: { days: number; pages: number; minutes: number }
   /** The household's shelf as it is now (not tied to the year, except addedInYear). */
   library: LibraryGlance
+  /** How the shelf grew: books first added each year, and the shelf's size at the end of it. Oldest first. */
+  growth: { year: number; added: number; total: number }[]
+  /** Your reading year by year, oldest first: how your tastes have changed. */
+  tastes: TasteYear[]
+  /** Every challenge, with your progress in the year and whether you chose it. */
+  challenges: ChallengeProgress[]
+}
+
+/** Optional yearly challenges. Progress counts books finished in the year. */
+export const CHALLENGES = {
+  new_authors: { title: 'New voices', description: 'Read 5 books by authors you hadn’t read before', target: 5 },
+  countries: { title: 'Passport stamps', description: 'Read authors from 5 different countries', target: 5 },
+  from_the_shelf: { title: 'Shelf rescue', description: 'Finish 5 books that were on the shelf before the year began', target: 5 },
+  before_1900: { title: 'Old friend', description: 'Read a book first published before 1900', target: 1 },
+  doorstop: { title: 'Doorstop', description: 'Finish a book over 600 pages', target: 1 },
+  housemate_pick: { title: 'Their favourite', description: 'Read a book your housemate gave 4 or 5 stars', target: 1 },
+} as const
+export type ChallengeId = keyof typeof CHALLENGES
+export const CHALLENGE_IDS = Object.keys(CHALLENGES) as ChallengeId[]
+
+export interface ChallengeProgress {
+  id: ChallengeId
+  /** You chose it for this year. */
+  chosen: boolean
+  progress: number
+  target: number
+  /** The books that count, in the order you finished them. */
+  books: { editionId: string; title: string; authors: string | null; coverUrl: string | null }[]
 }
 
 export interface ActivityDay {
@@ -483,6 +547,19 @@ export interface ActivityDay {
   date: string
   finished: { editionId: string; title: string }[]
   started: { editionId: string; title: string }[]
+  /** Reading sessions that day. */
+  read: { editionId: string; title: string; pages: number | null; minutes: number | null }[]
+}
+
+export interface TasteYear {
+  year: number
+  booksRead: number
+  /** Most-read subjects that year, up to four. */
+  topSubjects: string[]
+  /** The author you read most that year, when you read more than one of their books. */
+  topAuthor: string | null
+  averageRating: number | null
+  averagePages: number | null
 }
 
 export interface LibraryGlance {
@@ -597,17 +674,95 @@ export interface PickResponse {
 
 // ─── Around the world ────────────────────────────────────────────────────────────
 
+/** Map authors' countries, or where the stories are set. */
+export type CountryBasis = 'authors' | 'settings'
+
 export interface CountryBooks {
   /** ISO 3166-1 numeric, e.g. "826". */
   code: string
   name: string
-  books: { editionId: string; title: string; authors: string | null; coverUrl: string | null }[]
+  books: {
+    editionId: string
+    title: string
+    authors: string | null
+    coverUrl: string | null
+    /** For settings: the places in that country, e.g. "London, Yorkshire". */
+    place?: string | null
+  }[]
+}
+
+/** A book you could read next from a country: on the shelf (unread by you), on your
+ *  wishlist, or one of your Discover picks. */
+export interface CountryToReadBook {
+  editionId: string | null
+  /** Open Library work, for Discover picks not yet in Folio. */
+  workId: string | null
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  source: 'shelf' | 'wishlist' | 'discover'
+}
+
+export interface CountryToRead {
+  code: string
+  name: string
+  books: CountryToReadBook[]
 }
 
 export interface CountriesResponse {
+  basis: CountryBasis
   /** Most books first. A book by authors from two countries counts in both. */
   countries: CountryBooks[]
-  /** Books whose authors' countries aren't known (yet). */
+  /** Books whose authors' countries (or settings) aren't known. */
   unknown: number
   total: number
+  /** Only when mapping what you've read: books you could read from each country,
+   *  countries you haven't read from yet first. */
+  toRead: CountryToRead[]
+}
+
+// ─── Literary DNA ────────────────────────────────────────────────────────────────
+
+/** One reader's tastes, from everything they've read. */
+export interface ReaderDna {
+  memberId: string
+  /** Books read (with or without a date). */
+  booksRead: number
+  /** What the books are about, most common first: share of the books with known subjects (0–1). */
+  themes: { name: string; share: number }[]
+  /** Short (under 250 pages), medium and long (over 450) books, with the average length. */
+  length: { short: number; medium: number; long: number; averagePages: number | null }
+  /** Books by when they were first published, oldest bucket first. */
+  eras: { label: string; count: number }[]
+  /** The middle first-publication year. */
+  medianYear: number | null
+  /** Books whose subjects say fiction or non-fiction. */
+  fiction: { fiction: number; nonfiction: number }
+  ratings: { average: number | null; rated: number; /** Share of rated books given 4 or 5 stars. */ generous: number | null }
+  authors: { distinct: number; /** Share of books by an author read more than once. */ returning: number | null; favourite: string | null }
+  /** Countries the authors come from. */
+  countries: number
+  /** A few words that sum it up, e.g. "Drawn to long books". */
+  traits: string[]
+}
+
+export interface DnaComparison {
+  memberId: string
+  /** How alike your themes are, 0–100. */
+  similarity: number
+  /** Themes either of you reads a lot of, with each person's share of their books (0–1). */
+  themes: { name: string; mine: number; theirs: number }[]
+  sharedThemes: string[]
+  /** Your top themes they haven't read at all, and theirs you haven't. */
+  onlyMine: string[]
+  onlyTheirs: string[]
+  /** Books you both rated 4 or 5 stars. */
+  bothLoved: { editionId: string; title: string; authors: string | null; coverUrl: string | null }[]
+}
+
+export interface DnaResponse {
+  /** You first, then your housemates. */
+  readers: ReaderDna[]
+  /** You against each housemate. */
+  comparisons: DnaComparison[]
 }

@@ -15,6 +15,7 @@ document and that file disagree, the file is right.
 | Copies shared by the household (`"ours"`) | Your housemate's statuses, Up Next or wishlist |
 | Your reading status and star rating for every book in your reading history | Passwords, sessions, internal user or household ids |
 | Your Up Next, in order | |
+| Your reading sessions | |
 | Your wishlist | |
 | Books lent out from your copies and the shared ones | |
 | Full details of every book referenced, with household corrections applied | |
@@ -35,7 +36,8 @@ document and that file disagree, the file is right.
   "upNext": [ /* UpNextEntry, in order */ ],
   "wishlist": [ /* WishlistEntry */ ],
   "loans": [ /* LoanEntry */ ],
-  "tags": [ /* TagEntry */ ]
+  "tags": [ /* TagEntry */ ],
+  "readingSessions": [ /* ReadingSessionEntry, oldest first */ ]
 }
 ```
 
@@ -150,6 +152,18 @@ have `loans`, so treat a missing array as empty.
 The household's tags on a book, A to Z. Tags are shared by everyone in the household,
 so only books already in this export are listed, with every tag on them. Added in
 Folio 1.7; older files don't have `tags`, so treat a missing array as empty.
+
+## ReadingSessionEntry
+
+```json
+{ "book": "…ref…", "day": "2026-12-09", "startPage": 112, "endPage": 148, "minutes": 40 }
+```
+
+A day you read a book: at most one per book and day. `day` is the date in your own
+time zone when you read (not a UTC timestamp). `startPage` is where you began that
+day, or `null` when Folio doesn't know; `endPage` is where you stopped. `minutes` is
+how long you read, if you said, else `null`. Added in Folio 1.10; older files don't
+have `readingSessions`, so treat a missing array as empty.
 
 ## Versioning
 

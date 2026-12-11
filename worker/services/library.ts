@@ -4,13 +4,13 @@ import type {
   EditableEditionFields,
   EditableField,
   OwnerChoice,
-  ReadingPace,
   ReadingStatus,
 } from '../../shared/api'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
 import { listHouseholdMembers } from '../db/users'
-import { getEditionForHousehold, FIELD_COLUMNS, PAGES_SQL } from '../db/editions'
+import { getEditionForHousehold, FIELD_COLUMNS } from '../db/editions'
+import { clearSessions, listMySessions, readingPace, recordFinish, recordPageChange } from './sessions'
 import { getCopy, householdPlace, householdUserIdsWith, isInHouseholdLibrary, listBookTags, listCopies, listReaders } from '../db/library'
 import { badRequest, forbidden, HttpError, notFound } from '../lib/http'
 import { newId } from '../lib/ids'
@@ -28,46 +28,21 @@ export async function resolveOwner(db: D1Database, user: SessionUser, owner: Own
 }
 
 export async function getBookDetail(env: Env, user: SessionUser, editionId: string, options: { force?: boolean } = {}): Promise<BookDetail> {
-  const [view, copies, readers, upNextUserIds, wishlistUserIds, tags] = await Promise.all([
+  const [view, copies, readers, upNextUserIds, wishlistUserIds, tags, mySessions] = await Promise.all([
     getEditionForHousehold(env.DB, user.householdId, editionId),
     listCopies(env.DB, user.householdId, editionId),
     listReaders(env.DB, user.householdId, editionId),
     householdUserIdsWith(env.DB, 'up_next_entries', user.householdId, editionId),
     householdUserIdsWith(env.DB, 'wishlist_items', user.householdId, editionId),
     listBookTags(env.DB, user.householdId, editionId),
+    listMySessions(env.DB, user.id, editionId),
   ])
   // Only books the household owns, wishes for or has read are visible: never an arbitrary edition id.
   if (!view || (!options.force && copies.length === 0 && wishlistUserIds.length === 0 && readers.length === 0)) {
     throw notFound('That book isn’t in your library.')
   }
   const reading = readers.some((r) => r.userId === user.id && r.status === 'reading')
-  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null, tags }
-}
-
-/**
- * How many pages a day you usually read: the median over your last dozen finished
- * books that have a start date, a finish date and a page count. A book finished the
- * day it was started counts as one day. Needs at least two books.
- */
-export async function readingPace(env: Env, user: SessionUser): Promise<ReadingPace | null> {
-  const { results } = await env.DB.prepare(
-    `SELECT rs.started_at, rs.finished_at, ${PAGES_SQL} AS pages
-     FROM reading_states rs
-     JOIN editions e ON e.id = rs.edition_id
-     LEFT JOIN household_edition_overrides o ON o.household_id = ?2 AND o.edition_id = e.id
-     WHERE rs.user_id = ?1 AND rs.status = 'read' AND rs.started_at IS NOT NULL AND rs.finished_at >= rs.started_at
-     ORDER BY rs.finished_at DESC LIMIT 12`,
-  )
-    .bind(user.id, user.householdId)
-    .all<{ started_at: number; finished_at: number; pages: number | null }>()
-  const rates = results
-    .filter((r) => r.pages)
-    .map((r) => r.pages! / Math.max(1, Math.round((r.finished_at - r.started_at) / 86_400_000)))
-    .sort((a, b) => a - b)
-  if (rates.length < 2) return null
-  const mid = rates.length / 2
-  const median = rates.length % 2 ? rates[Math.floor(mid)]! : (rates[mid - 1]! + rates[mid]!) / 2
-  return { pagesPerDay: Math.round(median * 10) / 10, books: rates.length }
+  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null, tags, mySessions }
 }
 
 /** Fixes when you started or finished a book, e.g. one read years ago. `undefined`
@@ -209,11 +184,6 @@ export async function changeCopyOwner(env: Env, user: SessionUser, copyId: strin
   return getBookDetail(env, user, copy.edition_id)
 }
 
-/**
- * Sets the caller's reading status. Start and finish dates are recorded when the
- * status changes, for future reading history. Marking a book read also takes it
- * off the caller's Up Next (database trigger).
- */
 /** Sets (1–5) or clears (null) your star rating. Kept if your status changes later. */
 export async function setRating(env: Env, user: SessionUser, editionId: string, rating: number | null): Promise<BookDetail> {
   await requireEdition(env, editionId)
@@ -228,9 +198,21 @@ export async function setRating(env: Env, user: SessionUser, editionId: string, 
   return getBookDetail(env, user, editionId, { force: true })
 }
 
-/** The page you're on. Setting one on a book you haven't started marks it as reading. */
-export async function setProgress(env: Env, user: SessionUser, editionId: string, page: number | null): Promise<BookDetail> {
+/** The state a page or status change starts from, for recording reading sessions. */
+async function currentState(env: Env, user: SessionUser, editionId: string) {
+  return env.DB.prepare('SELECT status, progress_page FROM reading_states WHERE user_id = ? AND edition_id = ?')
+    .bind(user.id, editionId)
+    .first<{ status: ReadingStatus; progress_page: number | null }>()
+}
+
+/**
+ * The page you're on. Setting one on a book you haven't started marks it as
+ * reading. With `today` (the phone's date), moving forward is recorded as today's
+ * reading session.
+ */
+export async function setProgress(env: Env, user: SessionUser, editionId: string, page: number | null, today: string | null = null): Promise<BookDetail> {
   await requireEdition(env, editionId)
+  const before = await currentState(env, user, editionId)
   const now = Date.now()
   await env.DB.prepare(
     `INSERT INTO reading_states (user_id, edition_id, status, started_at, progress_page, updated_at) VALUES (?1, ?2, 'reading', ?4, ?3, ?4)
@@ -242,12 +224,24 @@ export async function setProgress(env: Env, user: SessionUser, editionId: string
   )
     .bind(user.id, editionId, page, now)
     .run()
+  if (page !== null && today && before?.status !== 'read') {
+    const startedNow = !before || before.status === 'unread'
+    await recordPageChange(env, user, editionId, { before: before?.progress_page ?? null, page, startedNow, today })
+  }
   await tidyHistory(env, user, editionId)
   return getBookDetail(env, user, editionId, { force: true })
 }
 
-export async function setReadingStatus(env: Env, user: SessionUser, editionId: string, status: ReadingStatus): Promise<BookDetail> {
+/**
+ * Sets your reading status, recording start and finish dates as it changes. Marking
+ * a book read takes it off your Up Next (database trigger) and, with `today`, ends
+ * today's session at the last page if you were tracking pages. Setting it back to
+ * unread forgets its dates and sessions.
+ */
+export async function setReadingStatus(env: Env, user: SessionUser, editionId: string, status: ReadingStatus, today: string | null = null): Promise<BookDetail> {
   await requireEdition(env, editionId)
+  const before = await currentState(env, user, editionId)
+  if (status === 'read' && today && before?.status === 'reading') await recordFinish(env, user, editionId, before.progress_page, today)
   const now = Date.now()
   await env.DB.prepare(
     `INSERT INTO reading_states (user_id, edition_id, status, started_at, finished_at, updated_at)
@@ -267,6 +261,7 @@ export async function setReadingStatus(env: Env, user: SessionUser, editionId: s
   )
     .bind(user.id, editionId, status, now)
     .run()
+  if (status === 'unread') await clearSessions(env, user, editionId)
   await tidyHistory(env, user, editionId)
   return getBookDetail(env, user, editionId, { force: true })
 }

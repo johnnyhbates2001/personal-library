@@ -20,6 +20,9 @@ type Phase =
  * the phone; books go to Folio twenty at a time, so a long history takes a minute
  * or two, and can be stopped and picked up again.
  */
+const STEPS = ['Choose', 'Preview', 'Importing', 'Summary'] as const
+const STEP_OF: Record<Phase['kind'], (typeof STEPS)[number]> = { choose: 'Choose', preview: 'Preview', running: 'Importing', done: 'Summary' }
+
 export function ImportScreen() {
   const [phase, setPhase] = useState<Phase>({ kind: 'choose' })
   const [addOwned, setAddOwned] = useState(true)
@@ -81,12 +84,23 @@ export function ImportScreen() {
   return (
     <main className="pb-16">
       <NavBar />
-      <header className="px-5 pb-2">
-        <h1 className="page-title">Import</h1>
-        <p className="mt-1 text-[15px] text-ink-muted">Bring in your books from Goodreads or StoryGraph.</p>
+      <header className="px-5">
+        <h1 className="font-display text-[40px] leading-none font-[350]">Import</h1>
+        <ol aria-label="Steps" className="mt-3.5 grid grid-cols-4 gap-1.5">
+          {STEPS.map((label, i) => {
+            const at = STEPS.indexOf(STEP_OF[phase.kind])
+            return (
+              <li key={label} aria-current={i === at ? 'step' : undefined} className={`h-1 rounded-[2px] transition-colors duration-400 ${i <= at ? 'bg-accent' : 'bg-line-strong'}`}>
+                <span className="sr-only">
+                  Step {i + 1}: {label}
+                </span>
+              </li>
+            )
+          })}
+        </ol>
       </header>
 
-      <div className="space-y-5 px-5 pt-2">
+      <div key={phase.kind} className="anim-step space-y-4 px-5 pt-[18px]">
         {phase.kind === 'choose' && <Choose error={phase.error} onFile={(f) => void readFile(f)} />}
 
         {phase.kind === 'preview' && (
@@ -122,25 +136,25 @@ export function ImportScreen() {
 function Choose({ error, onFile }: { error?: string; onFile: (file: File) => void }) {
   return (
     <>
-      <section className="rounded-2xl bg-surface p-4 shadow-card">
-        <h2 className="text-[17px] font-semibold">From Goodreads</h2>
-        <p className="mt-1 text-[15px] text-ink-muted">
-          On the Goodreads website, go to <b className="font-semibold text-ink">My Books</b>, then <b className="font-semibold text-ink">Import and export</b> and{' '}
-          <b className="font-semibold text-ink">Export Library</b>. When the link appears, download the file.
-        </p>
-      </section>
-      <section className="rounded-2xl bg-surface p-4 shadow-card">
-        <h2 className="text-[17px] font-semibold">From StoryGraph</h2>
-        <p className="mt-1 text-[15px] text-ink-muted">
-          In StoryGraph, open <b className="font-semibold text-ink">Manage Account</b>, then <b className="font-semibold text-ink">Export StoryGraph Library</b>. They’ll email you
-          the file when it’s ready.
-        </p>
-      </section>
-      <section className="rounded-2xl bg-accent-tint px-4 py-3 text-[14px]">
-        Books you’ve read join your reading history (so they count in Year in Books and shape Discover). Your to-read list goes on your wishlist. Nothing already in Folio is
-        changed, and it’s safe to import the same file twice.
-      </section>
-      <label className="tap flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-accent px-5 text-[17px] font-semibold text-accent-ink shadow-card">
+      <p className="font-display text-[20px] leading-[1.35]">Bring in what you’ve read from Goodreads or StoryGraph.</p>
+      <ul className="list-disc space-y-0.5 pl-[18px] text-[14px] leading-[1.6] text-ink-soft">
+        <li>Read books join your reading history, Year in Books and Discover.</li>
+        <li>Your to-read list goes on your wishlist.</li>
+        <li>Nothing already in Folio is changed. Importing twice is safe.</li>
+      </ul>
+      <div className="space-y-2 pt-1">
+        <details className="group rounded-2xl bg-surface px-4">
+          <summary className="flex min-h-12 cursor-pointer items-center text-[15px]">Getting the file from Goodreads</summary>
+          <p className="pb-3.5 text-[14px] leading-normal text-ink-soft">
+            On the Goodreads website: My Books › Import and export › Export Library. When the link appears, download the file.
+          </p>
+        </details>
+        <details className="group rounded-2xl bg-surface px-4">
+          <summary className="flex min-h-12 cursor-pointer items-center text-[15px]">Getting the file from StoryGraph</summary>
+          <p className="pb-3.5 text-[14px] leading-normal text-ink-soft">Manage Account › Export StoryGraph Library. It arrives by email.</p>
+        </details>
+      </div>
+      <label className="tap mt-2 flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-[18px] bg-accent px-5 text-[16px] font-semibold text-accent-ink focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
         <UploadIcon />
         Choose the .csv file
         <input
@@ -182,7 +196,7 @@ function Preview({
   const rows: [string, number][] = [
     ['Read', count('read')],
     ['Reading now', count('reading')],
-    ['Want to read (to your wishlist)', count('to-read')],
+    ['Want to read · to your wishlist', count('to-read')],
     ['With your star ratings', rated],
   ]
   // Twenty books a request, a few seconds each.
@@ -190,27 +204,30 @@ function Preview({
 
   return (
     <>
-      <section className="rounded-2xl bg-surface p-4 shadow-card">
-        <p className="text-[13px] font-semibold tracking-wide text-ink-faint uppercase">From {SOURCE_NAME[parsed.source]}</p>
-        <p className="mt-1 text-[28px] leading-tight font-semibold">{plural(parsed.books.length, 'book')}</p>
-        <dl className="mt-3 divide-y divide-line">
+      <section>
+        <p className="text-[13px] tracking-[0.14em] text-accent uppercase">From {SOURCE_NAME[parsed.source]}</p>
+        <p className="font-display mt-1 text-[44px] leading-none font-light">{plural(parsed.books.length, 'book')}</p>
+        <dl className="mt-4 border-b border-line">
           {rows.map(([label, n]) => (
-            <div key={label} className="flex min-h-11 items-center justify-between gap-4">
-              <dt className="text-[15px] text-ink-muted">{label}</dt>
-              <dd className="text-[15px] font-medium tabular-nums">{n.toLocaleString()}</dd>
+            <div key={label} className="flex min-h-[46px] items-center justify-between gap-4 border-t border-line text-[15px]">
+              <dt>{label}</dt>
+              <dd className="text-ink-soft tabular-nums">{n.toLocaleString()}</dd>
             </div>
           ))}
+          {parsed.skipped > 0 && (
+            <div className="flex min-h-[46px] items-center justify-between gap-4 border-t border-line text-[15px] text-ink-muted">
+              <dt>Left out (did not finish, paused or custom shelves)</dt>
+              <dd className="tabular-nums">{parsed.skipped.toLocaleString()}</dd>
+            </div>
+          )}
         </dl>
-        {parsed.skipped > 0 && (
-          <p className="mt-2 text-[13px] text-ink-faint">{plural(parsed.skipped, 'row')} left out: did-not-finish, paused or custom shelves.</p>
-        )}
       </section>
 
       {owned > 0 && (
-        <label className="flex items-center justify-between gap-4 rounded-2xl bg-surface px-4 py-3 shadow-card">
+        <label className="flex cursor-pointer items-center justify-between gap-3.5 rounded-2xl bg-surface px-4 py-3.5">
           <span>
-            <span className="block text-[16px]">Put owned books on the shelf</span>
-            <span className="block text-[13px] text-ink-faint">
+            <span className="block text-[15px]">Put owned books on the shelf</span>
+            <span className="mt-0.5 block text-[12px] leading-[1.4] text-ink-muted">
               {plural(owned, 'book is', 'books are')} marked as owned. They’ll be added as yours, unless your household already has a copy.
             </span>
           </span>
@@ -219,7 +236,7 @@ function Preview({
             role="switch"
             checked={addOwned}
             onChange={(e) => onAddOwned(e.target.checked)}
-            className="relative h-[31px] w-[51px] shrink-0 cursor-pointer appearance-none rounded-full bg-sunken ring-1 ring-line transition-colors checked:bg-accent before:absolute before:top-[2px] before:left-[2px] before:size-[27px] before:rounded-full before:bg-white before:shadow before:transition-transform checked:before:translate-x-[20px]"
+            className="relative h-[30px] w-[50px] shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors duration-300 checked:bg-accent before:absolute before:top-[3px] before:left-[3px] before:size-6 before:rounded-full before:bg-paper before:transition-transform before:duration-300 before:ease-[var(--ease-spring)] checked:before:translate-x-5 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-paper"
           />
         </label>
       )}
@@ -227,26 +244,44 @@ function Preview({
       <Button size="lg" className="w-full" onClick={onStart}>
         Import {plural(parsed.books.length, 'book')}
       </Button>
-      <p className="text-center text-[13px] text-ink-faint">About {plural(minutes, 'minute')}. Keep Folio open while it runs.</p>
-      <Button variant="ghost" className="w-full" onClick={onCancel}>
+      <p className="-mt-2 text-center text-[13px] text-ink-faint">About {plural(minutes, 'minute')}. Keep Folio open while it runs.</p>
+      <Button variant="ghost" className="-mt-2 w-full !text-ink-muted" onClick={onCancel}>
         Choose a different file
       </Button>
     </>
   )
 }
 
+const RING = 2 * Math.PI * 76
+
 function Progress({ done, total, onStop }: { done: number; total: number; onStop: () => void }) {
   const share = total ? done / total : 0
   return (
-    <section className="rounded-2xl bg-surface p-5 shadow-card">
-      <p className="text-[17px] font-semibold">Importing…</p>
-      <div className="mt-4 h-2.5 overflow-hidden rounded-full bg-accent-tint" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Import progress">
-        <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${Math.max(3, share * 100)}%` }} />
-      </div>
-      <p className="mt-2 text-[14px] text-ink-muted" aria-live="polite">
-        {done.toLocaleString()} of {plural(total, 'book')} · finding covers and details on Open Library
+    <section className="flex flex-col items-center pt-4 text-center">
+      <svg width="180" height="180" viewBox="0 0 180 180" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Import progress">
+        <circle cx="90" cy="90" r="76" fill="none" stroke="var(--line-strong)" strokeWidth="10" />
+        <circle
+          cx="90"
+          cy="90"
+          r="76"
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeDasharray={RING}
+          strokeDashoffset={RING * (1 - share)}
+          transform="rotate(-90 90 90)"
+          className="transition-[stroke-dashoffset] duration-500"
+        />
+        <text x="90" y="100" textAnchor="middle" fill="var(--ink)" className="font-display" fontSize="34">
+          {done.toLocaleString()}
+        </text>
+      </svg>
+      <p className="mt-3.5 text-[16px]" aria-live="polite">
+        {done.toLocaleString()} of {plural(total, 'book')}
       </p>
-      <Button variant="secondary" className="mt-4 w-full" onClick={onStop}>
+      <p className="mt-1 text-[13px] text-ink-muted">Finding covers and details on Open Library</p>
+      <Button variant="secondary" size="md" className="mt-8 w-full" onClick={onStop}>
         Stop
       </Button>
     </section>
@@ -283,21 +318,21 @@ function Summary({
 
   return (
     <>
-      <section className="rounded-2xl bg-surface p-4 shadow-card">
-        <p className="text-[28px] leading-tight font-semibold">{remaining > 0 ? 'Partly imported' : 'Import finished'}</p>
+      <section>
+        <p className="font-display text-[32px] leading-tight font-[350]">{remaining > 0 ? 'Partly imported' : 'Import finished'}</p>
         {stopped && <p className="mt-1 text-[15px] text-ink-muted">{stopped}</p>}
-        <dl className="mt-3 divide-y divide-line">
+        <dl className="mt-4 border-b border-line">
           {rows
             .filter(([, count]) => count > 0)
             .map(([label, count]) => (
-              <div key={label} className="flex min-h-11 items-center justify-between gap-4">
-                <dt className="text-[15px] text-ink-muted">{label}</dt>
-                <dd className="text-[15px] font-medium tabular-nums">{count.toLocaleString()}</dd>
+              <div key={label} className="flex min-h-[46px] items-center justify-between gap-4 border-t border-line text-[15px]">
+                <dt>{label}</dt>
+                <dd className="text-ink-soft tabular-nums">{count.toLocaleString()}</dd>
               </div>
             ))}
         </dl>
         {manual > 0 && (
-          <p className="mt-2 text-[13px] text-ink-faint">
+          <p className="mt-3 text-[13px] text-ink-faint">
             {plural(manual, 'book')} {manual === 1 ? 'wasn’t' : 'weren’t'} on Open Library, so {manual === 1 ? 'it was' : 'they were'} added with the details from your export and no
             cover. You can edit them from the book page.
           </p>
@@ -311,9 +346,9 @@ function Summary({
       )}
       {failed.length > 0 && remaining === 0 && (
         <>
-          <details className="rounded-2xl bg-surface px-4 py-3 shadow-card">
-            <summary className="min-h-8 cursor-pointer text-[15px] font-medium">Which ones didn’t import?</summary>
-            <ul className="mt-2 space-y-1 text-[14px] text-ink-muted">
+          <details className="rounded-2xl bg-surface px-4">
+            <summary className="flex min-h-12 cursor-pointer items-center text-[15px] text-accent">Which ones didn’t import?</summary>
+            <ul className="space-y-1 pb-3.5 text-[14px] text-ink-soft">
               {failed.map((r, i) => (
                 <li key={i}>{r.title}</li>
               ))}
@@ -324,12 +359,12 @@ function Summary({
           </Button>
         </>
       )}
-      <div className="flex gap-3">
-        <Link to="/stats" className="tap flex min-h-12 flex-1 items-center justify-center rounded-2xl bg-surface text-[16px] font-semibold text-accent shadow-card">
-          Year in Books
+      <div className="flex flex-col gap-1.5 pt-2">
+        <Link to="/stats" className="tap flex min-h-14 items-center justify-center rounded-[18px] bg-accent text-[16px] font-semibold text-accent-ink">
+          See your Year in Books
         </Link>
-        <Link to="/" className="tap flex min-h-12 flex-1 items-center justify-center rounded-2xl bg-surface text-[16px] font-semibold text-accent shadow-card">
-          Library
+        <Link to="/" className="tap flex min-h-11 items-center justify-center text-[15px]">
+          Go to the library
         </Link>
       </div>
     </>
