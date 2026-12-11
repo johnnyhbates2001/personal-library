@@ -196,6 +196,7 @@ function RestoreSummary({ counts }: { counts: RestoreCounts }) {
       ['in your Up Next', counts.upNext],
       ['tags', counts.tags],
       ['loans', counts.loans],
+      ['borrowed books', counts.borrowings],
     ] as [string, number][]
   ).filter(([, n]) => n > 0)
   return (

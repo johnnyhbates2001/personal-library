@@ -40,6 +40,7 @@ document and that file disagree, the file is right.
   "upNext": [ /* UpNextEntry, in order */ ],
   "wishlist": [ /* WishlistEntry */ ],
   "loans": [ /* LoanEntry */ ],
+  "borrowings": [ /* BorrowingEntry */ ],
   "tags": [ /* TagEntry */ ],
   "readingSessions": [ /* ReadingSessionEntry, oldest first */ ],
   "notes": [ /* NoteEntry, oldest first */ ]
@@ -158,6 +159,16 @@ typical edition standing for it. Added in Folio 1.6; treat a missing value as `f
 A copy that is lent out right now (returned loans aren't exported). Only your own and
 shared copies are included. `note` is nullable. Added in Folio 1.3; older files don't
 have `loans`, so treat a missing array as empty.
+
+## BorrowingEntry
+
+```json
+{ "book": "…ref…", "lender": "Central Library", "borrowedAt": "2026-12-01T10:00:00.000Z", "dueOn": "2026-12-22", "returnedAt": null, "note": null }
+```
+
+A book you borrowed from a library or a friend, given back or not. `dueOn` is a day
+(`YYYY-MM-DD`, no time zone) and nullable; `returnedAt` and `note` are nullable. Added
+in Folio 1.15; older files don't have `borrowings`, so treat a missing array as empty.
 
 ## TagEntry
 

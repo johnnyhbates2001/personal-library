@@ -3,7 +3,7 @@
  * their reading states (status "read" plus finish date) in one query; even a few
  * thousand books is quick to summarise in the Worker.
  */
-import { CHALLENGES, CHALLENGE_IDS, type ActivityDay, type ChallengeId, type ChallengeProgress, type LibraryGlance, type StatsBook, type StatsResponse, type TasteYear } from '../../shared/api'
+import { CHALLENGES, CHALLENGE_IDS, type ActivityDay, type ChallengeId, type ChallengeProgress, type LibraryGlance, type OnThisDay, type StatsBook, type StatsResponse, type TasteYear } from '../../shared/api'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
 import { effective, PAGES_SQL, YEAR_SQL } from '../db/editions'
@@ -240,7 +240,34 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
     growth,
     tastes: tastesByYear(mine, tzOffsetMinutes),
     challenges: challengeProgress(mine, books, year, tzOffsetMinutes, new Set(chosen.map((c) => c.challenge))),
+    onThisDay: onThisDay(mine, Date.now(), tzOffsetMinutes),
   }
+}
+
+/** How close to today a past date has to be, either way, for "On this day". */
+const ON_THIS_DAY_WINDOW = 3
+
+/** Books finished within a few days of today's date in an earlier year: closest day first, then most recent year. */
+function onThisDay(mine: Row[], now: number, tzOffsetMinutes: number): OnThisDay[] {
+  const today = new Date(now - tzOffsetMinutes * 60_000)
+  const year = today.getUTCFullYear()
+  const todayUtc = Date.UTC(year, today.getUTCMonth(), today.getUTCDate())
+  const found: OnThisDay[] = []
+  for (const r of mine) {
+    if (r.finished_at === null) continue
+    const then = new Date(r.finished_at - tzOffsetMinutes * 60_000)
+    // Whole years back, rounded: a book finished last week (across New Year) isn't "a year ago".
+    const yearsAgo = Math.round((todayUtc - Date.UTC(then.getUTCFullYear(), then.getUTCMonth(), then.getUTCDate())) / (365.25 * 86_400_000))
+    if (yearsAgo < 1) continue
+    // The same month and day this year (or next/last, near New Year), in whole days from today.
+    let daysOff = Infinity
+    for (const y of [year - 1, year, year + 1]) {
+      const d = Math.round((todayUtc - Date.UTC(y, then.getUTCMonth(), then.getUTCDate())) / 86_400_000)
+      if (Math.abs(d) < Math.abs(daysOff)) daysOff = d
+    }
+    if (Math.abs(daysOff) <= ON_THIS_DAY_WINDOW) found.push({ book: toBook(r), yearsAgo, daysOff })
+  }
+  return found.sort((a, b) => Math.abs(a.daysOff) - Math.abs(b.daysOff) || a.yearsAgo - b.yearsAgo).slice(0, 3)
 }
 
 /**

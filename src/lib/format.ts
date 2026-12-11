@@ -47,6 +47,20 @@ export function formatDay(day: string): string {
   return date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(y === new Date().getFullYear() ? {} : { year: 'numeric' }) })
 }
 
+/** Text colours for dueLabel's tones. */
+export const DUE_TONE = { overdue: 'text-danger', soon: 'text-accent', later: 'text-ink-muted' } as const
+
+/** When a borrowed book is due back, relative to today (both YYYY-MM-DD):
+ *  "Due today", "Due tomorrow", "Due in 5 days", "Due Tue 9 Dec", "3 days overdue". */
+export function dueLabel(dueOn: string, today = localDay()): { text: string; tone: 'overdue' | 'soon' | 'later' } {
+  const days = Math.round((Date.parse(`${dueOn}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
+  if (days < 0) return { text: days === -1 ? '1 day overdue' : `${-days} days overdue`, tone: 'overdue' }
+  if (days === 0) return { text: 'Due today', tone: 'soon' }
+  if (days === 1) return { text: 'Due tomorrow', tone: 'soon' }
+  if (days <= 7) return { text: `Due in ${days} days`, tone: 'soon' }
+  return { text: `Due ${formatDay(dueOn)}`, tone: 'later' }
+}
+
 /** "40 min", "1 h 20 min". */
 export function formatMinutes(minutes: number): string {
   const h = Math.floor(minutes / 60)

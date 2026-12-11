@@ -3,6 +3,7 @@ import type { Env } from '../env'
 import { listHouseholdMembers, type SessionUser } from '../db/users'
 import { effective, PAGES_SQL } from '../db/editions'
 import { HttpError, notFound } from '../lib/http'
+import { borrowedFor } from './borrowings'
 
 async function entriesFor(db: D1Database, householdId: string, userId: string): Promise<UpNextEntry[]> {
   const { results } = await db
@@ -60,14 +61,16 @@ async function pausedFor(db: D1Database, user: SessionUser): Promise<PausedBook[
 /** Your own list, plus everyone else's in the household to look at (not change), and what you've paused. */
 export async function getUpNext(env: Env, user: SessionUser): Promise<UpNextResponse> {
   const members = await listHouseholdMembers(env.DB, user.householdId)
-  const [all, paused] = await Promise.all([
+  const [all, paused, borrowed] = await Promise.all([
     Promise.all(members.map(async (m) => ({ member: m, entries: await entriesFor(env.DB, user.householdId, m.id) }))),
     pausedFor(env.DB, user),
+    borrowedFor(env.DB, user),
   ])
   return {
     mine: all.find((x) => x.member.id === user.id)?.entries ?? [],
     others: all.filter((x) => x.member.id !== user.id),
     paused,
+    borrowed,
   }
 }
 

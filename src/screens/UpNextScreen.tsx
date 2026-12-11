@@ -9,7 +9,7 @@ import { OwnerDot } from '../components/BookGrid'
 import { surname } from '../lib/spine'
 import { ChevronRightIcon, ChevronUpIcon, DiceIcon, GripIcon, MinusIcon, UpNextIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
-import { STATUS_LABEL, timeSince } from '../lib/format'
+import { DUE_TONE, STATUS_LABEL, dueLabel, timeSince } from '../lib/format'
 import { haptic } from '../lib/feedback'
 
 const ROW_HEIGHT = 86 // px, including the gap; rows are a fixed height so drag maths stays simple.
@@ -71,6 +71,37 @@ export function UpNextScreen() {
               <ReorderableList entries={mine} editing={editing} />
               <p className="mx-5 mt-3 text-[12px] text-ink-faint">{editing ? 'Move books up, or take them off the list.' : 'Hold and drag to reorder. Edit gives you buttons instead.'}</p>
             </>
+          )}
+          {(upNext.data?.borrowed.length ?? 0) > 0 && (
+            <section aria-labelledby="un-borrowed" className="mx-5 mt-[30px]">
+              <h2 id="un-borrowed" className="eyebrow mb-2.5">
+                Borrowed
+              </h2>
+              <ul className="overflow-hidden rounded-[20px] bg-surface">
+                {upNext.data!.borrowed.map((book, i) => {
+                  const due = book.dueOn ? dueLabel(book.dueOn) : null
+                  return (
+                    <li key={book.borrowingId} className={i ? 'border-t border-line' : ''}>
+                      <Link to={`/book/${book.editionId}`} className="tap flex items-center gap-3 px-3 py-2.5">
+                        <span className="w-10 shrink-0">
+                          <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="font-display block truncate text-[16px] leading-tight">{book.title}</span>
+                          <span className="mt-0.5 block truncate text-[13px] text-ink-muted">
+                            From {book.lender}
+                            {book.status === 'reading' && book.progressPage ? ` · page ${book.progressPage}${book.pageCount ? ` of ${book.pageCount}` : ''}` : book.status === 'read' ? ' · read' : ''}
+                          </span>
+                          {due && <span className={`mt-0.5 block text-[13px] ${due.tone === 'overdue' ? 'font-medium' : ''} ${DUE_TONE[due.tone]}`}>{due.text}</span>}
+                        </span>
+                        <ChevronRightIcon className="size-4 shrink-0 text-ink-faint" />
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+              <p className="mt-2.5 text-[12px] text-ink-faint">Mark one as given back from its page.</p>
+            </section>
           )}
           {(upNext.data?.paused.length ?? 0) > 0 && (
             <section aria-labelledby="un-paused" className="mx-5 mt-[30px]">

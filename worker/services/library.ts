@@ -1,6 +1,8 @@
 import { matchPlaceToShelf } from './bookshelves'
 import { listNotes } from './notes'
 import { archiveStatement, isReread, listPastReads } from './rereads'
+import { listBorrowings } from './borrowings'
+import { listBookSuggestions } from './suggestions'
 import type {
   AddToLibraryResponse,
   BookDetail,
@@ -31,7 +33,7 @@ export async function resolveOwner(db: D1Database, user: SessionUser, owner: Own
 }
 
 export async function getBookDetail(env: Env, user: SessionUser, editionId: string, options: { force?: boolean } = {}): Promise<BookDetail> {
-  const [view, copies, readers, upNextUserIds, wishlistUserIds, tags, mySessions, notes, authorRows, pastReads] = await Promise.all([
+  const [view, copies, readers, upNextUserIds, wishlistUserIds, tags, mySessions, notes, authorRows, pastReads, borrowings, suggestions] = await Promise.all([
     getEditionForHousehold(env.DB, user.householdId, editionId),
     listCopies(env.DB, user.householdId, editionId),
     listReaders(env.DB, user.householdId, editionId),
@@ -44,13 +46,15 @@ export async function getBookDetail(env: Env, user: SessionUser, editionId: stri
       .bind(editionId)
       .all<{ id: string; name: string }>(),
     listPastReads(env.DB, user.id, editionId),
+    listBorrowings(env.DB, user.householdId, editionId),
+    listBookSuggestions(env.DB, user.id, editionId),
   ])
-  // Only books the household owns, wishes for or has read are visible: never an arbitrary edition id.
-  if (!view || (!options.force && copies.length === 0 && wishlistUserIds.length === 0 && readers.length === 0)) {
+  // Only books the household owns, wishes for, has read or borrowed are visible: never an arbitrary edition id.
+  if (!view || (!options.force && copies.length === 0 && wishlistUserIds.length === 0 && readers.length === 0 && borrowings.length === 0)) {
     throw notFound('That book isn’t in your library.')
   }
   const reading = readers.some((r) => r.userId === user.id && r.status === 'reading')
-  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null, tags, mySessions, notes, authorLinks: authorRows.results, pastReads }
+  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null, tags, mySessions, notes, authorLinks: authorRows.results, pastReads, borrowings, suggestions }
 }
 
 /** Fixes when you started or finished a book, e.g. one read years ago. `undefined`

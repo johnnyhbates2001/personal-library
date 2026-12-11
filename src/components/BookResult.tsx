@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import type { LookupResponse, OwnerChoice } from '../../shared/api'
-import { useAddToLibrary, useAddToWishlist, useMoveToLibrary, useSetStatus } from '../api/queries'
+import { useAddToLibrary, useAddToWishlist, useBorrowing, useLenders, useMoveToLibrary, useSetStatus } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from './BookCover'
 import { OwnerPicker } from './OwnerPicker'
-import { Button } from './ui'
-import { editionLine, formatIsbn } from '../lib/format'
+import { Button, TextField } from './ui'
+import { editionLine, formatIsbn, localDay } from '../lib/format'
 
 export type ResultOutcome = { kind: 'library' | 'wishlist' | 'view'; editionId: string; title: string }
 
@@ -37,7 +37,13 @@ export function BookResult({
   const addToWishlist = useAddToWishlist()
   const moveToLibrary = useMoveToLibrary()
   const markRead = useSetStatus(edition.id, me.id)
-  const busy = addToLibrary.isPending || addToWishlist.isPending || moveToLibrary.isPending || markRead.isPending
+  const borrow = useBorrowing()
+  // "I've borrowed it": who from and when it's due, right here.
+  const [borrowing, setBorrowing] = useState(false)
+  const [lender, setLender] = useState('')
+  const [due, setDue] = useState('')
+  const lenders = useLenders(borrowing)
+  const busy = addToLibrary.isPending || addToWishlist.isPending || moveToLibrary.isPending || markRead.isPending || borrow.isPending
 
   const fail = (e: unknown) => setError(errorMessage(e))
   const done = (kind: ResultOutcome['kind']) => onDone({ kind, editionId: edition.id, title: edition.title })
@@ -156,6 +162,39 @@ export function BookResult({
               Move to library
             </Button>
           </>
+        ) : borrowing ? (
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!lender.trim()) return
+              borrow.mutate({ kind: 'borrow', editionId: edition.id, borrow: { lender: lender.trim(), dueOn: due || null } }, { onSuccess: () => done('view'), onError: fail })
+            }}
+          >
+            <TextField label="Borrowed from" value={lender} onChange={(e) => setLender(e.target.value)} maxLength={80} autoComplete="off" placeholder="e.g. the library, or a friend" autoFocus required />
+            {!!lenders.data?.lenders.length && (
+              <div aria-label="Borrowed from before" role="group" className="flex flex-wrap gap-1.5">
+                {lenders.data.lenders.slice(0, 5).map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    aria-pressed={l === lender.trim()}
+                    onClick={() => setLender(l)}
+                    className={`tap h-[38px] rounded-full border px-3.5 text-[14px] ${l === lender.trim() ? 'border-ink bg-ink text-paper' : 'border-line-strong'}`}
+                  >
+                    {l}
+                  </button>
+                ))}
+              </div>
+            )}
+            <TextField label="Due back · optional" type="date" value={due} min={localDay()} max="2099-12-31" onChange={(e) => setDue(e.target.value)} />
+            <Button type="submit" size="lg" className="w-full" disabled={!lender.trim()} busy={borrow.isPending}>
+              Borrowed it
+            </Button>
+            <button type="button" onClick={() => setBorrowing(false)} className="tap flex h-11 w-full items-center justify-center text-[14px] text-ink-muted">
+              Back
+            </button>
+          </form>
         ) : (
           <>
             {others.length > 0 && prefer === 'library' && (
@@ -178,6 +217,9 @@ export function BookResult({
                 I’ve read it, not owned
               </Button>
             </div>
+            <Button variant="ghost" size="md" className="w-full !text-[14px]" disabled={busy} onClick={() => setBorrowing(true)}>
+              I’ve borrowed it
+            </Button>
           </>
         )}
         {onScanAnother && (

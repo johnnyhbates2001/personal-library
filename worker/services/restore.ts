@@ -172,6 +172,19 @@ export async function restoreBooks(env: Env, user: SessionUser, books: RestoreBo
           .bind(newId(), user.id, editionId, n.kind, n.text, n.page, ms(n.createdAt) ?? now, ms(n.updatedAt) ?? now),
       ])
     }
+    for (const b of entry.borrowings) {
+      // OR IGNORE: you can only have one open borrowing of a book.
+      statements.push([
+        'borrowings',
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO borrowings (id, household_id, user_id, edition_id, lender, borrowed_at, due_on, returned_at, note, created_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10
+             WHERE NOT EXISTS (SELECT 1 FROM borrowings WHERE user_id = ?3 AND edition_id = ?4 AND borrowed_at = ?6)`,
+          )
+          .bind(newId(), user.householdId, user.id, editionId, b.lender, ms(b.borrowedAt) ?? now, b.dueOn, ms(b.returnedAt), b.note, now),
+      ])
+    }
     // Only books on the shelf can be in Up Next or lent out.
     const onShelf = await db.prepare('SELECT 1 AS ok FROM library_items WHERE household_id = ? AND edition_id = ? LIMIT 1').bind(user.householdId, editionId).first()
     if (onShelf && entry.upNext) {

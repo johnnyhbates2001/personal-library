@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { MAX_RATING, NO_LOCATION, type LibraryBook, type LibrarySort, type OwnerFilter, type StatusFilter } from '../../shared/api'
-import { useLibrary, useLoans, useLocations, useNewReleaseCount, useTags, type LibraryFilters } from '../api/queries'
+import { useLibrary, useLoans, useLocations, useNewReleaseCount, useSuggestions, useTags, type LibraryFilters } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
@@ -90,6 +90,8 @@ export function LibraryScreen() {
   const places = useLocations()
   const tags = useTags()
   const newReleases = useNewReleaseCount().data?.count ?? 0
+  // Books a housemate suggested: they wait at the top of Discover.
+  const suggested = useSuggestions().data?.received.length ?? 0
   const [view, setView] = useLibraryView()
   const loans = useLoans()
   // Selecting books for a bulk edit (null when not selecting).
@@ -154,12 +156,18 @@ export function LibraryScreen() {
           <>
             <IconButton
               raised
-              label={newReleases ? `Discover books: ${newReleases === 1 ? 'a new release' : `${newReleases} new releases`} by authors you like` : 'Discover books'}
+              label={
+                suggested
+                  ? `Discover books: ${suggested === 1 ? 'a book' : `${suggested} books`} suggested for you`
+                  : newReleases
+                    ? `Discover books: ${newReleases === 1 ? 'a new release' : `${newReleases} new releases`} by authors you like`
+                    : 'Discover books'
+              }
               onClick={() => navigate('/discover')}
               className="relative"
             >
               <SparkleIcon strokeWidth={1.6} />
-              {newReleases > 0 && <span className="anim-pulse absolute top-[9px] right-[9px] size-2 rounded-full bg-accent" aria-hidden="true" />}
+              {(newReleases > 0 || suggested > 0) && <span className="anim-pulse absolute top-[9px] right-[9px] size-2 rounded-full bg-accent" aria-hidden="true" />}
             </IconButton>
             <IconButton raised label="Add a book" onClick={() => navigate('/add')}>
               <PlusIcon strokeWidth={1.6} />

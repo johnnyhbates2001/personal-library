@@ -49,6 +49,7 @@ describe('Goodreads exports', () => {
       year: 1937,
       series: null,
       seriesNumber: null,
+      readCount: 2,
     })
     expect(parsed.books[1]).toMatchObject({ title: 'Mistborn: The Final Empire', series: 'Mistborn', seriesNumber: '1', isbn13: null, status: 'to-read', rating: null, owned: false })
     expect(parsed.books[2]).toMatchObject({ title: 'Dune', isbn13: '9780441172719', status: 'reading', rating: 3, finishedAt: null, pageCount: null })

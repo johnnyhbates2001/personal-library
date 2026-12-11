@@ -31,6 +31,16 @@ import { handleGetAuthor,
 import { handleExport } from './routes/export'
 import { handleImport } from './routes/import'
 import { handleRestore } from './routes/restore'
+import {
+  handleBorrowBook,
+  handleDeleteBorrowing,
+  handleDismissSuggestion,
+  handleListLenders,
+  handleListSuggestions,
+  handleReturnBorrowing,
+  handleSuggestBook,
+  handleUpdateBorrowing,
+} from './routes/borrowings'
 import { handleGetCountries, handleGetDna, handleGetStats, handleSetChallenge, handleSetGoal } from './routes/stats'
 import { handleLendCopy, handleListLoans, handleReturnLoan } from './routes/loans'
 import { handleDeleteTag, handleGetTag, handleListTags, handleRenameTag, handleSetBookTags } from './routes/tags'
@@ -132,6 +142,14 @@ router.get('/api/export', handleExport)
 
 router.post('/api/import', handleImport)
 router.post('/api/restore', handleRestore)
+router.post('/api/library/books/:editionId/borrowings', handleBorrowBook)
+router.get('/api/borrowings/lenders', handleListLenders)
+router.patch('/api/borrowings/:borrowingId', handleUpdateBorrowing)
+router.post('/api/borrowings/:borrowingId/return', handleReturnBorrowing)
+router.delete('/api/borrowings/:borrowingId', handleDeleteBorrowing)
+router.post('/api/library/books/:editionId/suggestions', handleSuggestBook)
+router.get('/api/suggestions', handleListSuggestions)
+router.delete('/api/suggestions/:suggestionId', handleDismissSuggestion)
 router.get('/api/stats', handleGetStats)
 router.put('/api/stats/goal', handleSetGoal)
 router.put('/api/stats/challenges', handleSetChallenge)

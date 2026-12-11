@@ -17,6 +17,8 @@ import type {
   SpecialCopy,
   RecommendedBook,
   BookDetail,
+  BorrowRequest,
+  SuggestionsResponse,
   EditableEditionFields,
   EditionCandidate,
   LibraryPage,
@@ -64,6 +66,8 @@ export const keys = {
   tags: ['tags'] as const,
   shelves: ['shelves'] as const,
   tag: (name: string) => ['tags', name.toLowerCase()] as const,
+  lenders: ['lenders'] as const,
+  suggestions: ['suggestions'] as const,
 }
 
 // ─── Library ─────────────────────────────────────────────────────────────────────
@@ -118,6 +122,7 @@ function invalidateBooks(qc: QueryClient, editionId?: string) {
   void qc.invalidateQueries({ queryKey: keys.loans })
   void qc.invalidateQueries({ queryKey: keys.shelves })
   void qc.invalidateQueries({ queryKey: ['author'] })
+  void qc.invalidateQueries({ queryKey: ['suggestions'] })
   void qc.invalidateQueries({ queryKey: ['tidy'] })
 }
 
@@ -913,4 +918,62 @@ export function useReread(editionId: string) {
 
 export function useAuthor(authorId: string) {
   return useQuery({ queryKey: ['author', authorId], queryFn: () => api.get<AuthorResponse>(`/authors/${authorId}`), staleTime: 60_000 })
+}
+
+// ─── Borrowed books ──────────────────────────────────────────────────────────────
+
+export type BorrowChange =
+  | { kind: 'borrow'; editionId: string; borrow: BorrowRequest }
+  | { kind: 'edit'; editionId: string; borrowingId: string; borrow: BorrowRequest }
+  | { kind: 'return'; editionId: string; borrowingId: string }
+  | { kind: 'delete'; editionId: string; borrowingId: string }
+
+export function useBorrowing() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (change: BorrowChange) =>
+      change.kind === 'borrow'
+        ? api.post<BookDetail>(`/library/books/${change.editionId}/borrowings`, change.borrow)
+        : change.kind === 'edit'
+          ? api.patch<BookDetail>(`/borrowings/${change.borrowingId}`, change.borrow)
+          : change.kind === 'return'
+            ? api.post<BookDetail>(`/borrowings/${change.borrowingId}/return`)
+            : api.delete<BookDetail>(`/borrowings/${change.borrowingId}`),
+    onSuccess: (book, change) => qc.setQueryData(keys.book(change.editionId), book),
+    onSettled: () => {
+      invalidateBooks(qc)
+      void qc.invalidateQueries({ queryKey: keys.lenders })
+    },
+  })
+}
+
+/** Libraries and friends the household has borrowed from, most recent first. */
+export function useLenders(enabled: boolean) {
+  return useQuery({ queryKey: keys.lenders, queryFn: () => api.get<{ lenders: string[] }>('/borrowings/lenders'), enabled, staleTime: 60_000 })
+}
+
+// ─── "You'd like this" ───────────────────────────────────────────────────────────
+
+export function useSuggestions() {
+  return useQuery({ queryKey: keys.suggestions, queryFn: () => api.get<SuggestionsResponse>('/suggestions') })
+}
+
+export function useSuggestBook(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { toUserId: string; message: string | null }) => api.post<BookDetail>(`/library/books/${editionId}/suggestions`, body),
+    onSuccess: (book) => qc.setQueryData(keys.book(editionId), book),
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.suggestions }),
+  })
+}
+
+export function useDismissSuggestion() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ suggestionId }: { suggestionId: string; editionId: string }) => api.delete<void>(`/suggestions/${suggestionId}`),
+    onSettled: (_data, _error, { editionId }) => {
+      void qc.invalidateQueries({ queryKey: keys.suggestions })
+      void qc.invalidateQueries({ queryKey: keys.book(editionId) })
+    },
+  })
 }

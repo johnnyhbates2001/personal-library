@@ -41,6 +41,7 @@ export interface RestoreBook {
   upNext: boolean
   wishlist: Entry<'wishlist'> | null
   loans: Entry<'loans'>[]
+  borrowings: Entry<'borrowings'>[]
   tags: string[]
   sessions: Entry<'readingSessions'>[]
   notes: Entry<'notes'>[]
@@ -61,12 +62,13 @@ export interface RestoreCounts {
   upNext: number
   wishlist: number
   loans: number
+  borrowings: number
   tags: number
   sessions: number
   notes: number
 }
 
-export const emptyCounts = (): RestoreCounts => ({ books: 0, created: 0, copies: 0, reading: 0, pastReads: 0, upNext: 0, wishlist: 0, loans: 0, tags: 0, sessions: 0, notes: 0 })
+export const emptyCounts = (): RestoreCounts => ({ books: 0, created: 0, copies: 0, reading: 0, pastReads: 0, upNext: 0, wishlist: 0, loans: 0, borrowings: 0, tags: 0, sessions: 0, notes: 0 })
 
 export function addCounts(a: RestoreCounts, b: RestoreCounts): RestoreCounts {
   const sum = emptyCounts()
@@ -96,7 +98,7 @@ export function planRestore(text: string): RestorePlan {
   const books = new Map<string, RestoreBook>()
   for (const b of list<ExportBook>(file.books)) {
     if (b && typeof b.ref === 'string' && typeof b.title === 'string' && b.title.trim()) {
-      books.set(b.ref, { book: b, copies: [], reading: null, pastReads: [], upNext: false, wishlist: null, loans: [], tags: [], sessions: [], notes: [] })
+      books.set(b.ref, { book: b, copies: [], reading: null, pastReads: [], upNext: false, wishlist: null, loans: [], borrowings: [], tags: [], sessions: [], notes: [] })
     }
   }
   const each = <T extends { book: string }>(entries: unknown, add: (book: RestoreBook, entry: Omit<T, 'book'>) => void) => {
@@ -113,6 +115,7 @@ export function planRestore(text: string): RestorePlan {
   each<NonNullable<FolioExportV1['pastReads']>[number]>(file.pastReads, (b, e) => b.pastReads.push(e))
   each<FolioExportV1['wishlist'][number]>(file.wishlist, (b, e) => (b.wishlist = e))
   each<FolioExportV1['loans'][number]>(file.loans, (b, e) => b.loans.push(e))
+  each<NonNullable<FolioExportV1['borrowings']>[number]>(file.borrowings, (b, e) => b.borrowings.push(e))
   each<FolioExportV1['tags'][number]>(file.tags, (b, e) => (b.tags = list<string>(e.tags).filter((t) => typeof t === 'string')))
   each<FolioExportV1['readingSessions'][number]>(file.readingSessions, (b, e) => b.sessions.push(e))
   each<FolioExportV1['notes'][number]>(file.notes, (b, e) => b.notes.push(e))

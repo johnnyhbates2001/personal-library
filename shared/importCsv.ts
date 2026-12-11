@@ -24,6 +24,8 @@ export interface ImportBook {
   /** From the title, e.g. "(Mistborn, #1)" on Goodreads. */
   series: string | null
   seriesNumber: string | null
+  /** How many times it's been read ("Read Count"), when the export says. Added in 1.15. */
+  readCount?: number | null
 }
 
 export type ImportSource = 'goodreads' | 'storygraph'
@@ -184,6 +186,7 @@ export function parseImport(text: string): ParsedImport {
         year: numberFrom(get('Original Publication Year'), 1, 3000) ?? numberFrom(get('Year Published'), 1, 3000),
         series,
         seriesNumber,
+        readCount: numberFrom(get('Read Count'), 0, 100),
       })
     } else {
       books.push({
@@ -199,6 +202,7 @@ export function parseImport(text: string): ParsedImport {
         year: null,
         series,
         seriesNumber,
+        readCount: numberFrom(get('Read Count'), 0, 100),
       })
     }
   }

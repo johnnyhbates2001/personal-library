@@ -179,6 +179,11 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   returned later. Lent books show a badge, the **Lent out** filter lists them, and
   **You → Lent out** shows each loan as a library slip, longest out first.
   Either of you can lend or take back any copy on the household shelf.
+- **Borrowed books.** The other direction: on a book's page (or straight from a scan
+  or search), **I've borrowed it** notes who it's from (a library, a friend) and an
+  optional due date. Up Next lists what you've borrowed, soonest due first, with
+  "Due in 3 days" or "2 days overdue". **Given back** keeps it as history on the
+  book's page. Your housemate sees what you've borrowed; only you change it.
 - **Year in Books.** **You → Year in Books** shows books and pages read per year, a
   reading goal, books per month, your ratings, favourite authors and subjects, and
   your housemate's totals. A book counts in the year you finished it, in your own time
@@ -192,7 +197,9 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   many books and copies, how much of it each of you has read, what you haven't read
   yet, special copies, the average length and how many books were added that year, and
   **How the shelf grew** charts books added each year (counted from when they were
-  added to Folio, so an import shows as one big year).
+  added to Folio, so an import shows as one big year). At the top, **On this day**
+  remembers books you finished around today's date in earlier years ("A year ago
+  today you finished…").
 - **Literary DNA.** **You → Literary DNA** sums up your tastes from everything you've
   read: the themes you read about most (from Open Library's subjects), how long and how
   old your books are, fiction against non-fiction, how you rate, how often you go back
@@ -233,6 +240,10 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   currently popular books in your favourite subjects. Each pick says why it was
   chosen. Tap **Want to read** to add it to your wishlist, or ✕ so it's never
   suggested again. No paid APIs or AI are involved. See [How Discover works](#how-discover-works).
+- **"You'd like this".** On a book's page, **Suggest to …** sends it to your
+  housemate with a line of your own. It waits at the top of their Discover (with a dot
+  on the Discover button) until they add it to Up Next or their wishlist, say "Not for
+  me", or read it.
 - **Export and restore.** You can download a versioned JSON file of your data at any
   time, and restore one under **You → Restore from an export**. See
   [Export your data](#export-your-data) and [docs/export-format.md](docs/export-format.md).
@@ -545,7 +556,8 @@ a time (`POST /api/import`). For each book:
    reading history with their rating and finish date. Goodreads has no did-not-finish
    shelf of its own, so exclusive shelves named `did-not-finish`, `dnf` or `abandoned`
    count, and `paused` or `on-hold` as paused. Anything you already have in Folio wins: the import only fills
-   gaps.
+   gaps. A *Read Count* above 1 adds that many earlier reads, without dates, so the
+   book's page says "Read 3 times" (only if Folio has no earlier reads of it yet).
 3. *Want to read* books go on your wishlist, unless the household owns them.
 4. Books marked as owned can go on the shelf as yours (there's a switch), unless the
    household already has a copy.

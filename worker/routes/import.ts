@@ -32,6 +32,7 @@ function readBook(raw: unknown, i: number): ImportBook {
     year: int(b.year, 1, 3000),
     series: text(b.series, 200),
     seriesNumber: text(b.series, 200) && typeof b.seriesNumber === 'string' && /^\d{1,4}(\.\d{1,2})?$/.test(b.seriesNumber) ? b.seriesNumber : null,
+    readCount: int(b.readCount, 0, 100),
   }
 }
 

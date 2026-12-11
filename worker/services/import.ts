@@ -233,6 +233,9 @@ async function matchBooks(env: Env, user: SessionUser, books: ImportBook[]): Pro
   return matches
 }
 
+/** Earlier reads a Read Count can add to one book. */
+const MAX_EARLIER_READS = 20
+
 /** Noon UTC on the day, so it lands on the same date in any time zone nearby. */
 const dayToMs = (day: string | null) => (day ? Date.parse(`${day}T12:00:00Z`) : null)
 
@@ -245,15 +248,19 @@ export async function importBooks(env: Env, user: SessionUser, books: ImportBook
   const states = new Map<string, { status: string; rating: number | null; finished_at: number | null }>()
   const shelved = new Set<string>()
   const wished = new Set<string>()
+  // Books you already have earlier reads of: a Read Count doesn't add more.
+  const reread = new Set<string>()
   if (ids.length) {
-    const [s, l, w] = await env.DB.batch([
+    const [s, l, w, p] = await env.DB.batch([
       env.DB.prepare(`SELECT edition_id, status, rating, finished_at FROM reading_states WHERE user_id = ? AND edition_id IN (${marks})`).bind(user.id, ...ids),
       env.DB.prepare(`SELECT DISTINCT edition_id FROM library_items WHERE household_id = ? AND edition_id IN (${marks})`).bind(user.householdId, ...ids),
       env.DB.prepare(`SELECT edition_id FROM wishlist_items WHERE user_id = ? AND edition_id IN (${marks})`).bind(user.id, ...ids),
+      env.DB.prepare(`SELECT DISTINCT edition_id FROM past_reads WHERE user_id = ? AND edition_id IN (${marks})`).bind(user.id, ...ids),
     ])
     for (const r of s!.results as { edition_id: string; status: string; rating: number | null; finished_at: number | null }[]) states.set(r.edition_id, r)
     for (const r of l!.results as { edition_id: string }[]) shelved.add(r.edition_id)
     for (const r of w!.results as { edition_id: string }[]) wished.add(r.edition_id)
+    for (const r of p!.results as { edition_id: string }[]) reread.add(r.edition_id)
   }
 
   const now = Date.now()
@@ -309,6 +316,22 @@ export async function importBooks(env: Env, user: SessionUser, books: ImportBook
           )
           result.outcome = 'updated'
         }
+      }
+      // Read it more than once ("Read Count" 3): the earlier reads, without dates,
+      // so the book page says "Read 3 times". Only when Folio has none yet.
+      const earlier = Math.min((book.readCount ?? 0) - 1, MAX_EARLIER_READS)
+      if (book.status === 'read' && (state?.status ?? 'read') === 'read' && earlier > 0 && !reread.has(m.editionId)) {
+        for (let n = 0; n < earlier; n++) {
+          statements.push(
+            env.DB.prepare('INSERT INTO past_reads (id, user_id, edition_id, started_at, finished_at, rating, created_at) VALUES (?, ?, ?, NULL, NULL, NULL, ?)').bind(
+              newId(),
+              user.id,
+              m.editionId,
+              now,
+            ),
+          )
+        }
+        if (result.outcome === 'unchanged') result.outcome = 'updated'
       }
     }
 

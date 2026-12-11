@@ -199,6 +199,55 @@ export interface BookDetail {
   authorLinks: { id: string; name: string }[]
   /** Your earlier finished reads of this book, most recent first (the current one is in `readers`). */
   pastReads: PastRead[]
+  /** The household's borrowings of this book: open ones first, then the last few given back. */
+  borrowings: Borrowing[]
+  /** Suggestions of this book between you and a housemate that are still open. */
+  suggestions: BookSuggestion[]
+}
+
+/** A book borrowed from a library or a friend, by one person. */
+export interface Borrowing {
+  id: string
+  userId: string
+  lender: string
+  borrowedAt: number
+  /** YYYY-MM-DD, or null when there's no due date. */
+  dueOn: string | null
+  returnedAt: number | null
+  note: string | null
+}
+
+export interface BorrowRequest {
+  lender: string
+  dueOn?: string | null
+  note?: string | null
+}
+
+/** "You'd like this": a book a housemate suggests, with a line of their own. */
+export interface BookSuggestion {
+  id: string
+  fromUserId: string
+  toUserId: string
+  message: string | null
+  createdAt: number
+}
+
+/** A suggestion as it shows in Discover, with the book. */
+export interface SuggestionCard extends BookSuggestion {
+  editionId: string
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  /** The household owns a copy (so it can go in Up Next); otherwise it can be wishlisted. */
+  owned: boolean
+  onMyWishlist: boolean
+  inMyUpNext: boolean
+  myStatus: ReadingStatus
+}
+
+export interface SuggestionsResponse {
+  /** For you, newest first. */
+  received: SuggestionCard[]
 }
 
 /** One earlier time you read a book: its own dates and the rating you gave it then. */
@@ -361,6 +410,22 @@ export interface UpNextResponse {
   others: { member: Member; entries: UpNextEntry[] }[]
   /** Books you've paused, most recently put down first: waiting to be picked up again. */
   paused: PausedBook[]
+  /** Books you've borrowed and not given back yet, soonest due first. */
+  borrowed: BorrowedBook[]
+}
+
+export interface BorrowedBook {
+  borrowingId: string
+  editionId: string
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  lender: string
+  borrowedAt: number
+  dueOn: string | null
+  status: ReadingStatus
+  progressPage: number | null
+  pageCount: number | null
 }
 
 export interface PausedBook {
@@ -573,6 +638,16 @@ export interface StatsResponse {
   tastes: TasteYear[]
   /** Every challenge, with your progress in the year and whether you chose it. */
   challenges: ChallengeProgress[]
+  /** Books you finished around today's date in earlier years, closest first. Added in 1.15. */
+  onThisDay: OnThisDay[]
+}
+
+/** "A year ago today you finished…" */
+export interface OnThisDay {
+  book: StatsBook
+  yearsAgo: number
+  /** Days between that date and today's date (0 = the same day; negative = a few days later in the year). */
+  daysOff: number
 }
 
 /** Optional yearly challenges. Progress counts books finished in the year. */

@@ -36,17 +36,6 @@ want to do myself.
 
 ## Features
 
-- **Books we've borrowed**
-    - The other direction of lending: where it came from (library, a friend)
-    - Due-back date, shown on Up Next (a reminder in the app, not a notification)
-
-- **"You'd like this": recommend to your housemate**
-    - Send a book with a line of your own
-    - Shows in their Discover with your reason
-
-- **On this day**
-    - A gentle "a year ago you finished…" in Year in Books
-
 ## Enhancements
 
 - **Restore from a Folio export**
@@ -58,6 +47,17 @@ want to do myself.
 ## Done
 
 *Move ideas here when they ship: version, then a line on what was built.*
+
+- **v1.15:** Books we've borrowed: who it's from and an optional due date, from a
+  book's page or a scan, listed on Up Next soonest due first (overdue in red), with
+  "Given back" kept as history; in the export and restore.
+- **v1.15:** "You'd like this": suggest a book to your housemate with a line of your
+  own; it waits at the top of their Discover until they take it up, dismiss it or
+  read it.
+- **v1.15:** On this day: Year in Books remembers books finished around today's date
+  in earlier years.
+- **v1.15:** Goodreads and StoryGraph imports keep the Read Count as undated earlier
+  reads.
 
 - **v1.14:** Re-reads: "Read it again" keeps each earlier read with its own dates and
   rating, earlier reads from before Folio can be added, and Year in Books counts every

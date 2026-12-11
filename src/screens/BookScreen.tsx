@@ -43,6 +43,8 @@ import { BuyLinks } from '../components/BuyLinks'
 import { ReadingSessions } from '../components/ReadingSessions'
 import { BookNotes } from '../components/BookNotes'
 import { LinkBookCard } from '../components/LinkBook'
+import { BorrowingPanel } from '../components/Borrowing'
+import { SuggestBook } from '../components/SuggestBook'
 
 export function BookScreen() {
   const { editionId = '' } = useParams()
@@ -284,7 +286,9 @@ function BookView({ book }: { book: BookDetail }) {
             </p>
           </div>
         ))}
+        <SuggestBook book={book} />
       </section>
+      <BorrowingPanel book={book} owned={owned} />
       {!owned && <NotOwnedPanel book={book} />}
       {!owned && <BuyLinks book={{ title: edition.title, authors: edition.authors, isbn13: edition.isbn13 }} />}
 

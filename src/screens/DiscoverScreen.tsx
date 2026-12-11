@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom'
-import type { HouseholdPick, NewReleaseBook, RecommendationsResponse, RecommendedBook, SeriesBook } from '../../shared/api'
-import { useDismissRecommendation, useRecommendations, useRefreshRecommendations, useWantRecommendation } from '../api/queries'
+import type { HouseholdPick, NewReleaseBook, RecommendationsResponse, RecommendedBook, SeriesBook, SuggestionCard } from '../../shared/api'
+import { useAddToWishlist, useDismissRecommendation, useDismissSuggestion, useRecommendations, useRefreshRecommendations, useSuggestions, useToggleUpNext, useWantRecommendation } from '../api/queries'
+import { OwnerDot } from '../components/BookGrid'
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
@@ -43,6 +44,8 @@ export function DiscoverScreen() {
           {data?.refreshing ? 'Finding new picks…' : data?.generatedAt ? updatedAgo(data.generatedAt) : 'Books picked for you'}
         </p>
       </header>
+
+      <FromHousemates />
 
       {recs.isPending ? (
         <div className="flex flex-col items-center gap-3 py-20 text-ink-muted">
@@ -267,3 +270,68 @@ function PickRow({ pick }: { pick: RecommendedBook }) {
 }
 
 export default DiscoverScreen
+
+/** "You'd like this": books a housemate suggested, with their message. */
+function FromHousemates() {
+  const suggestions = useSuggestions()
+  const received = suggestions.data?.received ?? []
+  if (!received.length) return null
+  return (
+    <section aria-label="Suggested for you" className="mt-3 space-y-3 px-5">
+      {received.map((s) => (
+        <SuggestionRow key={s.id} card={s} />
+      ))}
+    </section>
+  )
+}
+
+function SuggestionRow({ card }: { card: SuggestionCard }) {
+  const { nameOf } = useMe()
+  const toast = useToast()
+  const dismiss = useDismissSuggestion()
+  const upNext = useToggleUpNext()
+  const wishlist = useAddToWishlist()
+  const from = nameOf(card.fromUserId)
+  const busy = dismiss.isPending || upNext.isPending || wishlist.isPending
+  const fail = (e: unknown) => toast.show(errorMessage(e), { tone: 'error' })
+  // Taking it up (Up Next or the wishlist) answers the suggestion, so it leaves Discover.
+  const accept = (done: string) => dismiss.mutate({ suggestionId: card.id, editionId: card.editionId }, { onSuccess: () => toast.show(done), onError: fail })
+  const action = card.owned
+    ? card.inMyUpNext
+      ? null
+      : { label: 'Add to Up Next', run: () => upNext.mutate({ editionId: card.editionId, add: true }, { onSuccess: () => accept('Added to Up Next'), onError: fail }) }
+    : card.onMyWishlist
+      ? null
+      : { label: 'Add to wishlist', run: () => wishlist.mutate(card.editionId, { onSuccess: () => accept('Added to your wishlist'), onError: fail }) }
+
+  return (
+    <article className="anim-rise rounded-[22px] border border-accent/40 bg-gradient-to-br from-accent-tint to-surface p-4">
+      <div className="flex items-center gap-2">
+        <OwnerDot userId={card.fromUserId} size="sm" />
+        <p className="eyebrow">From {from}</p>
+      </div>
+      <Link to={`/book/${card.editionId}`} className="tap mt-3 flex gap-3.5">
+        <span className="w-[64px] shrink-0">
+          <BookCover title={card.title} authors={card.authors} coverUrl={card.coverUrl} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="font-display block text-[19px] leading-tight">{card.title}</span>
+          {card.authors && <span className="mt-0.5 block text-[13px] text-ink-muted">{card.authors}</span>}
+          <span className={`font-display mt-2 block text-[16px] leading-snug ${card.message ? 'italic' : 'text-ink-soft'}`}>
+            {card.message ? `“${card.message}”` : `${from} thinks you’d like this.`}
+          </span>
+        </span>
+      </Link>
+      <div className="mt-3.5 flex gap-2">
+        {action && (
+          <Button size="sm" className="flex-1" disabled={busy} busy={upNext.isPending || wishlist.isPending} onClick={action.run}>
+            {action.label}
+          </Button>
+        )}
+        <Button variant="secondary" size="sm" className={action ? '' : 'flex-1'} disabled={busy} onClick={() => accept('Suggestion dismissed')}>
+          {action ? 'Not for me' : 'Dismiss'}
+        </Button>
+      </div>
+    </article>
+  )
+}

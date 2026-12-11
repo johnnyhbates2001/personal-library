@@ -99,6 +99,15 @@ function readEntry(raw: unknown, i: number): RestoreBook {
     loans: items(e.loans, 4)
       .map((l) => ({ borrower: text(l.borrower, 80) ?? '', lentAt: iso(l.lentAt) ?? new Date().toISOString(), note: text(l.note, 300) }))
       .filter((l) => l.borrower),
+    borrowings: items(e.borrowings, 20)
+      .map((b) => ({
+        lender: text(b.lender, 80) ?? '',
+        borrowedAt: iso(b.borrowedAt) ?? new Date().toISOString(),
+        dueOn: typeof b.dueOn === 'string' && DAY.test(b.dueOn) ? b.dueOn : null,
+        returnedAt: iso(b.returnedAt),
+        note: text(b.note, 300),
+      }))
+      .filter((b) => b.lender),
     tags: [...new Set((Array.isArray(e.tags) ? e.tags.slice(0, 12) : []).map((t) => (typeof t === 'string' ? cleanTag(t) : null)).filter((t): t is string => !!t))],
     sessions: items(e.sessions, 1000)
       .map((s) => ({ day: typeof s.day === 'string' && DAY.test(s.day) && iso(`${s.day}T12:00:00Z`) ? s.day : '', startPage: int(s.startPage, 0, 50_000), endPage: int(s.endPage, 0, 50_000) ?? -1, minutes: int(s.minutes, 1, 1440) }))

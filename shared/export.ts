@@ -40,6 +40,8 @@ export interface FolioExportV1 {
   /** Your Up Next, in order (position 1 = read next). */
   upNext: { book: string; position: number; addedAt: string }[]
   wishlist: { book: string; addedAt: string; anyEdition: boolean }[]
+  /** Books you've borrowed from a library or a friend, given back or not. Added in 1.15. */
+  borrowings?: { book: string; lender: string; borrowedAt: string; dueOn: string | null; returnedAt: string | null; note: string | null }[]
   /** Your own and shared copies currently lent out. */
   loans: { book: string; borrower: string; lentAt: string; note: string | null }[]
   /** The household's tags on the books in this export. */

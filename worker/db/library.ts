@@ -106,7 +106,8 @@ export async function listBookTags(db: D1Database, householdId: string, editionI
 export function householdSeesBook(t: string, householdParam: string): string {
   return `(EXISTS (SELECT 1 FROM library_items vli WHERE vli.household_id = ${householdParam} AND vli.edition_id = ${t}.edition_id)
     OR EXISTS (SELECT 1 FROM reading_states vr JOIN users vu ON vu.id = vr.user_id WHERE vu.household_id = ${householdParam} AND vr.edition_id = ${t}.edition_id)
-    OR EXISTS (SELECT 1 FROM wishlist_items vw JOIN users vu ON vu.id = vw.user_id WHERE vu.household_id = ${householdParam} AND vw.edition_id = ${t}.edition_id))`
+    OR EXISTS (SELECT 1 FROM wishlist_items vw JOIN users vu ON vu.id = vw.user_id WHERE vu.household_id = ${householdParam} AND vw.edition_id = ${t}.edition_id)
+    OR EXISTS (SELECT 1 FROM borrowings vb WHERE vb.household_id = ${householdParam} AND vb.edition_id = ${t}.edition_id))`
 }
 
 /** Household members who have the edition in a per-user list. */

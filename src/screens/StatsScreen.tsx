@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CHALLENGES, MAX_RATING, type ActivityDay, type ChallengeProgress, type LibraryGlance, type StatsBook, type StatsResponse, type TasteYear } from '../../shared/api'
+import { CHALLENGES, MAX_RATING, type ActivityDay, type ChallengeProgress, type LibraryGlance, type OnThisDay, type StatsBook, type StatsResponse, type TasteYear } from '../../shared/api'
 import { useSetChallenge, useSetGoal, useStats } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
@@ -50,6 +50,7 @@ function StatsView({ stats, onYear, loading }: { stats: StatsResponse; onYear: (
         </div>
       )}
 
+      {isThisYear && <OnThisDayCard memories={stats.onThisDay ?? []} />}
       <Hero stats={stats} isThisYear={isThisYear} />
       <Challenges year={stats.year} challenges={stats.challenges} canChoose={isThisYear} />
 
@@ -616,6 +617,55 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
 }
 
 // ─── Highlights ──────────────────────────────────────────────────────────────────
+
+// ─── On this day ─────────────────────────────────────────────────────────────────
+
+const YEARS_AGO = ['', 'A year', 'Two years', 'Three years', 'Four years', 'Five years', 'Six years', 'Seven years', 'Eight years', 'Nine years', 'Ten years']
+
+/** "A year ago today you finished…", "Two years ago this week…" */
+function onThisDayLine(m: OnThisDay): string {
+  const ago = `${YEARS_AGO[m.yearsAgo] ?? `${m.yearsAgo} years`} ago`
+  return m.daysOff === 0 ? `${ago} today` : `${ago} this week`
+}
+
+function OnThisDayCard({ memories }: { memories: OnThisDay[] }) {
+  if (!memories.length) return null
+  const [first, ...rest] = memories
+  return (
+    <section aria-labelledby="otd-h" className="relative mx-5 mt-4 rounded-[22px] border border-accent/40 bg-gradient-to-br from-accent-tint to-surface p-4">
+      <h2 id="otd-h" className="eyebrow">
+        On this day
+      </h2>
+      <Link to={`/book/${first!.book.editionId}`} className="tap mt-3 flex items-center gap-3.5">
+        <span className="w-[56px] shrink-0">
+          <BookCover title={first!.book.title} authors={first!.book.authors} coverUrl={first!.book.coverUrl} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] text-ink-soft">{onThisDayLine(first!)} you finished</span>
+          <span className="font-display mt-0.5 block text-[20px] leading-tight">{first!.book.title}</span>
+          {first!.book.rating ? (
+            <span className="mt-0.5 block text-[13px] text-accent" aria-label={`${first!.book.rating} stars`}>
+              {'★'.repeat(first!.book.rating)}
+            </span>
+          ) : first!.book.authors ? (
+            <span className="mt-0.5 block truncate text-[13px] text-ink-muted">{first!.book.authors}</span>
+          ) : null}
+        </span>
+      </Link>
+      {rest.length > 0 && (
+        <ul className="mt-3 space-y-1 border-t border-line pt-2.5">
+          {rest.map((m) => (
+            <li key={`${m.book.editionId}-${m.yearsAgo}`}>
+              <Link to={`/book/${m.book.editionId}`} className="tap block truncate py-1 text-[14px] text-ink-soft">
+                {onThisDayLine(m)}: <span className="font-display text-ink italic">{m.book.title}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
 
 function Highlights({ stats }: { stats: StatsResponse }) {
   const h = stats.highlights
