@@ -30,6 +30,21 @@ import { handleImport } from './routes/import'
 import { handleGetCountries, handleGetDna, handleGetStats, handleSetChallenge, handleSetGoal } from './routes/stats'
 import { handleLendCopy, handleListLoans, handleReturnLoan } from './routes/loans'
 import { handleDeleteTag, handleGetTag, handleListTags, handleRenameTag, handleSetBookTags } from './routes/tags'
+import {
+  handleAddShelf,
+  handleAppendToShelf,
+  handleConvertPlace,
+  handleCreateBookcase,
+  handleCreateRoom,
+  handleDeleteBookcase,
+  handleDeleteRoom,
+  handleDeleteShelf,
+  handleListShelves,
+  handleSetShelfBooks,
+  handleShelveCopy,
+  handleUpdateBookcase,
+  handleUpdateRoom,
+} from './routes/bookshelves'
 import { handleCountNewReleases, handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
 
 const router = new Router()
@@ -58,6 +73,19 @@ router.put('/api/library/copies/:copyId/location', handleSetCopyLocation)
 router.put('/api/library/copies/:copyId/special', handleSetCopySpecial)
 router.get('/api/library/pick', handlePickNextRead)
 router.get('/api/locations', handleListLocations)
+router.get('/api/shelves', handleListShelves)
+router.post('/api/shelves/rooms', handleCreateRoom)
+router.patch('/api/shelves/rooms/:roomId', handleUpdateRoom)
+router.delete('/api/shelves/rooms/:roomId', handleDeleteRoom)
+router.post('/api/shelves/bookcases', handleCreateBookcase)
+router.patch('/api/shelves/bookcases/:bookcaseId', handleUpdateBookcase)
+router.delete('/api/shelves/bookcases/:bookcaseId', handleDeleteBookcase)
+router.post('/api/shelves/bookcases/:bookcaseId/shelves', handleAddShelf)
+router.delete('/api/shelves/:shelfId', handleDeleteShelf)
+router.put('/api/shelves/:shelfId/books', handleSetShelfBooks)
+router.post('/api/shelves/:shelfId/books', handleAppendToShelf)
+router.post('/api/shelves/convert', handleConvertPlace)
+router.put('/api/library/copies/:copyId/shelf', handleShelveCopy)
 router.get('/api/tags', handleListTags)
 router.get('/api/tags/:name', handleGetTag)
 router.patch('/api/tags/:name', handleRenameTag)

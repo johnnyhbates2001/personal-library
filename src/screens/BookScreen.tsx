@@ -16,6 +16,8 @@ import {
   useSetRating,
   useSetStatus,
   useSetLocation,
+  useShelveCopy,
+  useShelves,
   useSetSpecial,
   useToggleUpNext,
   useUpdateBook,
@@ -30,11 +32,12 @@ import { OwnerDot } from '../components/BookGrid'
 import { Button, Chip, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
 import { useSpineColour } from '../lib/useSpineColour'
 import { CLOTH, hash } from '../lib/cloth'
-import { BagIcon, CheckIcon, HandoffIcon, PencilIcon, PeopleIcon, PinIcon, RosetteIcon, PlusIcon, StarIcon, TrashIcon } from '../components/icons'
+import { BagIcon, CheckIcon, HandoffIcon, PencilIcon, PeopleIcon, PinIcon, RosetteIcon, PlusIcon, ShelfIcon, StarIcon, TrashIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { formatDate, languageName, STATUS_LABEL, timeSince } from '../lib/format'
 import { OwnerPicker } from '../components/OwnerPicker'
 import { LocationField } from '../components/LocationField'
+import { ShelfPicker } from '../components/ShelfPicker'
 import { BuyLinks } from '../components/BuyLinks'
 import { ReadingSessions } from '../components/ReadingSessions'
 
@@ -979,12 +982,17 @@ function SpecialControls({ book, copy }: { book: BookDetail; copy: Copy }) {
   )
 }
 
-/** Where a copy is kept. Anyone in the household can set it, whoever owns the copy. */
+/** Where a copy is kept: a shelf in one of your bookcases, or a place typed in.
+ *  Anyone in the household can set it, whoever owns the copy. */
 function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
   const toast = useToast()
   const setLocation = useSetLocation(book.edition.id)
+  const shelves = useShelves()
+  const shelve = useShelveCopy()
   const [editing, setEditing] = useState(false)
+  const [picking, setPicking] = useState(false)
   const [value, setValue] = useState(copy.location ?? '')
+  const hasShelves = (shelves.data?.rooms ?? []).some((r) => r.bookcases.some((b) => b.shelves.length > 0))
   const save = (location: string | null) =>
     setLocation.mutate(
       { copyId: copy.id, location },
@@ -993,6 +1001,26 @@ function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
         onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
       },
     )
+  const picker = (
+    <ShelfPicker
+      open={picking}
+      current={copy.shelfId}
+      onClose={() => setPicking(false)}
+      onPick={(shelf) => {
+        setPicking(false)
+        shelve.mutate(
+          { copyId: copy.id, shelfId: shelf.id },
+          {
+            onSuccess: () => {
+              setEditing(false)
+              toast.show(`Moved to ${shelf.label}`)
+            },
+            onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+          },
+        )
+      }}
+    />
+  )
 
   if (!editing) {
     return (
@@ -1011,7 +1039,13 @@ function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
           </button>
         }
       >
-        <span className={`block truncate ${copy.location ? '' : 'text-ink-muted'}`}>{copy.location ?? 'Not sure where it is'}</span>
+        {copy.shelfId ? (
+          <Link to={`/shelves/shelf/${copy.shelfId}`} className="block truncate underline decoration-line-strong underline-offset-4">
+            {copy.location}
+          </Link>
+        ) : (
+          <span className={`block truncate ${copy.location ? '' : 'text-ink-muted'}`}>{copy.location ?? 'Not sure where it is'}</span>
+        )}
       </CopyRow>
     )
   }
@@ -1023,7 +1057,12 @@ function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
         save(value.trim() || null)
       }}
     >
-      <LocationField value={value} onChange={setValue} autoFocus />
+      {hasShelves && (
+        <Button variant="secondary" className="w-full" icon={<ShelfIcon />} busy={shelve.isPending} onClick={() => setPicking(true)}>
+          {copy.shelfId ? 'Move to another shelf' : 'Put it on a shelf'}
+        </Button>
+      )}
+      <LocationField value={value} onChange={setValue} autoFocus={!hasShelves} />
       <div className="flex gap-2">
         {copy.location ? (
           <Button variant="secondary" className="flex-1" onClick={() => save(null)} disabled={setLocation.isPending}>
@@ -1038,6 +1077,7 @@ function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
           Save
         </Button>
       </div>
+      {picker}
     </form>
   )
 }

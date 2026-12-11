@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { LookupResponse } from '../../shared/api'
 import { parseIsbn } from '../../shared/isbn'
-import { lookupIsbn } from '../api/queries'
+import { lookupIsbn, useAppendToShelf, useShelves } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { BarcodeScanner, CameraError, startCamera, stopCamera, type CameraProblem, type Detection } from '../scan/scanner'
 import { formatIsbn } from '../lib/format'
@@ -11,9 +11,11 @@ import { BookResult, type ResultOutcome } from '../components/BookResult'
 import { Button, Sheet, Spinner } from '../components/ui'
 import { CameraOffIcon, CheckIcon, CloseIcon, KeyboardIcon, PinIcon } from '../components/icons'
 import { LocationField } from '../components/LocationField'
+import { ShelfPicker } from '../components/ShelfPicker'
 
 const SHELF_MODE_KEY = 'folio-shelf-mode'
 const SHELF_PLACE_KEY = 'folio-shelf-place'
+const SHELF_ID_KEY = 'folio-shelf-id'
 
 type Phase =
   | { kind: 'starting' }
@@ -47,9 +49,26 @@ export default function ScanScreen() {
   useEffect(() => {
     phaseRef.current = phase
   })
-  const [shelfMode, setShelfMode] = useState(() => localStorage.getItem(SHELF_MODE_KEY) === 'on')
-  // Where this shelf is: every book scanned in shelf mode is filed there.
+  const [params] = useSearchParams()
+  const fromShelf = params.get('shelf')
+  // Opened from a shelf ("Scan this shelf"): shelf mode, filing onto that shelf.
+  const [shelfMode, setShelfMode] = useState(() => !!fromShelf || localStorage.getItem(SHELF_MODE_KEY) === 'on')
+  // Where this shelf is: every book scanned in shelf mode is filed there. One of
+  // your bookcase shelves (in the order scanned, left to right) or a typed place.
   const [place, setPlace] = useState(() => localStorage.getItem(SHELF_PLACE_KEY) ?? '')
+  const [shelfId, setShelfId] = useState(() => fromShelf ?? localStorage.getItem(SHELF_ID_KEY))
+  const shelves = useShelves()
+  const shelfLabel = shelfId
+    ? (shelves.data?.rooms.flatMap((r) => r.bookcases.flatMap((b) => b.shelves)).find((s) => s.id === shelfId)?.label ?? null)
+    : null
+  // A shelf that's gone (or not loaded yet) files nowhere rather than somewhere wrong.
+  const filing = shelfMode ? (shelfId ? shelfLabel : place.trim() || null) : null
+  const appendToShelf = useAppendToShelf()
+  // The lookup callback reads these when a barcode arrives.
+  const shelving = useRef<{ shelfId: string | null; append: typeof appendToShelf.mutateAsync }>({ shelfId: null, append: appendToShelf.mutateAsync })
+  useEffect(() => {
+    shelving.current = { shelfId: shelfMode && shelfLabel ? shelfId : null, append: appendToShelf.mutateAsync }
+  })
   const [placing, setPlacing] = useState(false)
   const [added, setAdded] = useState<string[]>([])
   const [flash, setFlash] = useState<{ message: string; title?: string } | null>(null)
@@ -60,7 +79,19 @@ export default function ScanScreen() {
     scannerRef.current?.stop()
     setPhase({ kind: 'looking-up', isbn: isbn13 })
     try {
-      setPhase({ kind: 'found', result: await lookupIsbn(isbn13) })
+      const result = await lookupIsbn(isbn13)
+      const { shelfId: scanningShelf, append } = shelving.current
+      if (scanningShelf && result.presence.copies.length > 0) {
+        // Scanning a shelf left to right: a book you have goes straight on the end.
+        await append({ shelfId: scanningShelf, editionId: result.edition.id })
+        setAdded((list) => [...list, result.edition.title])
+        setFlash({ message: 'On the shelf', title: result.edition.title })
+        setTimeout(() => setFlash(null), 2200)
+        scannerRef.current?.start()
+        setPhase({ kind: 'scanning' })
+        return
+      }
+      setPhase({ kind: 'found', result })
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) setPhase({ kind: 'not-found', isbn: isbn13 })
       else setPhase({ kind: 'lookup-failed', isbn: isbn13, message: errorMessage(error) })
@@ -148,7 +179,7 @@ export default function ScanScreen() {
       return
     }
     setAdded((list) => [...list, outcome.title])
-    const message = outcome.kind === 'library' ? 'Added to your library' : 'Added to your wishlist'
+    const message = outcome.kind === 'library' ? (shelfMode && shelfId && filing ? 'Added and put on the shelf' : 'Added to your library') : 'Added to your wishlist'
     if (shelfMode) {
       setFlash({ message, title: outcome.title })
       setTimeout(() => setFlash(null), 2200)
@@ -225,7 +256,7 @@ export default function ScanScreen() {
             className={`tap flex h-10 max-w-full items-center gap-2 rounded-full border border-[rgb(224_168_106/0.5)] px-4 text-[14px] ${glass}`}
           >
             <PinIcon className="size-4 shrink-0 text-[#e0a86a]" />
-            <span className="truncate">{place ? <><span className="text-[#a89e92]">Filing on</span> {place}</> : 'Which shelf is this?'}</span>
+            <span className="truncate">{filing ? <><span className="text-[#a89e92]">Filing on</span> {filing}</> : 'Which shelf is this?'}</span>
           </button>
         )}
         {added.length > 0 && (
@@ -295,7 +326,7 @@ export default function ScanScreen() {
               {hint}
             </p>
           ) : phase.kind === 'scanning' ? (
-            <p className="text-[15px]">{shelfMode ? 'Scan one book after another' : 'Point at the barcode on the back of a book'}</p>
+            <p className="text-[15px]">{shelfMode ? (shelfId && filing ? 'Scan the books from left to right' : 'Scan one book after another') : 'Point at the barcode on the back of a book'}</p>
           ) : phase.kind === 'starting' ? (
             <p className="text-[15px] text-[#cfc5b8]">Starting camera…</p>
           ) : null}
@@ -307,7 +338,7 @@ export default function ScanScreen() {
 
       {/* Results */}
       <Sheet open={phase.kind === 'found'} onClose={() => resume()} label="Book found">
-        {phase.kind === 'found' && <BookResult result={phase.result} onDone={onResult} onScanAnother={() => resume()} location={shelfMode ? place.trim() || null : null} />}
+        {phase.kind === 'found' && <BookResult result={phase.result} onDone={onResult} onScanAnother={() => resume()} location={filing} />}
       </Sheet>
       <Sheet open={phase.kind === 'not-found'} onClose={() => resume(true)} label="We couldn’t find this book">
         {phase.kind === 'not-found' && (
@@ -343,12 +374,19 @@ export default function ScanScreen() {
       </Sheet>
       <PlaceSheet
         open={placing}
-        initial={place}
+        initial={shelfId ? '' : place}
+        shelfId={shelfId}
+        hasShelves={(shelves.data?.rooms ?? []).some((r) => r.bookcases.some((b) => b.shelves.length > 0))}
         onClose={(next) => {
           setPlacing(false)
-          if (next !== undefined) {
-            setPlace(next)
-            localStorage.setItem(SHELF_PLACE_KEY, next)
+          if (next?.kind === 'place') {
+            setPlace(next.text)
+            setShelfId(null)
+            localStorage.setItem(SHELF_PLACE_KEY, next.text)
+            localStorage.removeItem(SHELF_ID_KEY)
+          } else if (next?.kind === 'shelf') {
+            setShelfId(next.id)
+            localStorage.setItem(SHELF_ID_KEY, next.id)
           }
           if (phaseRef.current.kind === 'scanning') resume()
         }}
@@ -439,34 +477,68 @@ function TypeIsbnSheet({ open, onClose, onSubmit }: { open: boolean; onClose: ()
   )
 }
 
-/** Which shelf you're scanning: books added in shelf mode are filed there. */
-function PlaceSheet({ open, initial, onClose }: { open: boolean; initial: string; onClose: (place?: string) => void }) {
+/** Which shelf you're scanning: one of your bookcase shelves (books go on in the
+ *  order you scan them, left to right) or a place typed in. */
+function PlaceSheet({
+  open,
+  initial,
+  shelfId,
+  hasShelves,
+  onClose,
+}: {
+  open: boolean
+  initial: string
+  shelfId: string | null
+  hasShelves: boolean
+  onClose: (next?: { kind: 'place'; text: string } | { kind: 'shelf'; id: string }) => void
+}) {
   const [value, setValue] = useState(initial)
+  const [picking, setPicking] = useState(false)
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) setValue(initial)
   }
   return (
-    <Sheet open={open} onClose={() => onClose()} title="Which shelf is this?">
-      <form
-        className="space-y-4 pt-1 pb-3"
-        onSubmit={(e) => {
-          e.preventDefault()
-          onClose(value.replace(/\s+/g, ' ').trim())
+    <>
+      <Sheet open={open && !picking} onClose={() => onClose()} title="Which shelf is this?">
+        <form
+          className="space-y-4 pt-1 pb-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            onClose({ kind: 'place', text: value.replace(/\s+/g, ' ').trim() })
+          }}
+        >
+          {hasShelves && (
+            <>
+              <p className="text-[15px] text-ink-muted">Pick one of your shelves, then scan the books from left to right: they go on in that order.</p>
+              <Button size="lg" className="w-full" onClick={() => setPicking(true)}>
+                {shelfId ? 'Choose a different shelf' : 'Choose a shelf'}
+              </Button>
+              <p className="pt-2 text-[13px] text-ink-faint">Or type a place instead:</p>
+            </>
+          )}
+          {!hasShelves && <p className="text-[15px] text-ink-muted">Books you add while shelf mode is on are filed here, so you can find them later.</p>}
+          <LocationField value={value} onChange={setValue} autoFocus={!hasShelves} />
+          <div className="flex gap-2">
+            <Button variant="secondary" size="lg" className="flex-1" onClick={() => onClose({ kind: 'place', text: '' })}>
+              No place
+            </Button>
+            <Button type="submit" size="lg" className="flex-1" variant={hasShelves ? 'secondary' : 'primary'}>
+              Use this place
+            </Button>
+          </div>
+        </form>
+      </Sheet>
+      <ShelfPicker
+        open={open && picking}
+        current={shelfId}
+        onClose={() => setPicking(false)}
+        onPick={(shelf) => {
+          setPicking(false)
+          onClose({ kind: 'shelf', id: shelf.id })
         }}
-      >
-        <p className="text-[15px] text-ink-muted">Books you add while shelf mode is on are filed here, so you can find them later.</p>
-        <LocationField value={value} onChange={setValue} autoFocus />
-        <div className="flex gap-2">
-          <Button variant="secondary" size="lg" className="flex-1" onClick={() => onClose('')}>
-            No place
-          </Button>
-          <Button type="submit" size="lg" className="flex-1">
-            Done
-          </Button>
-        </div>
-      </form>
-    </Sheet>
+      />
+    </>
   )
 }

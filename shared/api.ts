@@ -96,6 +96,8 @@ export interface Copy {
   loan: CopyLoan | null
   /** Where it lives at home, e.g. "Living room · shelf 2". */
   location: string | null
+  /** The bookcase shelf it stands on, if it's been put on one (location then names it). */
+  shelfId: string | null
   /** Signed, a first edition, sentimental…: null for an ordinary copy. */
   special: SpecialCopy | null
 }
@@ -583,6 +585,53 @@ export interface LocationsResponse {
   locations: { name: string; count: number }[]
   /** Copies with no place recorded. */
   unplaced: number
+}
+
+// ─── Bookshelves ─────────────────────────────────────────────────────────────────
+
+/** Room and bookcase names are kept short so a shelf's full label fits a place (80 characters). */
+export const SHELF_NAME_MAX = 30
+
+/** One copy standing on a shelf, drawn as a spine: `copies` holds just that copy. */
+export interface ShelvedBook extends LibraryBook {
+  copyId: string
+}
+
+export interface ShelfRow {
+  id: string
+  /** 1 is the top shelf. */
+  number: number
+  /** "Living room · Tall bookcase · Shelf 2": also the copies' place. */
+  label: string
+  books: ShelvedBook[]
+}
+
+export interface Bookcase {
+  id: string
+  roomId: string
+  name: string
+  shelves: ShelfRow[]
+}
+
+export interface Room {
+  id: string
+  name: string
+  bookcases: Bookcase[]
+}
+
+export interface ShelvesResponse {
+  rooms: Room[]
+  /** Places typed as text and not yet turned into shelves, with how many copies. */
+  places: { name: string; count: number }[]
+  /** Copies on no shelf (whether or not they have a typed place). */
+  unshelved: number
+}
+
+/** A shelf as the shelf picker shows it. */
+export interface ShelfChoice {
+  id: string
+  label: string
+  count: number
 }
 
 // ─── More like this ──────────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { useCountries, useLoans, useStats, useTags } from '../api/queries'
+import { useCountries, useLoans, useShelves, useStats, useTags } from '../api/queries'
 import { useAuth, useMe } from '../auth/AuthProvider'
 import { ConfirmSheet, Spinner } from '../components/ui'
 import { ChevronRightIcon, ShareIcon } from '../components/icons'
@@ -22,6 +22,8 @@ export function SettingsScreen() {
   const lent = loans.data?.active.length ?? 0
   const tags = useTags()
   const tagCount = tags.data?.tags.length ?? null
+  const shelves = useShelves()
+  const bookcases = shelves.data ? shelves.data.rooms.reduce((n, r) => n + r.bookcases.length, 0) : null
   const world = useCountries('me', 'authors')
   const countries = world.data?.countries.length ?? null
 
@@ -70,6 +72,11 @@ export function SettingsScreen() {
       <Group title="Reading tools">
         <LinkRow to="/dna" label="Literary DNA" detail={others.length ? `Your tastes, and ${others.map((m) => m.displayName).join(' and ')}’s` : 'Your tastes'} />
         <LinkRow to="/world" label="Around the world" detail={countries === null ? null : plural(countries, 'country', 'countries')} />
+        <LinkRow
+          to="/shelves"
+          label="Bookshelves"
+          detail={bookcases === null ? null : bookcases ? plural(bookcases, 'bookcase') : shelves.data!.places.length ? 'Turn your places into shelves' : 'Build your rooms and shelves'}
+        />
         <LinkRow to="/tags" label="Collections" detail={tagCount === null ? null : plural(tagCount, 'tag')} />
         <LinkRow
           to="/lent"

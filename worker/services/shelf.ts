@@ -8,6 +8,7 @@ import { getCopy, householdPlace } from '../db/library'
 import { effective, PAGES_SQL } from '../db/editions'
 import { notFound } from '../lib/http'
 import { getBookDetail } from './library'
+import { matchPlaceToShelf } from './bookshelves'
 
 
 /** Anyone in the household can say where a copy is, whoever owns it. A place
@@ -17,6 +18,8 @@ export async function setCopyLocation(env: Env, user: SessionUser, copyId: strin
   if (!copy) throw notFound('That copy isn’t in your library.')
   const place = await householdPlace(env.DB, user.householdId, location)
   await env.DB.prepare('UPDATE library_items SET location = ?, updated_at = ? WHERE id = ?').bind(place, Date.now(), copyId).run()
+  // Typing a shelf's name puts it on that shelf; any other place takes it off its shelf.
+  await matchPlaceToShelf(env, user, copyId, place)
   return getBookDetail(env, user, copy.edition_id)
 }
 

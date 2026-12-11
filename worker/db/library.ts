@@ -22,6 +22,7 @@ interface CopyRow {
   lent_by_user_id?: string | null
   loan_note?: string | null
   location?: string | null
+  shelf_id?: string | null
   special_tags?: string | null
   special_note?: string | null
 }
@@ -38,6 +39,7 @@ const toCopy = (r: CopyRow): Copy => ({
   addedByUserId: r.added_by_user_id,
   addedAt: r.added_at,
   location: r.location ?? null,
+  shelfId: r.shelf_id ?? null,
   special: toSpecial(r.special_tags ?? null, r.special_note ?? null),
   loan: r.loan_id ? { id: r.loan_id, borrower: r.borrower!, lentAt: r.lent_at!, lentByUserId: r.lent_by_user_id ?? null, note: r.loan_note ?? null } : null,
 })
@@ -45,7 +47,7 @@ const toCopy = (r: CopyRow): Copy => ({
 export async function listCopies(db: D1Database, householdId: string, editionId: string): Promise<Copy[]> {
   const { results } = await db
     .prepare(
-      `SELECT li.id, li.owner_user_id, li.added_by_user_id, li.added_at, li.location, li.special_tags, li.special_note,
+      `SELECT li.id, li.owner_user_id, li.added_by_user_id, li.added_at, li.location, li.shelf_id, li.special_tags, li.special_note,
          l.id AS loan_id, l.borrower, l.lent_at, l.lent_by_user_id, l.note AS loan_note
        FROM library_items li
        LEFT JOIN loans l ON l.copy_id = li.id AND l.returned_at IS NULL

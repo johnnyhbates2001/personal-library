@@ -1,3 +1,4 @@
+import { matchPlaceToShelf } from './bookshelves'
 import type {
   AddToLibraryResponse,
   BookDetail,
@@ -150,6 +151,7 @@ export async function addToLibrary(
     if (isUniqueViolation(error)) throw conflict('This book is already in your library.')
     throw error
   }
+  if (place) await matchPlaceToShelf(env, user, copyId, place)
 
   const book = await getBookDetail(env, user, editionId)
   return { copy: book.copies.find((c) => c.id === copyId)!, book }

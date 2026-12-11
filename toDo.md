@@ -36,12 +36,7 @@ want to do myself.
 
 ## Features
 
-- **Virtual bookshelf designer**
-    - Rooms, then bookcases in each room, then individual shelves
-    - Arrange books in the order they really stand
-    - See a picture of the real collection
-    - *Already in Folio:* each copy can have a free-text place ("Living room · shelf 2"),
-      with a Where filter in the Library (v1.5).
+*Nothing here right now.*
 
 ## Enhancements
 
@@ -52,6 +47,11 @@ want to do myself.
 ## Done
 
 *Move ideas here when they ship: version, then a line on what was built.*
+
+- **v1.12:** Virtual bookshelf designer: You → Bookshelves with rooms, bookcases and
+  numbered shelves drawn as spines in their real order. Arrange a shelf by hand (move
+  along, to another shelf, add from the library), scan a shelf left to right, put a
+  copy on a shelf from its page, and turn typed places into shelves in one tap.
 
 - **v1.11:** Literary DNA: You → Literary DNA, a profile of your tastes (themes,
   length, age, fiction or not, ratings, author loyalty, countries, a few traits) and a

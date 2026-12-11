@@ -20,6 +20,7 @@ import type {
   LendRequest,
   LoansResponse,
   SeriesResponse,
+  ShelvesResponse,
   StatsResponse,
   LookupResponse,
   ManualBookRequest,
@@ -57,6 +58,7 @@ export const keys = {
   locations: ['locations'] as const,
   countries: (scope: string, basis: CountryBasis) => ['countries', scope, basis] as const,
   tags: ['tags'] as const,
+  shelves: ['shelves'] as const,
   tag: (name: string) => ['tags', name.toLowerCase()] as const,
 }
 
@@ -110,6 +112,7 @@ function invalidateBooks(qc: QueryClient, editionId?: string) {
   void qc.invalidateQueries({ queryKey: ['stats'] })
   void qc.invalidateQueries({ queryKey: ['dna'] })
   void qc.invalidateQueries({ queryKey: keys.loans })
+  void qc.invalidateQueries({ queryKey: keys.shelves })
 }
 
 export function useSetStatus(editionId: string, myId: string) {
@@ -626,6 +629,7 @@ export function useSetLocation(editionId: string) {
       qc.setQueryData(keys.book(editionId), book)
       void qc.invalidateQueries({ queryKey: keys.library })
       void qc.invalidateQueries({ queryKey: keys.locations })
+      void qc.invalidateQueries({ queryKey: keys.shelves })
     },
   })
 }
@@ -707,4 +711,118 @@ export function useCountries(scope: string, basis: CountryBasis) {
 
 export function useDna() {
   return useQuery({ queryKey: ['dna'] as const, queryFn: () => api.get<DnaResponse>('/dna') })
+}
+
+// ─── Bookshelves ─────────────────────────────────────────────────────────────────
+
+export function useShelves() {
+  return useQuery({ queryKey: keys.shelves, queryFn: () => api.get<ShelvesResponse>('/shelves') })
+}
+
+/** After shelves change, places everywhere else change with them. */
+function invalidateShelves(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: keys.shelves })
+  void qc.invalidateQueries({ queryKey: keys.library })
+  void qc.invalidateQueries({ queryKey: keys.locations })
+  void qc.invalidateQueries({ queryKey: ['book'] })
+}
+
+export type ShelfChange =
+  | { kind: 'create-room'; name: string }
+  | { kind: 'rename-room'; roomId: string; name: string }
+  | { kind: 'delete-room'; roomId: string }
+  | { kind: 'create-bookcase'; roomId: string; name: string; shelves: number }
+  | { kind: 'update-bookcase'; bookcaseId: string; name?: string; roomId?: string }
+  | { kind: 'delete-bookcase'; bookcaseId: string }
+  | { kind: 'add-shelf'; bookcaseId: string }
+  | { kind: 'delete-shelf'; shelfId: string }
+  | { kind: 'convert-place'; place: string; shelfId: string | null }
+
+/** Rooms, bookcases and shelves: one mutation for all their edits. Returns the new id, if any. */
+export function useEditShelves() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (change: ShelfChange): Promise<string | null> => {
+      switch (change.kind) {
+        case 'create-room':
+          return (await api.post<{ id: string }>('/shelves/rooms', { name: change.name })).id
+        case 'rename-room':
+          await api.patch(`/shelves/rooms/${change.roomId}`, { name: change.name })
+          return null
+        case 'delete-room':
+          await api.delete(`/shelves/rooms/${change.roomId}`)
+          return null
+        case 'create-bookcase':
+          return (await api.post<{ id: string }>('/shelves/bookcases', { roomId: change.roomId, name: change.name, shelves: change.shelves })).id
+        case 'update-bookcase':
+          await api.patch(`/shelves/bookcases/${change.bookcaseId}`, { name: change.name, roomId: change.roomId })
+          return null
+        case 'delete-bookcase':
+          await api.delete(`/shelves/bookcases/${change.bookcaseId}`)
+          return null
+        case 'add-shelf':
+          return (await api.post<{ id: string }>(`/shelves/bookcases/${change.bookcaseId}/shelves`, {})).id
+        case 'delete-shelf':
+          await api.delete(`/shelves/${change.shelfId}`)
+          return null
+        case 'convert-place':
+          return (await api.post<{ shelfId: string }>('/shelves/convert', { place: change.place, shelfId: change.shelfId })).shelfId
+      }
+    },
+    onSettled: () => invalidateShelves(qc),
+  })
+}
+
+/**
+ * Everything on one shelf, left to right. Shown at once (optimistically): books
+ * listed move here from wherever they were, and books left out come off it.
+ */
+export function useSetShelfBooks(shelfId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (copyIds: string[]) => api.put(`/shelves/${shelfId}/books`, { copyIds }),
+    onMutate: async (copyIds) => {
+      await qc.cancelQueries({ queryKey: keys.shelves })
+      const previous = qc.getQueryData<ShelvesResponse>(keys.shelves)
+      if (previous) {
+        const shelves = previous.rooms.flatMap((r) => r.bookcases.flatMap((b) => b.shelves))
+        const byCopy = new Map(shelves.flatMap((s) => s.books.map((b) => [b.copyId, b] as const)))
+        const books = copyIds.map((id) => byCopy.get(id)).filter((b) => b !== undefined)
+        const moved = new Set(copyIds)
+        qc.setQueryData<ShelvesResponse>(keys.shelves, {
+          ...previous,
+          rooms: previous.rooms.map((r) => ({
+            ...r,
+            bookcases: r.bookcases.map((b) => ({
+              ...b,
+              shelves: b.shelves.map((s) => (s.id === shelfId ? { ...s, books } : { ...s, books: s.books.filter((x) => !moved.has(x.copyId)) })),
+            })),
+          })),
+        })
+      }
+      return { previous }
+    },
+    onError: (_e, _ids, context) => {
+      if (context?.previous) qc.setQueryData(keys.shelves, context.previous)
+    },
+    onSettled: () => invalidateShelves(qc),
+  })
+}
+
+/** One copy to the end of a shelf, or off its shelf (null). */
+export function useShelveCopy() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ copyId, shelfId }: { copyId: string; shelfId: string | null }) => api.put(`/library/copies/${copyId}/shelf`, { shelfId }),
+    onSettled: () => invalidateShelves(qc),
+  })
+}
+
+/** Scanning a shelf: the household's copy of this book goes on the end. */
+export function useAppendToShelf() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ shelfId, editionId }: { shelfId: string; editionId: string }) => api.post<{ copyId: string; label: string }>(`/shelves/${shelfId}/books`, { editionId }),
+    onSettled: () => invalidateShelves(qc),
+  })
 }

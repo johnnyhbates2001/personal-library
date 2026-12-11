@@ -81,6 +81,20 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   Library has a **Where** filter (including *No place set*), and search matches
   places too. In the scanner's shelf mode, say which shelf you're scanning and every
   book you add is filed there. A lent copy shows who has it instead.
+- **Bookshelves.** **You → Bookshelves** is your home as it really is: rooms, the
+  bookcases in each, and their shelves (numbered from the top), drawn as spines in the
+  order the books stand. Either of you can build and arrange them. On a shelf,
+  **Arrange** lists its books from the left end: move them along, to either end, onto
+  another shelf or off it, or **Add books** from the library. **Scan shelf** opens the
+  scanner on that shelf: scan from left to right and books you own go onto the end in
+  that order (scan a shelf again to put it back in order); new books go on as you add
+  them. A book's page can put a copy on any shelf. A shelved copy's place is the
+  shelf's name ("Living room · Tall oak · Shelf 2"), so the Where filter, search and
+  Pick work as before, and renaming a room or bookcase renames the place. Places typed
+  before you had bookcases are listed under *Places you've typed*: **Make it a shelf**
+  turns one into a room with a one-shelf bookcase (rename it later), or move its books
+  onto a shelf you've built. Taking away a room, bookcase or shelf keeps the books, with
+  no place.
 - **Pick our next read.** From Up Next, the pick screen chooses a random book from the shelf that
   you haven't read or started, or that neither of you has. You can narrow it by length
   (short is under 250 pages, long over 450) and by place. It skips copies that are lent
@@ -399,6 +413,8 @@ Safari:
 - [ ] Scanning a book on your own or your housemate's wishlist says so.
 - [ ] **Shelf mode** on: three books scanned in a row are added one after another, and
       the counter goes up.
+- [ ] **Scan shelf** from a shelf's Arrange page: books you own go straight onto the
+      end of the shelf in the order scanned ("On the shelf"), without a sheet.
 - [ ] You feel a tap (iOS 18 and later) or hear a chime (if the sound setting is on)
       when a book is found. Note that iOS mutes web audio when the ring/silent switch
       is set to silent.
@@ -546,7 +562,7 @@ shared/            Types and ISBN logic used by both the app and the Worker
 worker/
   index.ts         Request routing, origin checks, security headers
   routes/          HTTP handlers (validation → service call → JSON)
-  services/        Business rules (library, sessions, Up Next, wishlist, catalogue, series, shelf, countries, stats, export)
+  services/        Business rules (library, sessions, Up Next, wishlist, catalogue, series, shelf, bookshelves, countries, stats, export)
   db/              SQL queries
   providers/       Open Library, Google Books and Wikidata clients and normalisation
   migrations/      D1 schema
@@ -587,5 +603,9 @@ public/            Icons, splash screens, _headers (CSP)
 - **Reading sessions** are one per book and day, so several sittings on one day add
   up to one session. A day you read but didn't move your page or log a session doesn't
   show.
+- **Bookshelves** aren't in the export as rooms and bookcases: each copy's place
+  carries the shelf's name, so nothing is lost, but an import doesn't rebuild the
+  bookcases. Room and bookcase names are up to 30 characters, so a shelf's name fits a
+  place.
 - **Offline changes** aren't queued. Without a connection, Folio shows a clear "you're
   offline" message.

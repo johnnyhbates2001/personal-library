@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { LibraryBook } from '../../shared/api'
 import { useMe } from '../auth/AuthProvider'
@@ -24,7 +24,10 @@ const RIBBON = 'polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)'
 
 export interface ShelfGroup {
   label: string | null
-  books: LibraryBook[]
+  /** Shown at the right of the label, e.g. a link to arrange the shelf. */
+  aside?: ReactNode
+  /** One spine per book; a shelved copy (with copyId) may share its edition with another. */
+  books: (LibraryBook & { copyId?: string })[]
 }
 
 /**
@@ -33,29 +36,36 @@ export interface ShelfGroup {
  * top and the author's surname at the foot, standing on dark wooden planks. Rows wrap
  * like a bookcase, under a small label for each group when there are groups.
  */
-export function Shelf({ groups, showOwners }: { groups: ShelfGroup[]; showOwners: boolean }) {
+export function Shelf({ groups, showOwners, showKey = true }: { groups: ShelfGroup[]; showOwners: boolean; showKey?: boolean }) {
   // Where each group starts in the shelf as a whole, so the rise is staggered across groups.
   const starts = groups.map((_, g) => groups.slice(0, g).reduce((n, x) => n + x.books.length, 0))
   return (
     <div className="px-4">
       {groups.map((group, g) => (
         <section key={`${group.label ?? ''}-${g}`} className={g ? 'pt-6' : 'pt-2'} aria-label={group.label ?? undefined}>
-          {group.label && <p className="eyebrow mb-1 px-1">{group.label}</p>}
+          {(group.label || group.aside) && (
+            <div className="mb-1 flex min-h-6 items-center justify-between gap-3 px-1">
+              <p className="eyebrow min-w-0 truncate">{group.label}</p>
+              {group.aside}
+            </div>
+          )}
           <ul
             className="flex flex-wrap items-end px-1"
             style={{
               // One plank per row, with a lit top edge and a shadow beneath.
               backgroundImage: `linear-gradient(to bottom, transparent ${ROW - PLANK - SHADOW}px, color-mix(in srgb, var(--plank) 70%, white) ${ROW - PLANK - SHADOW}px, var(--plank) ${ROW - PLANK - SHADOW + 1}px, var(--plank) ${ROW - SHADOW}px, rgb(0 0 0 / 0.4) ${ROW - SHADOW}px, transparent ${ROW}px)`,
               backgroundSize: `100% ${ROW}px`,
+              // An empty shelf is still a plank.
+              minHeight: ROW,
             }}
           >
             {group.books.map((book, i) => (
-              <Spine key={book.editionId} book={book} showOwners={showOwners} delay={starts[g]! + i < STAGGER ? (starts[g]! + i) * 28 : 0} />
+              <Spine key={book.copyId ?? book.editionId} book={book} showOwners={showOwners} delay={starts[g]! + i < STAGGER ? (starts[g]! + i) * 28 : 0} />
             ))}
           </ul>
         </section>
       ))}
-      <ShelfKey />
+      {showKey && <ShelfKey />}
     </div>
   )
 }
