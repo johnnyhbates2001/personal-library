@@ -39,7 +39,7 @@ export const handleListLibrary = withAuth(async ({ env, ctx, url, user }) => {
     search: (p.get('q') ?? '').trim().slice(0, 200),
     owner,
     status: oneOf<StatusFilter>(p.get('status') ?? 'all', 'status', ['all', ...READING_STATUSES, ...HOUSEHOLD_STATUS_FILTERS]),
-    sort: oneOf<LibrarySort>(p.get('sort') ?? 'added', 'sort', ['added', 'title', 'author', 'series', 'rating', 'year']),
+    sort: oneOf<LibrarySort>(p.get('sort') ?? 'author', 'sort', ['added', 'title', 'author', 'series', 'rating', 'year']),
     location: p.get('location')?.trim().slice(0, 80) || null,
     special: p.get('special') === '1',
     tag: p.get('tag')?.replace(/\s+/g, ' ').trim().slice(0, 40) || null,

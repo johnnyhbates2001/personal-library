@@ -6,14 +6,15 @@ import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
 import { Shelf, type ShelfGroup } from '../components/Shelf'
+import { RoomsView } from '../components/RoomsView'
 import { BulkBar } from '../components/BulkEdit'
 import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
-import { CheckIcon, ChevronDownIcon, CloseIcon, GridIcon, PinIcon, PlusIcon, RosetteIcon, ScanIcon, SearchIcon, ShelfIcon, SparkleIcon, TagIcon } from '../components/icons'
+import { CheckIcon, ChevronDownIcon, CloseIcon, GridIcon, HouseIcon, PinIcon, PlusIcon, RosetteIcon, ScanIcon, SearchIcon, ShelfIcon, SparkleIcon, TagIcon } from '../components/icons'
 
 const SORT_LABEL: Record<LibrarySort, string> = {
-  added: 'Recently added',
-  title: 'Title',
   author: 'Author',
+  title: 'Title',
+  added: 'Recently added',
   series: 'Series',
   rating: 'My rating',
   year: 'Year published',
@@ -26,14 +27,15 @@ function sortNote(sort: LibrarySort, book: LibraryBook): string | null {
   return null
 }
 
-type LibraryView = 'grid' | 'shelf'
+type LibraryView = 'grid' | 'shelf' | 'rooms'
 const VIEW_KEY = 'folio-library-view'
 
-/** Spines or covers: remembered on this phone. The shelf comes first. */
+/** Covers, spines, or the rooms at home: remembered on this phone. The shelf comes first. */
 function useLibraryView(): [LibraryView, (view: LibraryView) => void] {
   const [view, setView] = useState<LibraryView>(() => {
     try {
-      return localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'shelf'
+      const saved = localStorage.getItem(VIEW_KEY)
+      return saved === 'grid' || saved === 'rooms' ? saved : 'shelf'
     } catch {
       return 'shelf'
     }
@@ -49,21 +51,6 @@ function useLibraryView(): [LibraryView, (view: LibraryView) => void] {
       }
     },
   ]
-}
-
-const MONTH = new Intl.DateTimeFormat(undefined, { month: 'long' })
-const MONTH_YEAR = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
-
-/** Recently added, shelved by when: this week, earlier this month, then month by month. */
-function groupByAdded(books: LibraryBook[], now = new Date()): ShelfGroup[] {
-  const weekAgo = now.getTime() - 7 * 86_400_000
-  const labelFor = (at: number) => {
-    const d = new Date(at)
-    if (at >= weekAgo) return 'Added this week'
-    if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()) return `Earlier in ${MONTH.format(d)}`
-    return d.getFullYear() === now.getFullYear() ? MONTH.format(d) : MONTH_YEAR.format(d)
-  }
-  return groupBy(books, (b) => labelFor(b.addedAt))
 }
 
 /** Consecutive books with the same label share a shelf. */
@@ -102,7 +89,7 @@ export function LibraryScreen() {
     q: deferredSearch,
     owner: (params.get('owner') as OwnerFilter) || 'all',
     status: (params.get('status') as StatusFilter) || 'all',
-    sort: (params.get('sort') as LibrarySort) || 'added',
+    sort: (params.get('sort') as LibrarySort) || 'author',
     location: params.get('where') || null,
     special: params.get('special') === '1',
     tag: params.get('tag') || null,
@@ -141,10 +128,15 @@ export function LibraryScreen() {
     return () => observer.disconnect()
   }, [query])
 
+  // The rooms view places every matching book, so it needs the whole list, not a page.
+  useEffect(() => {
+    if (view === 'rooms' && query.hasNextPage && !query.isFetchingNextPage && !query.isError) void query.fetchNextPage()
+  }, [view, query])
+
   const count = query.isPending ? '' : total === 1 ? '1 book' : `${total.toLocaleString()} books`
   const showOwners = others.length > 0 && filters.owner === 'all'
   const groups: ShelfGroup[] =
-    filters.sort === 'added' ? groupByAdded(books) : filters.sort === 'series' ? groupBy(books, (b) => b.series ?? 'Not in a series') : [{ label: null, books }]
+    filters.sort === 'series' ? groupBy(books, (b) => b.series ?? 'Not in a series') : [{ label: null, books }]
   const eyebrow = others.length ? `${household.name} · ${household.members.map((m) => m.displayName).join(' & ')}` : household.name
 
   return (
@@ -272,6 +264,7 @@ export function LibraryScreen() {
             [
               ['grid', 'Covers', <GridIcon key="g" />],
               ['shelf', 'Shelf', <ShelfIcon key="s" />],
+              ['rooms', 'Rooms', <HouseIcon key="r" />],
             ] as const
           ).map(([value, label, icon]) => (
             <button
@@ -308,8 +301,10 @@ export function LibraryScreen() {
           </BookGrid>
         ) : filters.sort === 'series' && view === 'grid' ? (
           <SeriesGroups books={books} showOwners={showOwners} />
+        ) : view === 'rooms' ? (
+          <RoomsView books={books} filtered={filtered} />
         ) : view === 'shelf' ? (
-          <Shelf groups={groups} showOwners={showOwners} />
+          <Shelf groups={groups} />
         ) : (
           <BookGrid>
             {books.map((book, i) => (
@@ -388,7 +383,7 @@ export function LibraryScreen() {
                 type="button"
                 className="tap flex min-h-13 w-full items-center justify-between border-b border-line py-3 text-left text-[16px] last:border-0"
                 onClick={() => {
-                  setParam('sort', sort, 'added')
+                  setParam('sort', sort, 'author')
                   setSortOpen(false)
                 }}
               >

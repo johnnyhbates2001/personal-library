@@ -162,12 +162,14 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   Library** on its page. Choosing the match links it to that work, so it gets its
   series, subjects, "More like this", author pages and a typical page count. Only gaps
   (cover, description) are filled; what you typed stays.
-- **Sorting.** The Library sorts by recently added, title, author, series, your own
+- **Sorting.** The Library sorts by author (the default), title, recently added, series, your own
   rating, or year first published. The year is the household's corrected date if
   there is one, else Open Library's first publication year for the book, else the
   edition's date, so a 1991 reprint of Pride and Prejudice sorts under 1813.
-- **Shelf view.** The library opens on a bookshelf of spines (grouped by when books
-  were added, or by series) and can switch to covers. A spine's
+- **Shelf view.** The library opens on a bookshelf of spines (grouped by series when
+  sorted by series) and can switch to covers, or to **Rooms**: your own rooms,
+  bookcases and shelves with the books where they stand, then the books on no shelf
+  yet. Search and filters work there too, to find where a book is. A spine's
   thickness follows the page count and its colour comes from the cover (darkened
   where needed so the lettering stays readable). The title runs from the top and the
   author's surname sits at the foot. The choice of view is remembered on each phone.

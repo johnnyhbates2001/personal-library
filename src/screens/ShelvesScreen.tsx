@@ -355,7 +355,6 @@ function useBookcase(bookcaseId: string) {
 /** A bookcase as it stands: every shelf, top to bottom, spines left to right. */
 export function BookcaseScreen() {
   const { bookcaseId = '' } = useParams()
-  const { others } = useMe()
   const { shelves, found } = useBookcase(bookcaseId)
   const { run, busy } = useShelfEdit()
   const [editing, setEditing] = useState(false)
@@ -395,7 +394,6 @@ export function BookcaseScreen() {
       {bookcase.shelves.length > 0 && (
         <div className="pt-3">
           <Shelf
-            showOwners={others.length > 0}
             groups={bookcase.shelves.map((shelf) => ({
               label: `Shelf ${shelf.number}${shelf.books.length ? ` · ${plural(shelf.books.length, 'book')}` : ' · empty'}`,
               aside: (

@@ -380,14 +380,18 @@ sign-in is rare. On iPhone the Home Screen app keeps its own sign-in separate fr
     first-published year (or "Year unknown"; BC years shown as "BC") when sorted by year.
 - Books load progressively as the user scrolls (pages of 60).
 
-**Two representations** of the collection, switchable, the choice **remembered on this device**:
+**Three representations** of the collection, switchable, the choice **remembered on this device**:
 1. **Covers**: books as covers.
 2. **Shelf**: books as **spines standing on a shelf**. This is a loved feature and must be kept
    in some form. Data it encodes: spine **thickness reflects page count**; spine **colour comes
    from the cover image** (adjusted so text stays legible), or a stable fallback derived from the
    title; spine text is the **title** and the **author's surname**; currently-reading books are
-   marked; owner markers when relevant; a book whose copies are **all lent out** is visibly
+   marked (owners aren't marked on spines: it looks cleaner; covers show them); a book whose copies are **all lent out** is visibly
    absent or faded. The visual metaphor is the designer's to reinterpret.
+3. **Rooms**: the household's own rooms, bookcases and shelves (see Bookshelves), each shelf's
+   spines in the order they stand, then books **not on a shelf yet**, grouped by typed place.
+   Search and filters leave only the matching books (and the shelves that hold them), so it
+   answers "where is it?". Sort only orders the books not on a shelf.
 
 **Search.** One free-text search matching **title, author, ISBN, place and tag**. Results update
 as the user types (lightly debounced). Clearing is one action.
@@ -402,8 +406,8 @@ as the user types (lightly debounced). Clearing is one action.
 | Where | Anywhere · each place used (with copy counts, most used first) · "No place set" (with count) | Only when places exist |
 | Tag | Any · each tag (with book counts) · link to browse all collections | Only when tags exist |
 
-**Sort** (one at a time): **Recently added** (default) · **Title** (ignoring leading "The", "A",
-"An") · **Author** · **Series** · **My rating** · **Year published**.
+**Sort** (one at a time): **Author** (default) · **Title** (ignoring leading "The", "A",
+"An") · **Recently added** (newest first, in one run, not split by month) · **Series** · **My rating** · **Year published**.
 - "Year published" uses the household's corrected date if any, else Open Library's first
   publication year for the work, else the edition's date (so a 1991 reprint of *Pride and
   Prejudice* sorts under 1813).

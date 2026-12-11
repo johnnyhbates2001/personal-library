@@ -272,3 +272,11 @@ export const ExternalIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M7 17 17 7M9 7h8v8" />
   </Icon>
 )
+
+/** A house: the rooms your books live in. */
+export const HouseIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M3.5 10.5 12 4l8.5 6.5M5.5 9v10.5h13V9" />
+    <path d="M10 19.5v-5h4v5" />
+  </Icon>
+)

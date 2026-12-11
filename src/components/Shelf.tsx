@@ -5,7 +5,6 @@ import { useMe } from '../auth/AuthProvider'
 import { CLOTH, hash } from '../lib/cloth'
 import { layoutSpine, spineHeight, spineWidth, surname } from '../lib/spine'
 import { useSpineColour } from '../lib/useSpineColour'
-import { OwnerDot } from './BookGrid'
 
 /** Every row is this tall: spines stand on a plank near the bottom of each. */
 const ROW = 216
@@ -14,7 +13,7 @@ const PLANK = 10
 const SHADOW = 12
 /** Where the title starts, below the head band. */
 const HEAD = 14
-/** Owner dots sit this far above the plank, on one line across the shelf. */
+/** The author's surname sits this far above the foot of the spine. */
 const FOOT = 8
 /** Only the first spines rise in turn; later pages arrive at once. */
 const STAGGER = 40
@@ -36,7 +35,7 @@ export interface ShelfGroup {
  * top and the author's surname at the foot, standing on dark wooden planks. Rows wrap
  * like a bookcase, under a small label for each group when there are groups.
  */
-export function Shelf({ groups, showOwners, showKey = true }: { groups: ShelfGroup[]; showOwners: boolean; showKey?: boolean }) {
+export function Shelf({ groups, showKey = true }: { groups: ShelfGroup[]; showKey?: boolean }) {
   // Where each group starts in the shelf as a whole, so the rise is staggered across groups.
   const starts = groups.map((_, g) => groups.slice(0, g).reduce((n, x) => n + x.books.length, 0))
   return (
@@ -60,7 +59,7 @@ export function Shelf({ groups, showOwners, showKey = true }: { groups: ShelfGro
             }}
           >
             {group.books.map((book, i) => (
-              <Spine key={book.copyId ?? book.editionId} book={book} showOwners={showOwners} delay={starts[g]! + i < STAGGER ? (starts[g]! + i) * 28 : 0} />
+              <Spine key={book.copyId ?? book.editionId} book={book} delay={starts[g]! + i < STAGGER ? (starts[g]! + i) * 28 : 0} />
             ))}
           </ul>
         </section>
@@ -71,7 +70,7 @@ export function Shelf({ groups, showOwners, showKey = true }: { groups: ShelfGro
 }
 
 /** What the marks on the spines mean. */
-function ShelfKey() {
+export function ShelfKey() {
   return (
     <p className="mt-5 flex flex-wrap gap-x-4 gap-y-2 px-1 text-[12px] text-ink-muted">
       <span className="flex items-center gap-1.5">
@@ -90,7 +89,7 @@ function ShelfKey() {
   )
 }
 
-const Spine = memo(function Spine({ book, showOwners, delay }: { book: LibraryBook; showOwners: boolean; delay: number }) {
+const Spine = memo(function Spine({ book, delay }: { book: LibraryBook; delay: number }) {
   const { me } = useMe()
   const h = hash(book.title)
   const [clothFallback, foilFallback] = CLOTH[h % CLOTH.length]!
@@ -100,10 +99,7 @@ const Spine = memo(function Spine({ book, showOwners, delay }: { book: LibraryBo
 
   const width = spineWidth(book.pageCount)
   const height = spineHeight(h)
-  const dots = showOwners && width >= 22 ? book.copies.length : 0
-  // Room at the foot: the owner dots (18px, overlapping by 6), then the surname.
-  const dotsHeight = dots ? 18 + (dots - 1) * 12 : 0
-  const nameBottom = FOOT + dotsHeight + (dots ? 6 : 0)
+  const nameBottom = FOOT
   const name = width >= 26 ? surname(book.authors) : null
   const special = book.copies.some((c) => c.special)
   // A special copy's gilt bands sit at the head, so its title starts below them.
@@ -160,13 +156,6 @@ const Spine = memo(function Spine({ book, showOwners, delay }: { book: LibraryBo
         )}
         {myStatus === 'reading' && (
           <span className="absolute -top-px left-1/2 -ml-1 h-[18px] w-2 bg-accent" style={{ clipPath: RIBBON }} aria-hidden="true" />
-        )}
-        {dots > 0 && (
-          <span className="absolute left-1/2 flex -translate-x-1/2 flex-col -space-y-1.5" style={{ bottom: FOOT }} aria-hidden="true">
-            {book.copies.map((c) => (
-              <OwnerDot key={c.id} userId={c.ownerUserId} />
-            ))}
-          </span>
         )}
       </Link>
     </li>
