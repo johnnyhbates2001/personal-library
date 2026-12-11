@@ -40,14 +40,16 @@ export const BookTile = memo(function BookTile({
       <Link to={`/book/${book.editionId}`} className="group block transition-transform duration-300 active:scale-[0.96]" aria-label={`${book.title}${book.authors ? ` by ${book.authors}` : ''}`}>
         <div className="relative">
           <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
-          {myStatus === 'reading' && (
-            <span className="absolute top-1.5 left-1.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-accent-ink uppercase">
-              Reading
+          {(myStatus === 'reading' || myStatus === 'paused') && (
+            <span
+              className={`absolute top-1.5 left-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase ${myStatus === 'reading' ? 'bg-accent text-accent-ink' : 'bg-paper/90 text-ink-soft'}`}
+            >
+              {myStatus === 'reading' ? 'Reading' : 'Paused'}
             </span>
           )}
           {special && (
             <span
-              className={`absolute left-1.5 flex size-5 items-center justify-center rounded-full bg-brass text-paper ${myStatus === 'reading' ? 'top-7' : 'top-1.5'}`}
+              className={`absolute left-1.5 flex size-5 items-center justify-center rounded-full bg-brass text-paper ${myStatus === 'reading' || myStatus === 'paused' ? 'top-7' : 'top-1.5'}`}
               title="A special copy"
             >
               <RosetteIcon className="size-3.5" strokeWidth={2.2} />

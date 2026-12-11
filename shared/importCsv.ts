@@ -5,7 +5,7 @@
  */
 import { parseIsbn } from './isbn'
 
-export type ImportStatus = 'read' | 'reading' | 'to-read'
+export type ImportStatus = 'read' | 'reading' | 'to-read' | 'paused' | 'did_not_finish'
 
 export interface ImportBook {
   title: string
@@ -14,7 +14,7 @@ export interface ImportBook {
   status: ImportStatus
   /** 1–5 stars, or null. */
   rating: number | null
-  /** The day it was finished, YYYY-MM-DD. */
+  /** The day it was finished (or given up), YYYY-MM-DD. */
   finishedAt: string | null
   /** Marked as owned in the other app. */
   owned: boolean
@@ -31,7 +31,7 @@ export type ImportSource = 'goodreads' | 'storygraph'
 export interface ParsedImport {
   source: ImportSource
   books: ImportBook[]
-  /** Rows left out: did-not-finish, paused or custom shelves, or no title. */
+  /** Rows left out: custom shelves, or no title. */
   skipped: number
 }
 
@@ -124,8 +124,24 @@ function joinNames(...lists: (string | undefined)[]): string | null {
   return names.length ? [...new Set(names)].slice(0, 6).join(', ') : null
 }
 
-const GOODREADS_STATUS: Record<string, ImportStatus> = { read: 'read', 'currently-reading': 'reading', 'to-read': 'to-read' }
-const STORYGRAPH_STATUS: Record<string, ImportStatus> = { read: 'read', 'currently-reading': 'reading', 'to-read': 'to-read' }
+// Goodreads has no did-not-finish shelf of its own, so the usual names people give one count.
+const GOODREADS_STATUS: Record<string, ImportStatus> = {
+  read: 'read',
+  'currently-reading': 'reading',
+  'to-read': 'to-read',
+  'did-not-finish': 'did_not_finish',
+  dnf: 'did_not_finish',
+  abandoned: 'did_not_finish',
+  paused: 'paused',
+  'on-hold': 'paused',
+}
+const STORYGRAPH_STATUS: Record<string, ImportStatus> = {
+  read: 'read',
+  'currently-reading': 'reading',
+  'to-read': 'to-read',
+  'did-not-finish': 'did_not_finish',
+  paused: 'paused',
+}
 
 export function parseImport(text: string): ParsedImport {
   const rows = parseCsv(text)
@@ -161,7 +177,7 @@ export function parseImport(text: string): ParsedImport {
         isbn13: isbnFrom(get('ISBN13'), get('ISBN')),
         status,
         rating: ratingFrom(get('My Rating')),
-        finishedAt: status === 'read' ? dateFrom(get('Date Read')) : null,
+        finishedAt: status === 'read' || status === 'did_not_finish' ? dateFrom(get('Date Read')) : null,
         owned: (numberFrom(get('Owned Copies'), 0, 1000) ?? 0) > 0,
         pageCount: numberFrom(get('Number of Pages'), 1, 50_000),
         publisher: clean(get('Publisher'))?.slice(0, 300) ?? null,
@@ -176,7 +192,7 @@ export function parseImport(text: string): ParsedImport {
         isbn13: isbnFrom(get('ISBN/UID')),
         status,
         rating: ratingFrom(get('Star Rating')),
-        finishedAt: status === 'read' ? dateFrom(get('Last Date Read')) : null,
+        finishedAt: status === 'read' || status === 'did_not_finish' ? dateFrom(get('Last Date Read')) : null,
         owned: /^(yes|true)$/i.test((get('Owned?') ?? '').trim()),
         pageCount: null,
         publisher: null,

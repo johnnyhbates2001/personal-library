@@ -9,7 +9,7 @@ import { OwnerDot } from '../components/BookGrid'
 import { surname } from '../lib/spine'
 import { ChevronRightIcon, ChevronUpIcon, DiceIcon, GripIcon, MinusIcon, UpNextIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
-import { STATUS_LABEL } from '../lib/format'
+import { STATUS_LABEL, timeSince } from '../lib/format'
 import { haptic } from '../lib/feedback'
 
 const ROW_HEIGHT = 86 // px, including the gap; rows are a fixed height so drag maths stays simple.
@@ -71,6 +71,33 @@ export function UpNextScreen() {
               <ReorderableList entries={mine} editing={editing} />
               <p className="mx-5 mt-3 text-[12px] text-ink-faint">{editing ? 'Move books up, or take them off the list.' : 'Hold and drag to reorder. Edit gives you buttons instead.'}</p>
             </>
+          )}
+          {(upNext.data?.paused.length ?? 0) > 0 && (
+            <section aria-labelledby="un-paused" className="mx-5 mt-[30px]">
+              <h2 id="un-paused" className="eyebrow mb-2.5">
+                Paused
+              </h2>
+              <ul className="overflow-hidden rounded-[20px] bg-surface">
+                {upNext.data!.paused.map((book, i) => (
+                  <li key={book.editionId} className={i ? 'border-t border-line' : ''}>
+                    <Link to={`/book/${book.editionId}`} className="tap flex items-center gap-3 px-3 py-2.5">
+                      <span className="w-10 shrink-0">
+                        <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="font-display block truncate text-[16px] leading-tight">{book.title}</span>
+                        <span className="mt-0.5 block truncate text-[13px] text-ink-muted">
+                          {book.progressPage ? `Page ${book.progressPage}${book.pageCount ? ` of ${book.pageCount}` : ''} · ` : ''}
+                          paused {timeSince(book.pausedAt) === 'today' ? 'today' : `${timeSince(book.pausedAt)} ago`}
+                        </span>
+                      </span>
+                      <ChevronRightIcon className="size-4 shrink-0 text-ink-faint" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2.5 text-[12px] text-ink-faint">Pick one up again from its page.</p>
+            </section>
           )}
           {upNext.data?.others.map(({ member, entries }) => (
             <section key={member.id} aria-labelledby={`un-${member.id}`} className="mx-5 mt-[30px]">

@@ -32,7 +32,7 @@ import { OwnerDot } from '../components/BookGrid'
 import { Button, Chip, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
 import { useSpineColour } from '../lib/useSpineColour'
 import { CLOTH, hash } from '../lib/cloth'
-import { BagIcon, CheckIcon, HandoffIcon, PencilIcon, PeopleIcon, PinIcon, RosetteIcon, PlusIcon, ShelfIcon, StarIcon, TrashIcon } from '../components/icons'
+import { BagIcon, CheckIcon, HandoffIcon, PencilIcon, PeopleIcon, PinIcon, RosetteIcon, PlusIcon, ShelfIcon, StarIcon, TrashIcon, ChevronRightIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { formatDate, languageName, STATUS_LABEL, timeSince } from '../lib/format'
 import { OwnerPicker } from '../components/OwnerPicker'
@@ -40,6 +40,7 @@ import { LocationField } from '../components/LocationField'
 import { ShelfPicker } from '../components/ShelfPicker'
 import { BuyLinks } from '../components/BuyLinks'
 import { ReadingSessions } from '../components/ReadingSessions'
+import { BookNotes } from '../components/BookNotes'
 
 export function BookScreen() {
   const { editionId = '' } = useParams()
@@ -79,7 +80,8 @@ function BookView({ book }: { book: BookDetail }) {
   const setStatus = useSetStatus(edition.id, me.id)
   const setRating = useSetRating(edition.id, me.id)
   const toggleUpNext = useToggleUpNext()
-  const [editing, setEditing] = useState(false)
+  // Opened from the tidy-up list (?edit=1): straight to the details form.
+  const [editing, setEditing] = useState(() => owned && new URLSearchParams(window.location.search).get('edit') === '1')
   const [managingCopies, setManagingCopies] = useState(false)
   const [removing, setRemoving] = useState<Copy | null>(null)
   // You can remove your own copies and shared ones, not your housemate's.
@@ -91,6 +93,8 @@ function BookView({ book }: { book: BookDetail }) {
     setStatus.mutate(status, {
       onSuccess: () => {
         if (status === 'read' && inMyUpNext) toast.show('Marked as read and taken off Up Next')
+        if (status === 'did_not_finish') toast.show(inMyUpNext ? 'Marked as not finished and taken off Up Next' : 'Marked as not finished')
+        if (status === 'paused') toast.show('Paused. It waits on Up Next.')
         if (leavesHistory(status)) {
           toast.show('Taken out of your reading history')
           navigate(-1)
@@ -121,7 +125,20 @@ function BookView({ book }: { book: BookDetail }) {
         </div>
         <h1 className="font-display anim-rise mt-7 text-[32px] leading-[1.08] font-[350] tracking-[-0.01em] text-balance">{edition.title}</h1>
         {edition.subtitle && <p className="font-display mt-1.5 text-[17px] text-ink-muted italic text-balance">{edition.subtitle}</p>}
-        {edition.authors && <p className="mt-2 text-[15px] text-ink-soft">{edition.authors}</p>}
+        {book.authorLinks.length > 0 ? (
+          <p className="mt-2 text-[15px] text-ink-soft">
+            {book.authorLinks.map((a, i) => (
+              <Fragment key={a.id}>
+                {i > 0 && ', '}
+                <Link to={`/author/${a.id}`} className="underline decoration-line-strong underline-offset-4">
+                  {a.name}
+                </Link>
+              </Fragment>
+            ))}
+          </p>
+        ) : (
+          edition.authors && <p className="mt-2 text-[15px] text-ink-soft">{edition.authors}</p>
+        )}
         {edition.series && (
           <a href="#series" className="font-display mt-1.5 min-h-6 text-[15px] text-accent italic">
             {edition.seriesNumber ? `Book ${edition.seriesNumber} of ` : 'Part of '}
@@ -149,6 +166,47 @@ function BookView({ book }: { book: BookDetail }) {
             <ProgressPanel book={book} page={mine?.progressPage ?? null} startedAt={mine?.startedAt ?? null} />
             <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={null} read={false} />
             <ReadingSessions book={book} reading />
+            <div className="mt-3 flex gap-2 border-t border-line pt-3">
+              <Button variant="secondary" size="sm" className="flex-1" disabled={setStatus.isPending} onClick={() => changeStatus('paused')}>
+                Pause for now
+              </Button>
+              <Button variant="secondary" size="sm" className="flex-1" disabled={setStatus.isPending} onClick={() => changeStatus('did_not_finish')}>
+                Didn’t finish
+              </Button>
+            </div>
+          </div>
+        )}
+        {myStatus === 'paused' && (
+          <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
+            <p className="font-display text-[20px]">Paused</p>
+            <p className="mt-1 text-[14px] text-ink-soft">
+              {mine?.progressPage ? `You stopped on page ${mine.progressPage}${book.edition.pageCount ? ` of ${book.edition.pageCount}` : ''}. ` : ''}
+              It waits under Paused on Up Next until you pick it up again.
+            </p>
+            <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={null} read={false} />
+            <div className="mt-3 flex gap-2">
+              <Button size="sm" className="flex-1" busy={setStatus.isPending} onClick={() => changeStatus('reading')}>
+                Carry on reading
+              </Button>
+              <Button variant="secondary" size="sm" className="flex-1" disabled={setStatus.isPending} onClick={() => changeStatus('did_not_finish')}>
+                Didn’t finish
+              </Button>
+            </div>
+            <ReadingSessions book={book} reading={false} />
+          </div>
+        )}
+        {myStatus === 'did_not_finish' && (
+          <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px] text-center">
+            <p className="font-display text-[20px]">You didn’t finish this</p>
+            <p className="mt-1 text-[14px] text-ink-soft">
+              {mine?.progressPage ? `You got to page ${mine.progressPage}. ` : ''}It isn’t counted as read, and Discover suggests fewer books like it.
+            </p>
+            <StarRating value={myRating} onChange={(rating) => setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })} />
+            <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={mine?.finishedAt ?? null} read stopped />
+            <Button variant="secondary" size="sm" className="mt-3" busy={setStatus.isPending} onClick={() => changeStatus('reading')}>
+              Pick it up again
+            </Button>
+            <ReadingSessions book={book} reading={false} />
           </div>
         )}
         {myStatus === 'read' && (
@@ -201,7 +259,16 @@ function BookView({ book }: { book: BookDetail }) {
           <div key={r.userId} className="mt-3 flex items-center gap-3 px-1">
             <OwnerDot userId={r.userId} size="md" />
             <p className="text-[14px] text-ink-soft">
-              {nameOf(r.userId)} {r.status === 'read' ? 'has read this' : r.status === 'reading' ? 'is reading this' : ''}
+              {nameOf(r.userId)}{' '}
+              {r.status === 'read'
+                ? 'has read this'
+                : r.status === 'reading'
+                  ? 'is reading this'
+                  : r.status === 'paused'
+                    ? 'has paused this'
+                    : r.status === 'did_not_finish'
+                      ? 'didn’t finish this'
+                      : ''}
               {r.rating ? (
                 <>
                   {r.status !== 'unread' && ' and '}rated it <Stars value={r.rating} />
@@ -249,6 +316,7 @@ function BookView({ book }: { book: BookDetail }) {
       )}
 
       <BookTags book={book} />
+      <BookNotes book={book} />
 
       {edition.series && <SeriesStrip editionId={edition.id} />}
       <RelatedBooks key={edition.id} editionId={edition.id} />
@@ -301,9 +369,22 @@ const fromDateInput = (value: string) => {
 }
 
 /** "Started 3 Dec · Finished 9 Dec · Edit", with a way to fix them (e.g. for a book read years ago). */
-function ReadingDates({ book, startedAt, finishedAt, read }: { book: BookDetail; startedAt: number | null; finishedAt: number | null; read: boolean }) {
+function ReadingDates({
+  book,
+  startedAt,
+  finishedAt,
+  read,
+  stopped = false,
+}: {
+  book: BookDetail
+  startedAt: number | null
+  finishedAt: number | null
+  read: boolean
+  /** Did not finish: the end date is when you stopped. */
+  stopped?: boolean
+}) {
   const [editing, setEditing] = useState(false)
-  const parts = [startedAt && `Started ${formatDate(startedAt)}`, read && finishedAt && `Finished ${formatDate(finishedAt)}`].filter(Boolean)
+  const parts = [startedAt && `Started ${formatDate(startedAt)}`, read && finishedAt && `${stopped ? 'Stopped' : 'Finished'} ${formatDate(finishedAt)}`].filter(Boolean)
   return (
     <>
       <p className="mt-2.5 text-[12px] text-ink-faint">
@@ -312,19 +393,33 @@ function ReadingDates({ book, startedAt, finishedAt, read }: { book: BookDetail;
           {parts.length ? (read ? 'Edit' : 'Edit dates') : 'When did you start?'}
         </button>
       </p>
-      {editing && <DatesSheet book={book} startedAt={startedAt} finishedAt={finishedAt} read={read} onClose={() => setEditing(false)} />}
+      {editing && <DatesSheet book={book} startedAt={startedAt} finishedAt={finishedAt} read={read} stopped={stopped} onClose={() => setEditing(false)} />}
     </>
   )
 }
 
-function DatesSheet({ book, startedAt, finishedAt, read, onClose }: { book: BookDetail; startedAt: number | null; finishedAt: number | null; read: boolean; onClose: () => void }) {
+function DatesSheet({
+  book,
+  startedAt,
+  finishedAt,
+  read,
+  stopped = false,
+  onClose,
+}: {
+  book: BookDetail
+  startedAt: number | null
+  finishedAt: number | null
+  read: boolean
+  stopped?: boolean
+  onClose: () => void
+}) {
   const toast = useToast()
   const save = useSetReadingDates(book.edition.id)
   const [start, setStart] = useState(toDateInput(startedAt))
   const [finish, setFinish] = useState(toDateInput(finishedAt))
   // Today, as of opening the sheet: the latest date the pickers offer.
   const [today] = useState(() => toDateInput(Date.now()))
-  const problem = read && !finish ? 'Choose when you finished it.' : start && finish && start > finish ? 'The start can’t be after the finish.' : null
+  const problem = read && !finish ? (stopped ? 'Choose when you stopped.' : 'Choose when you finished it.') : start && finish && start > finish ? 'The start can’t be after the finish.' : null
   return (
     <Sheet open onClose={onClose} title="Reading dates">
       <form
@@ -339,7 +434,7 @@ function DatesSheet({ book, startedAt, finishedAt, read, onClose }: { book: Book
         }}
       >
         <TextField label="Started" type="date" value={start} max={finish || today} min="1900-01-01" onChange={(e) => setStart(e.target.value)} hint="Leave empty if you don’t remember." />
-        {read && <TextField label="Finished" type="date" value={finish} max={today} min={start || '1900-01-01'} onChange={(e) => setFinish(e.target.value)} required />}
+        {read && <TextField label={stopped ? 'Stopped' : 'Finished'} type="date" value={finish} max={today} min={start || '1900-01-01'} onChange={(e) => setFinish(e.target.value)} required />}
         {problem && (
           <p className="text-[15px] text-danger" role="alert">
             {problem}
@@ -488,9 +583,15 @@ function SeriesStrip({ editionId }: { editionId: string }) {
   if (books.length < 2) return null
   return (
     <section id="series" aria-labelledby="series-h" className="mt-[30px] scroll-mt-20">
-      <h2 id="series-h" className="font-display px-5 text-[20px]">
-        In this series
-      </h2>
+      <div className="flex items-baseline justify-between px-5">
+        <h2 id="series-h" className="font-display text-[20px]">
+          In this series
+        </h2>
+        <Link to={`/series/${editionId}`} className="-my-2 flex min-h-11 items-center gap-0.5 text-[14px] font-semibold text-accent">
+          See all
+          <ChevronRightIcon className="size-4" />
+        </Link>
+      </div>
       <ul className="scroll-x mt-1 flex gap-3 px-5 pt-3.5 pb-1">
         {books.map((b, i) => {
           const here = b.editionId === editionId

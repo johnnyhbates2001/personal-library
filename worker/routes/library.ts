@@ -1,4 +1,4 @@
-import { EDITABLE_FIELDS, MAX_RATING, READING_STATUSES, SPECIAL_TAGS, type SpecialTag, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type PickLength, type StatusFilter } from '../../shared/api'
+import { EDITABLE_FIELDS, HOUSEHOLD_STATUS_FILTERS, MAX_RATING, READING_STATUSES, SPECIAL_TAGS, type SpecialTag, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type PickLength, type StatusFilter } from '../../shared/api'
 import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { oneOf, optionalPositiveInt, optionalString, optionalUrl, requiredId, requiredString } from '../lib/validate'
@@ -7,6 +7,7 @@ import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setProgress, 
 import { getSeriesForBook, maybeEnrich } from '../services/series'
 import { getRelatedBooks } from '../services/related'
 import { listLocations, pickNextRead, setCopyLocation, setCopySpecial } from '../services/shelf'
+import { getTidyList } from '../services/tidy'
 import { deleteSession, logSession, parseDay, parseToday } from '../services/sessions'
 
 const PAGE_SIZE_MAX = 120
@@ -36,7 +37,7 @@ export const handleListLibrary = withAuth(async ({ env, ctx, url, user }) => {
   const { books, total } = await queryLibrary(env.DB, user, {
     search: (p.get('q') ?? '').trim().slice(0, 200),
     owner,
-    status: oneOf<StatusFilter>(p.get('status') ?? 'all', 'status', ['all', ...READING_STATUSES]),
+    status: oneOf<StatusFilter>(p.get('status') ?? 'all', 'status', ['all', ...READING_STATUSES, ...HOUSEHOLD_STATUS_FILTERS]),
     sort: oneOf<LibrarySort>(p.get('sort') ?? 'added', 'sort', ['added', 'title', 'author', 'series', 'rating', 'year']),
     location: p.get('location')?.trim().slice(0, 80) || null,
     special: p.get('special') === '1',
@@ -216,3 +217,5 @@ export const handleDeleteSession = withAuth(async ({ env, params, user }) => {
   const editionId = await deleteSession(env, user, requiredId(params.sessionId, 'sessionId'))
   return json(await getBookDetail(env, user, editionId, { force: true }))
 })
+
+export const handleGetTidyList = withAuth(async ({ env, user }) => json(await getTidyList(env, user)))

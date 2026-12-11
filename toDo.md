@@ -36,22 +36,11 @@ want to do myself.
 
 ## Features
 
-- **Did not finish (and maybe Paused)**
-    - A fourth status alongside Unread, Reading and Read
-    - Kept out of "read" counts, but a soft negative for Discover
-    - Goodreads and StoryGraph imports could keep DNF and paused books instead of
-      skipping them
-
 - **Re-reads**
     - Read a book more than once, each read with its own dates and an optional rating
     - Year in Books counts each read in its own year
     - *Note:* today there's one reading record per person per edition, so a re-read
       overwrites the old dates. Pairs well with reading sessions.
-
-- **Private notes and favourite quotes**
-    - A personal notebook on each book's page
-    - Your housemate can see it but not change it
-    - Not public reviews, so still fits the "household only" rule
 
 - **Books we've borrowed**
     - The other direction of lending: where it came from (library, a friend)
@@ -60,15 +49,6 @@ want to do myself.
 - **"You'd like this": recommend to your housemate**
     - Send a book with a line of your own
     - Shows in their Discover with your reason
-
-- **Author pages**
-    - Tap an author: what the household owns and has read by them, their country,
-      wishlist books, and their other works from Open Library
-
-- **Series pages**
-    - Each series: which books are owned, read or missing
-    - One tap to wishlist a missing one
-    - Could also list new releases in the series (already flagged in Discover since v1.11)
 
 - **Buddy read**
     - When you're both reading the same book, see each other's page progress on it
@@ -86,22 +66,24 @@ want to do myself.
     - Select several books, then set place, tags or owner, or remove them
     - Handy after cataloguing a whole shelf
 
-- **Tidy-up list**
-    - Books missing a cover, page count or author country
-    - Works the household owns in two editions
-    - Each with a link to fix it
-
 - **Link a hand-entered book to its Open Library work later**
     - So it gets series, subjects and More like this
-
-- **More Library filters for the household**
-    - "Unread by both", "Read by them, not me"
 
 ---
 
 ## Done
 
 *Move ideas here when they ship: version, then a line on what was built.*
+
+- **v1.13:** Did not finish and Paused: two more statuses, kept out of read counts,
+  a soft negative for Discover, Paused books grouped on Up Next, and kept by imports.
+- **v1.13:** Private notes and favourite quotes on each book's page (with a page
+  number), readable by your housemate, changed only by you, and in the export.
+- **v1.13:** Author pages (the household's books by them, who's read what, country,
+  and their other works to wishlist) and Series pages (owned, read and missing, one
+  tap to wishlist a missing one).
+- **v1.13:** Tidy-up list (no cover, no page count, author with no country, two
+  editions) and Library filters *Unread by both* and *Read by them, not me*.
 
 - **v1.12:** Virtual bookshelf designer: You → Bookshelves with rooms, bookcases and
   numbered shelves drawn as spines in their real order. Arrange a shelf by hand (move

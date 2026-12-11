@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type {
   AddToLibraryResponse,
+  AuthorResponse,
   CountriesResponse,
   CountryBasis,
   ChallengeId,
@@ -113,6 +114,8 @@ function invalidateBooks(qc: QueryClient, editionId?: string) {
   void qc.invalidateQueries({ queryKey: ['dna'] })
   void qc.invalidateQueries({ queryKey: keys.loans })
   void qc.invalidateQueries({ queryKey: keys.shelves })
+  void qc.invalidateQueries({ queryKey: ['author'] })
+  void qc.invalidateQueries({ queryKey: ['tidy'] })
 }
 
 export function useSetStatus(editionId: string, myId: string) {
@@ -443,6 +446,8 @@ export function useWishlistWork() {
     onSuccess: (data, workId) => {
       qc.setQueryData(keys.wishlist, data)
       void qc.invalidateQueries({ queryKey: keys.work(workId) })
+      void qc.invalidateQueries({ queryKey: ['author'] })
+      void qc.invalidateQueries({ queryKey: ['series'] })
     },
   })
 }
@@ -825,4 +830,30 @@ export function useAppendToShelf() {
     mutationFn: ({ shelfId, editionId }: { shelfId: string; editionId: string }) => api.post<{ copyId: string; label: string }>(`/shelves/${shelfId}/books`, { editionId }),
     onSettled: () => invalidateShelves(qc),
   })
+}
+
+// ─── Notes and quotes ────────────────────────────────────────────────────────────
+
+export type NoteChange =
+  | { kind: 'add'; note: { kind: 'note' | 'quote'; body: string; page: number | null } }
+  | { kind: 'update'; noteId: string; body: string; page: number | null }
+  | { kind: 'delete'; noteId: string }
+
+export function useEditNotes(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (change: NoteChange) =>
+      change.kind === 'add'
+        ? api.post<BookDetail>(`/library/books/${editionId}/notes`, change.note)
+        : change.kind === 'update'
+          ? api.patch<BookDetail>(`/notes/${change.noteId}`, { body: change.body, page: change.page })
+          : api.delete<BookDetail>(`/notes/${change.noteId}`),
+    onSuccess: (book) => qc.setQueryData(keys.book(editionId), book),
+  })
+}
+
+// ─── Authors ─────────────────────────────────────────────────────────────────────
+
+export function useAuthor(authorId: string) {
+  return useQuery({ queryKey: ['author', authorId], queryFn: () => api.get<AuthorResponse>(`/authors/${authorId}`), staleTime: 60_000 })
 }

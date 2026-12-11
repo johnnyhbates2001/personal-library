@@ -80,8 +80,8 @@ export async function pickNextRead(env: Env, user: SessionUser, options: PickOpt
   const unread =
     options.who === 'both'
       ? `NOT EXISTS (SELECT 1 FROM reading_states r JOIN users u ON u.id = r.user_id
-           WHERE u.household_id = ?1 AND r.edition_id = c.edition_id AND r.status IN ('reading', 'read'))`
-      : `NOT EXISTS (SELECT 1 FROM reading_states r WHERE r.user_id = ?2 AND r.edition_id = c.edition_id AND r.status IN ('reading', 'read'))`
+           WHERE u.household_id = ?1 AND r.edition_id = c.edition_id AND r.status <> 'unread')`
+      : `NOT EXISTS (SELECT 1 FROM reading_states r WHERE r.user_id = ?2 AND r.edition_id = c.edition_id AND r.status <> 'unread')`
   const place = options.location ? `AND EXISTS (SELECT 1 FROM library_items pl WHERE pl.household_id = ?1 AND pl.edition_id = c.edition_id AND pl.location = ${param(options.location)} COLLATE NOCASE)` : ''
   const exclude = options.exclude.length ? `AND c.edition_id NOT IN (${options.exclude.map(param).join(', ')})` : ''
 

@@ -222,7 +222,9 @@ export function Segmented<T extends string>({
   /** `accent`: the chosen segment glows amber (a book's reading status). */
   tone?: 'quiet' | 'accent'
 }) {
-  const index = Math.max(0, options.findIndex((o) => o.value === value))
+  // A value none of the options match (a paused book) lights none of them.
+  const found = options.findIndex((o) => o.value === value)
+  const index = Math.max(0, found)
   const accent = tone === 'accent'
   return (
     <div
@@ -234,7 +236,7 @@ export function Segmented<T extends string>({
       <span
         aria-hidden="true"
         className={`absolute top-1 bottom-1 left-1 transition-transform duration-[450ms] ease-[var(--ease-spring)] ${accent ? 'rounded-xl bg-accent' : 'rounded-[10px] bg-thumb'}`}
-        style={{ width: `calc((100% - 8px) / ${options.length})`, transform: `translateX(${index * 100}%)` }}
+        style={{ width: `calc((100% - 8px) / ${options.length})`, transform: `translateX(${index * 100}%)`, opacity: found < 0 ? 0 : 1 }}
       />
       {options.map((option) => {
         const on = option.value === value

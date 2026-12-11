@@ -116,7 +116,7 @@ const Spine = memo(function Spine({ book, showOwners, delay }: { book: LibraryBo
   const label = [
     book.title,
     book.authors && `by ${book.authors}`,
-    myStatus !== 'unread' && (myStatus === 'read' ? 'read' : 'you’re reading'),
+    myStatus !== 'unread' && ({ read: 'read', reading: 'you’re reading', paused: 'paused', did_not_finish: 'not finished' } as const)[myStatus],
     special && 'special copy',
     lentTo && `lent to ${lentTo}`,
   ]

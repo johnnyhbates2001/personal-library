@@ -54,7 +54,7 @@ const SHELF = 'SELECT DISTINCT edition_id FROM library_items WHERE household_id 
 const READ = "SELECT edition_id FROM reading_states WHERE user_id = ?2 AND status = 'read'"
 /** Books on the shelf you haven't started. */
 const SHELF_UNREAD = `SELECT DISTINCT li.edition_id FROM library_items li WHERE li.household_id = ?1
-  AND NOT EXISTS (SELECT 1 FROM reading_states r WHERE r.user_id = ?2 AND r.edition_id = li.edition_id AND r.status IN ('reading', 'read'))
+  AND NOT EXISTS (SELECT 1 FROM reading_states r WHERE r.user_id = ?2 AND r.edition_id = li.edition_id AND r.status <> 'unread')
   AND NOT EXISTS (SELECT 1 FROM wishlist_items wi WHERE wi.user_id = ?2 AND wi.edition_id = li.edition_id)`
 /** Your wishlist. */
 const WISHLIST = 'SELECT edition_id FROM wishlist_items WHERE user_id = ?2'

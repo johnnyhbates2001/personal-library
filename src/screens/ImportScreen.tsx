@@ -139,7 +139,7 @@ function Choose({ error, onFile }: { error?: string; onFile: (file: File) => voi
       <p className="font-display text-[20px] leading-[1.35]">Bring in what you’ve read from Goodreads or StoryGraph.</p>
       <ul className="list-disc space-y-0.5 pl-[18px] text-[14px] leading-[1.6] text-ink-soft">
         <li>Read books join your reading history, Year in Books and Discover.</li>
-        <li>Your to-read list goes on your wishlist.</li>
+        <li>Your to-read list goes on your wishlist. Paused and did-not-finish books keep their status.</li>
         <li>Nothing already in Folio is changed. Importing twice is safe.</li>
       </ul>
       <div className="space-y-2 pt-1">
@@ -196,6 +196,7 @@ function Preview({
   const rows: [string, number][] = [
     ['Read', count('read')],
     ['Reading now', count('reading')],
+    ['Paused or not finished', count('paused') + count('did_not_finish')],
     ['Want to read · to your wishlist', count('to-read')],
     ['With your star ratings', rated],
   ]
@@ -216,7 +217,7 @@ function Preview({
           ))}
           {parsed.skipped > 0 && (
             <div className="flex min-h-[46px] items-center justify-between gap-4 border-t border-line text-[15px] text-ink-muted">
-              <dt>Left out (did not finish, paused or custom shelves)</dt>
+              <dt>Left out (custom shelves)</dt>
               <dd className="tabular-nums">{parsed.skipped.toLocaleString()}</dd>
             </div>
           )}

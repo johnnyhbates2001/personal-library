@@ -1,4 +1,4 @@
-import type { ReadingStatus, UpNextEntry, UpNextResponse } from '../../shared/api'
+import type { PausedBook, ReadingStatus, UpNextEntry, UpNextResponse } from '../../shared/api'
 import type { Env } from '../env'
 import { listHouseholdMembers, type SessionUser } from '../db/users'
 import { effective, PAGES_SQL } from '../db/editions'
@@ -27,18 +27,47 @@ async function entriesFor(db: D1Database, householdId: string, userId: string): 
     authors: r.authors,
     coverUrl: r.cover_url,
     status: r.status,
-    progressPage: r.status === 'reading' ? r.progress_page : null,
+    progressPage: r.status === 'reading' || r.status === 'paused' ? r.progress_page : null,
     pageCount: r.page_count,
   }))
 }
 
-/** Your own list, plus everyone else's in the household to look at (not change). */
+/** Books you've put down for now, most recent first. */
+async function pausedFor(db: D1Database, user: SessionUser): Promise<PausedBook[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT rs.edition_id, rs.progress_page, rs.updated_at,
+         ${effective('title')} AS title, ${effective('authors_text')} AS authors, ${effective('cover_url')} AS cover_url, ${PAGES_SQL} AS page_count
+       FROM reading_states rs
+       JOIN editions e ON e.id = rs.edition_id
+       LEFT JOIN household_edition_overrides o ON o.household_id = ?1 AND o.edition_id = rs.edition_id
+       WHERE rs.user_id = ?2 AND rs.status = 'paused'
+       ORDER BY rs.updated_at DESC`,
+    )
+    .bind(user.householdId, user.id)
+    .all<{ edition_id: string; progress_page: number | null; updated_at: number; title: string; authors: string | null; cover_url: string | null; page_count: number | null }>()
+  return results.map((r) => ({
+    editionId: r.edition_id,
+    title: r.title,
+    authors: r.authors,
+    coverUrl: r.cover_url,
+    progressPage: r.progress_page,
+    pageCount: r.page_count,
+    pausedAt: r.updated_at,
+  }))
+}
+
+/** Your own list, plus everyone else's in the household to look at (not change), and what you've paused. */
 export async function getUpNext(env: Env, user: SessionUser): Promise<UpNextResponse> {
   const members = await listHouseholdMembers(env.DB, user.householdId)
-  const all = await Promise.all(members.map(async (m) => ({ member: m, entries: await entriesFor(env.DB, user.householdId, m.id) })))
+  const [all, paused] = await Promise.all([
+    Promise.all(members.map(async (m) => ({ member: m, entries: await entriesFor(env.DB, user.householdId, m.id) }))),
+    pausedFor(env.DB, user),
+  ])
   return {
     mine: all.find((x) => x.member.id === user.id)?.entries ?? [],
     others: all.filter((x) => x.member.id !== user.id),
+    paused,
   }
 }
 

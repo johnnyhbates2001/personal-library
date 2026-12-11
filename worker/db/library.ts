@@ -184,7 +184,15 @@ export async function queryLibrary(db: D1Database, user: SessionUser, query: Lib
         ')',
     )
   }
-  if (query.status !== 'all') conditions.push(`COALESCE(rs.status, 'unread') = ${param(query.status)}`)
+  if (query.status === 'unread_by_all') {
+    conditions.push(`NOT EXISTS (SELECT 1 FROM reading_states ur JOIN users uu ON uu.id = ur.user_id
+      WHERE uu.household_id = ?1 AND ur.edition_id = he.edition_id AND ur.status <> 'unread')`)
+  } else if (query.status === 'read_by_others') {
+    conditions.push(`COALESCE(rs.status, 'unread') <> 'read' AND EXISTS (SELECT 1 FROM reading_states tr JOIN users tu ON tu.id = tr.user_id
+      WHERE tu.household_id = ?1 AND tr.user_id <> ?2 AND tr.edition_id = he.edition_id AND tr.status = 'read')`)
+  } else if (query.status !== 'all') {
+    conditions.push(`COALESCE(rs.status, 'unread') = ${param(query.status)}`)
+  }
   if (query.tag) conditions.push(`EXISTS (SELECT 1 FROM book_tags ft WHERE ft.household_id = ?1 AND ft.edition_id = he.edition_id AND ft.tag = ${param(query.tag)})`)
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
 

@@ -1,4 +1,5 @@
 import { matchPlaceToShelf } from './bookshelves'
+import { listNotes } from './notes'
 import type {
   AddToLibraryResponse,
   BookDetail,
@@ -29,7 +30,7 @@ export async function resolveOwner(db: D1Database, user: SessionUser, owner: Own
 }
 
 export async function getBookDetail(env: Env, user: SessionUser, editionId: string, options: { force?: boolean } = {}): Promise<BookDetail> {
-  const [view, copies, readers, upNextUserIds, wishlistUserIds, tags, mySessions] = await Promise.all([
+  const [view, copies, readers, upNextUserIds, wishlistUserIds, tags, mySessions, notes, authorRows] = await Promise.all([
     getEditionForHousehold(env.DB, user.householdId, editionId),
     listCopies(env.DB, user.householdId, editionId),
     listReaders(env.DB, user.householdId, editionId),
@@ -37,13 +38,17 @@ export async function getBookDetail(env: Env, user: SessionUser, editionId: stri
     householdUserIdsWith(env.DB, 'wishlist_items', user.householdId, editionId),
     listBookTags(env.DB, user.householdId, editionId),
     listMySessions(env.DB, user.id, editionId),
+    listNotes(env.DB, user.householdId, editionId),
+    env.DB.prepare('SELECT a.id, a.name FROM edition_authors ea JOIN authors a ON a.id = ea.author_id WHERE ea.edition_id = ? ORDER BY ea.position')
+      .bind(editionId)
+      .all<{ id: string; name: string }>(),
   ])
   // Only books the household owns, wishes for or has read are visible: never an arbitrary edition id.
   if (!view || (!options.force && copies.length === 0 && wishlistUserIds.length === 0 && readers.length === 0)) {
     throw notFound('That book isn’t in your library.')
   }
   const reading = readers.some((r) => r.userId === user.id && r.status === 'reading')
-  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null, tags, mySessions }
+  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null, tags, mySessions, notes, authorLinks: authorRows.results }
 }
 
 /** Fixes when you started or finished a book, e.g. one read years ago. `undefined`
@@ -60,8 +65,9 @@ export async function setReadingDates(
   if (!state || state.status === 'unread') throw badRequest('Mark the book as reading or read first.')
   const startedAt = dates.startedAt === undefined ? state.started_at : dates.startedAt
   const finishedAt = dates.finishedAt === undefined ? state.finished_at : dates.finishedAt
-  if (finishedAt !== null && state.status !== 'read') throw badRequest('Only a book you’ve read has a finish date.')
-  if (state.status === 'read' && finishedAt === null) throw badRequest('A book you’ve read needs a finish date.')
+  const ended = state.status === 'read' || state.status === 'did_not_finish'
+  if (finishedAt !== null && !ended) throw badRequest('Only a book you’ve read (or stopped) has an end date.')
+  if (ended && finishedAt === null) throw badRequest(state.status === 'read' ? 'A book you’ve read needs a finish date.' : 'Say when you stopped.')
   if (startedAt !== null && finishedAt !== null && startedAt > finishedAt) throw badRequest('You can’t finish a book before you start it.')
   await env.DB.prepare('UPDATE reading_states SET started_at = ?, finished_at = ?, updated_at = ? WHERE user_id = ? AND edition_id = ?')
     .bind(startedAt, finishedAt, Date.now(), user.id, editionId)
@@ -221,12 +227,13 @@ export async function setProgress(env: Env, user: SessionUser, editionId: string
      ON CONFLICT (user_id, edition_id) DO UPDATE SET
        progress_page = ?3,
        started_at = CASE WHEN reading_states.status = 'unread' AND ?3 IS NOT NULL THEN ?4 ELSE reading_states.started_at END,
-       status = CASE WHEN reading_states.status = 'unread' AND ?3 IS NOT NULL THEN 'reading' ELSE reading_states.status END,
+       -- Moving your page on a paused book means you're reading it again.
+       status = CASE WHEN reading_states.status IN ('unread', 'paused') AND ?3 IS NOT NULL THEN 'reading' ELSE reading_states.status END,
        updated_at = ?4`,
   )
     .bind(user.id, editionId, page, now)
     .run()
-  if (page !== null && today && before?.status !== 'read') {
+  if (page !== null && today && before?.status !== 'read' && before?.status !== 'did_not_finish') {
     const startedNow = !before || before.status === 'unread'
     await recordPageChange(env, user, editionId, { before: before?.progress_page ?? null, page, startedNow, today })
   }
@@ -247,17 +254,20 @@ export async function setReadingStatus(env: Env, user: SessionUser, editionId: s
   const now = Date.now()
   await env.DB.prepare(
     `INSERT INTO reading_states (user_id, edition_id, status, started_at, finished_at, updated_at)
-     VALUES (?1, ?2, ?3, CASE WHEN ?3 = 'reading' THEN ?4 END, CASE WHEN ?3 = 'read' THEN ?4 END, ?4)
+     VALUES (?1, ?2, ?3, CASE WHEN ?3 IN ('reading', 'paused', 'did_not_finish') THEN ?4 END, CASE WHEN ?3 IN ('read', 'did_not_finish') THEN ?4 END, ?4)
      ON CONFLICT (user_id, edition_id) DO UPDATE SET
+       -- Starting afresh sets the start date; picking a paused or abandoned book back up keeps it.
        started_at = CASE
-         WHEN excluded.status = 'reading' AND reading_states.status != 'reading' THEN ?4
          WHEN excluded.status = 'unread' THEN NULL
+         WHEN excluded.status = 'reading' AND reading_states.status NOT IN ('reading', 'paused', 'did_not_finish') THEN ?4
+         WHEN excluded.status IN ('paused', 'did_not_finish') THEN COALESCE(reading_states.started_at, ?4)
          ELSE reading_states.started_at END,
+       -- Read: when you finished. Did not finish: when you stopped.
        finished_at = CASE
-         WHEN excluded.status = 'read' AND reading_states.status != 'read' THEN ?4
-         WHEN excluded.status = 'read' THEN reading_states.finished_at
+         WHEN excluded.status IN ('read', 'did_not_finish') AND reading_states.status != excluded.status THEN ?4
+         WHEN excluded.status IN ('read', 'did_not_finish') THEN reading_states.finished_at
          ELSE NULL END,
-       progress_page = CASE WHEN excluded.status = 'reading' THEN reading_states.progress_page END,
+       progress_page = CASE WHEN excluded.status IN ('reading', 'paused', 'did_not_finish') THEN reading_states.progress_page END,
        status = excluded.status,
        updated_at = ?4`,
   )

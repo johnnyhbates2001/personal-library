@@ -4,6 +4,8 @@ export const STATUS_LABEL: Record<ReadingStatus, string> = {
   unread: 'Unread',
   reading: 'Reading',
   read: 'Read',
+  paused: 'Paused',
+  did_not_finish: 'Did not finish',
 }
 
 let languageNames: Intl.DisplayNames | null = null

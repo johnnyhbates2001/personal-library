@@ -37,7 +37,8 @@ document and that file disagree, the file is right.
   "wishlist": [ /* WishlistEntry */ ],
   "loans": [ /* LoanEntry */ ],
   "tags": [ /* TagEntry */ ],
-  "readingSessions": [ /* ReadingSessionEntry, oldest first */ ]
+  "readingSessions": [ /* ReadingSessionEntry, oldest first */ ],
+  "notes": [ /* NoteEntry, oldest first */ ]
 }
 ```
 
@@ -99,12 +100,12 @@ and `"gift"`; readers should ignore tags they don't know. Added in Folio 1.6.
 { "book": "…ref…", "status": "read", "startedAt": "2026-12-01T20:00:00.000Z", "finishedAt": "2026-12-09T22:15:00.000Z", "rating": 4 }
 ```
 
-- `status` is `"unread"`, `"reading"` or `"read"`. A book on the shelf without an
-  entry here is unread.
+- `status` is `"unread"`, `"reading"`, `"read"`, `"paused"` or `"did_not_finish"`
+  (the last two added in Folio 1.13). A book on the shelf without an entry here is unread.
 - `startedAt` is when you last moved the book to *reading*. It is kept when you
   finish the book and cleared when you mark it *unread*.
-- `finishedAt` is when you marked the book *read*. It is `null` unless the
-  status is `read`.
+- `finishedAt` is when you marked the book *read*, or when you stopped a book you
+  didn't finish. It is `null` for any other status.
 
 Both are nullable.
 
@@ -164,6 +165,16 @@ time zone when you read (not a UTC timestamp). `startPage` is where you began th
 day, or `null` when Folio doesn't know; `endPage` is where you stopped. `minutes` is
 how long you read, if you said, else `null`. Added in Folio 1.10; older files don't
 have `readingSessions`, so treat a missing array as empty.
+
+## NoteEntry
+
+```json
+{ "book": "…ref…", "kind": "quote", "text": "It was a pleasure to burn.", "page": 1, "createdAt": "2026-12-11T20:00:00.000Z", "updatedAt": "2026-12-11T20:00:00.000Z" }
+```
+
+One of your own notes on a book (`kind` `"note"`) or a favourite quote (`"quote"`).
+`page` is the page a quote is on, or `null`. Your housemate's notes aren't included.
+Added in Folio 1.13; older files don't have `notes`, so treat a missing array as empty.
 
 ## Versioning
 

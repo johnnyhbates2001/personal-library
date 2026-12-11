@@ -204,7 +204,7 @@ export async function computeRecommendations(env: Env, user: SessionUser): Promi
     const excludeBookKeys = new Set<string>()
     const languages = new Set<string>()
     for (const [i, row] of rows.entries()) {
-      const counts = row.in_household || row.on_wishlist || row.rating !== null || row.status === 'read' || row.status === 'reading'
+      const counts = row.in_household || row.on_wishlist || row.rating !== null || (row.status !== null && row.status !== 'unread')
       if (counts) {
         if (row.ol_work_id) excludeWorkIds.add(row.ol_work_id)
         excludeBookKeys.add(bookKey(row.title, row.authors_text))
@@ -391,7 +391,7 @@ async function householdPicks(db: D1Database, user: SessionUser): Promise<Househ
          AND EXISTS (SELECT 1 FROM library_items li WHERE li.household_id = ?2 AND li.edition_id = e.id)
          AND NOT EXISTS (
            SELECT 1 FROM reading_states m WHERE m.user_id = ?1 AND m.edition_id = e.id
-             AND (m.status IN ('read', 'reading') OR m.rating IS NOT NULL)
+             AND (m.status <> 'unread' OR m.rating IS NOT NULL)
          )
          AND NOT EXISTS (SELECT 1 FROM up_next_entries n WHERE n.user_id = ?1 AND n.edition_id = e.id)
        ORDER BY r.rating DESC, r.updated_at DESC
@@ -421,7 +421,7 @@ async function togetherPicks(db: D1Database, user: SessionUser): Promise<Recomme
     if (!theirTaste.personalised) continue
 
     // Anything either of you has started, rated, wished for or dismissed is out.
-    const started = (r: ShelfRow) => r.rating !== null || r.status === 'read' || r.status === 'reading'
+    const started = (r: ShelfRow) => r.rating !== null || (r.status !== null && r.status !== 'unread')
     const startedEditions = new Set([...mine, ...theirs].filter(started).map((r) => r.edition_id))
     const knownWorks = new Set<string>()
     const knownKeys = new Set<string>()

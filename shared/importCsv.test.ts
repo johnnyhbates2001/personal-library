@@ -35,7 +35,7 @@ describe('Goodreads exports', () => {
 
   it('reads shelves, ratings, dates, ISBNs and owned copies', () => {
     expect(parsed.source).toBe('goodreads')
-    expect(parsed.skipped).toBe(1)
+    expect(parsed.skipped).toBe(0)
     expect(parsed.books[0]).toEqual({
       title: 'The Hobbit, or There and Back Again',
       authors: 'J.R.R. Tolkien',
@@ -52,6 +52,8 @@ describe('Goodreads exports', () => {
     })
     expect(parsed.books[1]).toMatchObject({ title: 'Mistborn: The Final Empire', series: 'Mistborn', seriesNumber: '1', isbn13: null, status: 'to-read', rating: null, owned: false })
     expect(parsed.books[2]).toMatchObject({ title: 'Dune', isbn13: '9780441172719', status: 'reading', rating: 3, finishedAt: null, pageCount: null })
+    // Did-not-finish is kept (that row has no date read).
+    expect(parsed.books[3]).toMatchObject({ title: 'Abandoned', status: 'did_not_finish', finishedAt: null })
   })
 })
 
@@ -60,10 +62,11 @@ describe('StoryGraph exports', () => {
 
   it('rounds quarter stars and reads owned', () => {
     expect(parsed.source).toBe('storygraph')
-    expect(parsed.skipped).toBe(1)
+    expect(parsed.skipped).toBe(0)
     expect(parsed.books[0]).toMatchObject({ title: 'Piranesi', authors: 'Susanna Clarke', isbn13: '9781526622419', rating: 4, finishedAt: '2024-01-20', owned: true })
     // StoryGraph's own ids aren't ISBNs.
     expect(parsed.books[1]).toMatchObject({ title: 'Babel', isbn13: null, status: 'to-read', owned: false })
+    expect(parsed.books[2]).toMatchObject({ title: 'Paused One', status: 'paused' })
   })
 })
 

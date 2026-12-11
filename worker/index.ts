@@ -21,10 +21,11 @@ import {
   handlePickNextRead,
   handleLogSession,
   handleDeleteSession,
+  handleGetTidyList,
 } from './routes/library'
 import { handleAddUpNext, handleGetUpNext, handleRemoveUpNext, handleReorderUpNext } from './routes/upNext'
 import { handleAddWishlist, handleAddWorkToWishlist, handleGetWishlist, handleMoveWishlistToLibrary, handleRemoveWishlist } from './routes/wishlist'
-import { handleGetWork, handleImportOpenLibraryEdition, handleImportTypicalEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
+import { handleGetAuthor, handleGetWork, handleImportOpenLibraryEdition, handleImportTypicalEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
 import { handleExport } from './routes/export'
 import { handleImport } from './routes/import'
 import { handleGetCountries, handleGetDna, handleGetStats, handleSetChallenge, handleSetGoal } from './routes/stats'
@@ -45,6 +46,7 @@ import {
   handleUpdateBookcase,
   handleUpdateRoom,
 } from './routes/bookshelves'
+import { handleAddNote, handleDeleteNote, handleUpdateNote } from './routes/notes'
 import { handleCountNewReleases, handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
 
 const router = new Router()
@@ -65,6 +67,9 @@ router.put('/api/library/books/:editionId/progress', handleSetProgress)
 router.put('/api/library/books/:editionId/dates', handleSetReadingDates)
 router.post('/api/library/books/:editionId/sessions', handleLogSession)
 router.delete('/api/sessions/:sessionId', handleDeleteSession)
+router.post('/api/library/books/:editionId/notes', handleAddNote)
+router.patch('/api/notes/:noteId', handleUpdateNote)
+router.delete('/api/notes/:noteId', handleDeleteNote)
 router.get('/api/library/books/:editionId/series', handleGetSeries)
 router.get('/api/library/books/:editionId/related', handleGetRelated)
 router.put('/api/library/books/:editionId/tags', handleSetBookTags)
@@ -73,6 +78,7 @@ router.put('/api/library/copies/:copyId/location', handleSetCopyLocation)
 router.put('/api/library/copies/:copyId/special', handleSetCopySpecial)
 router.get('/api/library/pick', handlePickNextRead)
 router.get('/api/locations', handleListLocations)
+router.get('/api/tidy', handleGetTidyList)
 router.get('/api/shelves', handleListShelves)
 router.post('/api/shelves/rooms', handleCreateRoom)
 router.patch('/api/shelves/rooms/:roomId', handleUpdateRoom)
@@ -106,6 +112,7 @@ router.post('/api/wishlist/:itemId/move-to-library', handleMoveWishlistToLibrary
 router.get('/api/books/isbn/:isbn', handleLookupIsbn)
 router.get('/api/books/search', handleSearch)
 router.get('/api/books/works/:workId', handleGetWork)
+router.get('/api/authors/:authorId', handleGetAuthor)
 router.get('/api/books/works/:workId/editions', handleWorkEditions)
 router.post('/api/books/works/:workId/typical', handleImportTypicalEdition)
 router.post('/api/books/openlibrary/:editionId', handleImportOpenLibraryEdition)

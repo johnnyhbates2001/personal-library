@@ -85,6 +85,7 @@ export function SettingsScreen() {
           badge={lent ? <span className="flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-accent px-[7px] text-[12px] font-semibold text-accent-ink">{lent}</span> : null}
         />
         <LinkRow to="/import" label="Import" detail="Goodreads or StoryGraph" />
+        <LinkRow to="/tidy" label="Tidy up" detail="Missing covers, page counts and more" />
       </Group>
 
       <Group title="Settings">

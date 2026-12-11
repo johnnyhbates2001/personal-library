@@ -91,7 +91,7 @@ export interface TasteBook {
   /** Raw Open Library subjects of the book's work (may be empty). */
   subjects: string[]
   rating: number | null
-  status: 'unread' | 'reading' | 'read' | null
+  status: 'unread' | 'reading' | 'read' | 'paused' | 'did_not_finish' | null
   onWishlist: boolean
   inUpNext: boolean
   ownedByMe: boolean
@@ -101,6 +101,9 @@ export interface TasteBook {
 export function bookWeight(book: TasteBook): number {
   if (book.rating !== null) return ({ 5: 3, 4: 2, 3: 0.5, 2: -1.5, 1: -3 } as Record<number, number>)[book.rating] ?? 0
   if (book.status === 'read' || book.status === 'reading') return 1
+  // Giving up on a book is a soft "not for me"; a paused one is still a mild yes.
+  if (book.status === 'did_not_finish') return -1
+  if (book.status === 'paused') return 0.5
   if (book.onWishlist) return 1
   if (book.inUpNext) return 0.75
   if (book.ownedByMe) return 0.4

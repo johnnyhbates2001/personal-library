@@ -6,7 +6,7 @@ import { asRecord } from '../providers/http'
 import { importBooks } from '../services/import'
 import { maybeEnrich } from '../services/series'
 
-const STATUSES = new Set(['read', 'reading', 'to-read'])
+const STATUSES = new Set(['read', 'reading', 'to-read', 'paused', 'did_not_finish'])
 
 const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim().slice(0, max) : null)
 const int = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max ? v : null)
@@ -16,7 +16,7 @@ function readBook(raw: unknown, i: number): ImportBook {
   const b = asRecord(raw)
   const title = text(b?.title, 500)
   if (!b || !title) throw badRequest(`Book ${i + 1} has no title.`)
-  if (typeof b.status !== 'string' || !STATUSES.has(b.status)) throw badRequest(`Book ${i + 1} needs a status of read, reading or to-read.`)
+  if (typeof b.status !== 'string' || !STATUSES.has(b.status)) throw badRequest(`Book ${i + 1} needs a status of read, reading, to-read, paused or did_not_finish.`)
   const isbn = typeof b.isbn13 === 'string' ? parseIsbn(b.isbn13) : null
   const day = typeof b.finishedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.finishedAt) && !Number.isNaN(Date.parse(b.finishedAt)) ? b.finishedAt : null
   return {

@@ -44,4 +44,6 @@ export interface FolioExportV1 {
   tags: { book: string; tags: string[] }[]
   /** Your reading sessions, oldest day first. */
   readingSessions: { book: string; day: string; startPage: number | null; endPage: number; minutes: number | null }[]
+  /** Your own notes and quotes, oldest first. */
+  notes: { book: string; kind: 'note' | 'quote'; text: string; page: number | null; createdAt: string; updatedAt: string }[]
 }

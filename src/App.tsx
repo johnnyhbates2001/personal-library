@@ -29,6 +29,9 @@ const ImportScreen = lazy(() => import('./screens/ImportScreen'))
 // Brings the world map (d3-geo and a 100 KB atlas).
 const WorldScreen = lazy(() => import('./screens/WorldScreen'))
 const DnaScreen = lazy(() => import('./screens/DnaScreen'))
+const AuthorScreen = lazy(() => import('./screens/AuthorScreen'))
+const SeriesScreen = lazy(() => import('./screens/SeriesScreen'))
+const TidyScreen = lazy(() => import('./screens/TidyScreen'))
 const ShelvesScreen = lazy(() => import('./screens/ShelvesScreen'))
 const BookcaseScreen = lazy(() => import('./screens/ShelvesScreen').then((m) => ({ default: m.BookcaseScreen })))
 const ArrangeShelfScreen = lazy(() => import('./screens/ShelvesScreen').then((m) => ({ default: m.ArrangeShelfScreen })))
@@ -117,6 +120,9 @@ const router = createBrowserRouter([
       { path: '/world', element: <WorldScreen /> },
       { path: '/dna', element: <DnaScreen /> },
       { path: '/shelves', element: <ShelvesScreen /> },
+      { path: '/author/:authorId', element: <AuthorScreen /> },
+      { path: '/series/:editionId', element: <SeriesScreen /> },
+      { path: '/tidy', element: <TidyScreen /> },
       { path: '/shelves/bookcase/:bookcaseId', element: <BookcaseScreen /> },
       { path: '/shelves/shelf/:shelfId', element: <ArrangeShelfScreen /> },
       { path: '/tags', element: <TagsScreen /> },

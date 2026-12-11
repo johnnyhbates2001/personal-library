@@ -1,7 +1,8 @@
 import type { ManualBookRequest } from '../../shared/api'
 import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
-import { oneOf, optionalString } from '../lib/validate'
+import { oneOf, optionalString, requiredId } from '../lib/validate'
+import { getAuthor } from '../services/authors'
 import { isOlEditionId, isOlWorkId, type SearchField } from '../providers/openLibrary'
 import { createManualEdition, getWorkDetail, importOpenLibraryEdition, importTypicalEdition, listWorkEditions, lookupIsbn, searchWorks } from '../services/catalog'
 import { parseEditableFields } from './library'
@@ -42,3 +43,6 @@ export const handleImportTypicalEdition = withAuth(async ({ env, params, user })
   if (!isOlWorkId(params.workId)) throw badRequest('Unknown work.')
   return json(await importTypicalEdition(env, user, params.workId))
 })
+
+/** An author's page: the household's books by them and their other works. */
+export const handleGetAuthor = withAuth(async ({ env, params, user }) => json(await getAuthor(env, user, requiredId(params.authorId, 'authorId'))))

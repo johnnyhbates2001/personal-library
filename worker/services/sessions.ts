@@ -140,7 +140,7 @@ export async function logSession(env: Env, user: SessionUser, editionId: string,
     )
       .bind(user.id, editionId, input.day, input.replaces ?? '')
       .first<{ end_page: number }>()
-    start = previous ? Math.min(previous.end_page, input.endPage) : state?.status === 'reading' || state?.status === 'read' ? null : 0
+    start = previous ? Math.min(previous.end_page, input.endPage) : state && state.status !== 'unread' ? null : 0
   }
   if (start !== null && start > input.endPage) throw badRequest('You can’t finish a session before the page you started on.')
 
@@ -163,11 +163,13 @@ export async function logSession(env: Env, user: SessionUser, editionId: string,
          ON CONFLICT (user_id, edition_id) DO UPDATE SET status = 'reading', started_at = ?3, finished_at = NULL, progress_page = ?4, updated_at = ?5`,
       ).bind(user.id, editionId, Math.min(dayStart, now), input.endPage, now),
     )
-  } else if (state.status === 'reading') {
-    // Your page is wherever your latest session ended; a session before you "started" moves the start back.
+  } else if (state.status !== 'read') {
+    // Your page is wherever your latest session ended; a session before you "started"
+    // moves the start back. Logging a session on a paused or abandoned book picks it up again.
     statements.push(
       env.DB.prepare(
         `UPDATE reading_states SET
+           status = 'reading', finished_at = NULL,
            progress_page = (SELECT end_page FROM reading_sessions WHERE user_id = ?1 AND edition_id = ?2 ORDER BY day DESC LIMIT 1),
            started_at = CASE WHEN started_at IS NULL OR started_at > ?3 THEN ?3 ELSE started_at END,
            updated_at = ?4

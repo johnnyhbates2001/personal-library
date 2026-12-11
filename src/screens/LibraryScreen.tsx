@@ -204,9 +204,9 @@ export function LibraryScreen() {
               <span className="mx-1 h-5 w-px shrink-0 bg-line-strong" aria-hidden="true" />
             </>
           )}
-          {(['unread', 'reading', 'read'] as const).map((status) => (
+          {statusChips(others.length > 0).map(([status, label]) => (
             <Chip key={status} active={filters.status === status} onClick={() => setParam('status', filters.status === status ? 'all' : status, 'all')}>
-              {status === 'unread' ? 'Unread' : status === 'reading' ? 'Reading' : 'Read'}
+              {label}
             </Chip>
           ))}
           {(filters.owner === 'lent' || !!loans.data?.active.length) && (
@@ -426,4 +426,21 @@ function EmptyShelf() {
       </div>
     </div>
   )
+}
+
+/** The status chips: yours, then (with a housemate) the household ones. */
+function statusChips(household: boolean): [StatusFilter, string][] {
+  return [
+    ['unread', 'Unread'],
+    ['reading', 'Reading'],
+    ['read', 'Read'],
+    ['paused', 'Paused'],
+    ['did_not_finish', 'Didn’t finish'],
+    ...(household
+      ? ([
+          ['unread_by_all', 'Unread by both'],
+          ['read_by_others', 'Read by them, not me'],
+        ] as [StatusFilter, string][])
+      : []),
+  ]
 }

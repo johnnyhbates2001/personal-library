@@ -35,6 +35,18 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
 - **Per-person reading.** Each person has their own status for a book (*Unread*,
   *Reading*, *Read*), their own 1–5 star rating, their own Up Next and their own wishlist. You can see your
   housemate's status, Up Next and wishlist, but only they can change them.
+- **Paused and did not finish.** While reading, **Pause for now** puts a book down: it
+  keeps your start date and page, and waits under *Paused* on Up Next until you carry
+  on (moving your page or logging a session picks it up again). **Didn't finish**
+  records when you stopped and the page you got to; it leaves Up Next, isn't counted
+  as read anywhere (Year in Books, Literary DNA, challenges), and nudges Discover away
+  from similar books. Pick and the map's "to read" lists skip both.
+- **Notes and quotes.** A book's page has a notebook: your thoughts, and favourite
+  quotes with the page they're on. Your housemate can read your notes but only you
+  can change them. They're in your export.
+- **Author pages.** Tap an author's name on a book's page to see everything the
+  household has by them (owned, wished for or read), who's read what, where they're
+  from, and their other books from Open Library, each one tap from your wishlist.
 - **Shared corrections.** Fixing a title, author or cover changes it for the whole
   household, and only for your household. The original details are kept, so a
   correction can be undone.
@@ -52,12 +64,15 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   household owns it (borrowed, from the library, read years ago). It stays off the
   shelf but counts in Year in Books and Discover. Removing the household's last copy
   of a book keeps what you've read and rated; only Up Next goes.
-- **Up Next** holds books you own. A book leaves Up Next when you mark it read, and
-  when the household's last copy is removed.
+- **Up Next** holds books you own. A book leaves Up Next when you mark it read (or
+  didn't finish it), and when the household's last copy is removed. Books you've
+  paused are listed under it.
 - **Series.** Folio finds each book's series and its number in it on Wikidata
   (free, no key), in the background. Goodreads imports bring the series from their
   titles, and you can set or fix a series in *Edit details*. A book's page shows the
-  rest of its series, the Library can be sorted and grouped by series, and Discover
+  rest of its series, with **See all** for a page of the whole series (what you own,
+  what you've read, and what's missing, each one tap from your wishlist). The Library
+  can be sorted and grouped by series, and Discover
   suggests the next book in series you've been reading. Only numbered series are
   taken from Wikidata, so publisher lines and wider "universes" stay out.
 - **Reading progress.** Optionally note the page you're on while reading; it shows
@@ -123,6 +138,12 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   collection: **You → Collections** shows them all, and a tag's page shows its books,
   where you can rename it (renaming to an existing tag merges the two) or delete it.
   The Library has a **Tags** filter, and search matches tags.
+- **Filters.** Besides owner, place, tags and special copies, the Library filters by
+  your status (including *Paused* and *Didn't finish*) and, with a housemate, by
+  *Unread by both* (nobody has read or started it) and *Read by them, not me*.
+- **Tidy up.** **You → Tidy up** lists books on the shelf with no cover, no page
+  count, or an author with no country, and books you own in two editions, each a tap
+  from where to fix it.
 - **Sorting.** The Library sorts by recently added, title, author, series, your own
   rating, or year first published. The year is the household's corrected date if
   there is one, else Open Library's first publication year for the book, else the
@@ -482,14 +503,16 @@ a time (`POST /api/import`). For each book:
 1. Folio looks for an edition it already has with that ISBN, then searches Open
    Library by ISBN (one request per batch), then by title and author. If nothing
    matches, the book is added with the details in the export and no cover.
-2. *Read* and *currently reading* books join your reading history with their rating
-   and finish date. Anything you already have in Folio wins: the import only fills
+2. *Read*, *currently reading*, *paused* and *did not finish* books join your
+   reading history with their rating and finish date. Goodreads has no did-not-finish
+   shelf of its own, so exclusive shelves named `did-not-finish`, `dnf` or `abandoned`
+   count, and `paused` or `on-hold` as paused. Anything you already have in Folio wins: the import only fills
    gaps.
 3. *Want to read* books go on your wishlist, unless the household owns them.
 4. Books marked as owned can go on the shelf as yours (there's a switch), unless the
    household already has a copy.
 
-Did-not-finish, paused and custom shelves are skipped. StoryGraph's quarter stars are
+Other custom shelves are skipped. StoryGraph's quarter stars are
 rounded to whole ones. Running the same file again changes nothing. If Open Library
 can't be reached, the affected books are reported as not imported and can be retried.
 
@@ -500,6 +523,7 @@ Nothing here costs money or uses AI services.
 1. **Taste.** Folio scores each book you've touched:
    - ★5 counts +3, ★4 +2, ★3 +0.5, ★2 −1.5 and ★1 −3;
    - unrated books you've read or are reading, and books on your wishlist, count +1;
+   - an unrated book you paused counts +0.5, and one you didn't finish −1;
    - books on your Up Next count +0.75, and your own unread copies +0.4.
 
    Those scores are spread over each book's Open Library subjects ("fantasy",
@@ -562,7 +586,7 @@ shared/            Types and ISBN logic used by both the app and the Worker
 worker/
   index.ts         Request routing, origin checks, security headers
   routes/          HTTP handlers (validation → service call → JSON)
-  services/        Business rules (library, sessions, Up Next, wishlist, catalogue, series, shelf, bookshelves, countries, stats, export)
+  services/        Business rules (library, sessions, notes, authors, tidy-up, Up Next, wishlist, catalogue, series, shelf, bookshelves, countries, stats, export)
   db/              SQL queries
   providers/       Open Library, Google Books and Wikidata clients and normalisation
   migrations/      D1 schema

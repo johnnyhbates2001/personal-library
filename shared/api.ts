@@ -37,8 +37,9 @@ export interface MeResponse {
 
 // ─── Books ───────────────────────────────────────────────────────────────────────
 
-export type ReadingStatus = 'unread' | 'reading' | 'read'
-export const READING_STATUSES: readonly ReadingStatus[] = ['unread', 'reading', 'read']
+/** "paused": put down for now, still started. "did_not_finish": given up (finishedAt is when). */
+export type ReadingStatus = 'unread' | 'reading' | 'read' | 'paused' | 'did_not_finish'
+export const READING_STATUSES: readonly ReadingStatus[] = ['unread', 'reading', 'read', 'paused', 'did_not_finish']
 
 /** The book details a household can correct. `null` means unknown. */
 export interface EditableEditionFields {
@@ -143,7 +144,10 @@ export const MAX_RATING = 5
 
 export type LibrarySort = 'added' | 'title' | 'author' | 'series' | 'rating' | 'year'
 export type OwnerFilter = 'all' | 'mine' | 'ours' | 'lent' | `member:${string}`
-export type StatusFilter = 'all' | ReadingStatus
+/** A reading status of yours, or a household one: "nobody has read or started it",
+ *  "someone else has read it and you haven't". */
+export type StatusFilter = 'all' | ReadingStatus | 'unread_by_all' | 'read_by_others'
+export const HOUSEHOLD_STATUS_FILTERS = ['unread_by_all', 'read_by_others'] as const
 
 /** One tile in the library grid: an edition the household owns, however many copies. */
 export interface LibraryBook {
@@ -189,6 +193,24 @@ export interface BookDetail {
   tags: string[]
   /** Your reading sessions of this book, most recent day first. */
   mySessions: ReadingSession[]
+  /** Notes and quotes from everyone in the household, oldest first. Only the writer can change one. */
+  notes: BookNote[]
+  /** The book's authors, in order, for their author pages. */
+  authorLinks: { id: string; name: string }[]
+}
+
+export type NoteKind = 'note' | 'quote'
+export const MAX_NOTE_LENGTH = 2000
+
+export interface BookNote {
+  id: string
+  userId: string
+  kind: NoteKind
+  body: string
+  /** The page a quote is on, if given. */
+  page: number | null
+  createdAt: number
+  updatedAt: number
 }
 
 /**
@@ -321,6 +343,19 @@ export interface UpNextEntry {
 export interface UpNextResponse {
   mine: UpNextEntry[]
   others: { member: Member; entries: UpNextEntry[] }[]
+  /** Books you've paused, most recently put down first: waiting to be picked up again. */
+  paused: PausedBook[]
+}
+
+export interface PausedBook {
+  editionId: string
+  title: string
+  authors: string | null
+  coverUrl: string | null
+  progressPage: number | null
+  pageCount: number | null
+  /** When you paused it. */
+  pausedAt: number
 }
 
 // ─── Wishlist ────────────────────────────────────────────────────────────────────
@@ -585,6 +620,57 @@ export interface LocationsResponse {
   locations: { name: string; count: number }[]
   /** Copies with no place recorded. */
   unplaced: number
+}
+
+// ─── Authors ─────────────────────────────────────────────────────────────────────
+
+/** A book by the author that the household has (owned, wished for or read). */
+export interface AuthorBook {
+  editionId: string
+  title: string
+  coverUrl: string | null
+  year: number | null
+  owned: boolean
+  myStatus: ReadingStatus
+  /** Household members who've read it. */
+  readBy: string[]
+  onMyWishlist: boolean
+}
+
+/** One of the author's other books on Open Library, not in the household. */
+export interface AuthorWork {
+  workId: string
+  title: string
+  year: number | null
+  coverUrl: string | null
+  onMyWishlist: boolean
+}
+
+export interface AuthorResponse {
+  id: string
+  name: string
+  country: { code: string; name: string } | null
+  books: AuthorBook[]
+  /** Null when the author isn't linked to Open Library, or it couldn't be reached. */
+  works: AuthorWork[] | null
+}
+
+// ─── Tidy up ─────────────────────────────────────────────────────────────────────
+
+export interface TidyBook {
+  editionId: string
+  title: string
+  authors: string | null
+  coverUrl: string | null
+}
+
+/** Gaps to fill in on the shelf. `total` can be more than the books listed (up to 100). */
+export interface TidyResponse {
+  noCover: { total: number; books: TidyBook[] }
+  noPages: { total: number; books: TidyBook[] }
+  noCountry: { total: number; books: (TidyBook & { authorsWithoutCountry: { id: string; name: string }[] })[] }
+  /** Books the household owns in more than one edition, grouped by book. */
+  twoEditions: { workTitle: string; books: TidyBook[] }[]
 }
 
 // ─── Bookshelves ─────────────────────────────────────────────────────────────────

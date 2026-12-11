@@ -277,8 +277,8 @@ export async function importBooks(env: Env, user: SessionUser, books: ImportBook
       )
     }
 
-    if (book.status === 'read' || book.status === 'reading') {
-      const finishedAt = book.status === 'read' ? dayToMs(book.finishedAt) : null
+    if (book.status !== 'to-read') {
+      const finishedAt = book.status === 'read' || book.status === 'did_not_finish' ? dayToMs(book.finishedAt) : null
       if (!state) {
         statements.push(
           env.DB.prepare('INSERT INTO reading_states (user_id, edition_id, status, finished_at, rating, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind(
@@ -294,7 +294,7 @@ export async function importBooks(env: Env, user: SessionUser, books: ImportBook
       } else {
         // What's in Folio wins; the import only fills gaps.
         const status = state.status === 'unread' ? book.status : state.status
-        const finished = state.finished_at ?? (status === 'read' ? finishedAt : null)
+        const finished = state.finished_at ?? (status === 'read' || status === 'did_not_finish' ? finishedAt : null)
         const rating = state.rating ?? book.rating
         if (status !== state.status || finished !== state.finished_at || rating !== state.rating) {
           statements.push(
