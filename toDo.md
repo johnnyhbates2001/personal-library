@@ -36,8 +36,6 @@ want to do myself.
 
 ## Features
 
-*Nothing here right now.*
-
 - **Did not finish (and maybe Paused)**
     - A fourth status alongside Unread, Reading and Read
     - Kept out of "read" counts, but a soft negative for Discover
