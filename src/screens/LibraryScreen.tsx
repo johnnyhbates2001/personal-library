@@ -6,6 +6,7 @@ import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
 import { Shelf, type ShelfGroup } from '../components/Shelf'
+import { BulkBar } from '../components/BulkEdit'
 import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
 import { CheckIcon, ChevronDownIcon, CloseIcon, GridIcon, PinIcon, PlusIcon, RosetteIcon, ScanIcon, SearchIcon, ShelfIcon, SparkleIcon, TagIcon } from '../components/icons'
 
@@ -91,6 +92,9 @@ export function LibraryScreen() {
   const newReleases = useNewReleaseCount().data?.count ?? 0
   const [view, setView] = useLibraryView()
   const loans = useLoans()
+  // Selecting books for a bulk edit (null when not selecting).
+  const [selected, setSelected] = useState<string[] | null>(null)
+  const toggle = (editionId: string) => setSelected((s) => (s === null ? s : s.includes(editionId) ? s.filter((id) => id !== editionId) : [...s, editionId]))
 
   const filters: LibraryFilters = {
     q: deferredSearch,
@@ -246,7 +250,16 @@ export function LibraryScreen() {
           <span className="truncate">{SORT_LABEL[filters.sort]}</span>
           <ChevronDownIcon className="size-4 shrink-0" />
         </button>
-        <div role="group" aria-label="Show books as" className="flex shrink-0 rounded-xl bg-surface p-[3px]">
+        {books.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setSelected(selected === null ? [] : null)}
+            className={`tap ml-auto min-h-11 shrink-0 px-1 text-[14px] ${selected === null ? 'text-accent' : 'font-semibold text-ink'}`}
+          >
+            {selected === null ? 'Select' : 'Done'}
+          </button>
+        )}
+        <div role="group" aria-label="Show books as" className={`flex shrink-0 rounded-xl bg-surface p-[3px] ${selected !== null ? 'hidden' : ''}`}>
           {(
             [
               ['grid', 'Covers', <GridIcon key="g" />],
@@ -278,6 +291,13 @@ export function LibraryScreen() {
           ) : (
             <EmptyShelf />
           )
+        ) : selected !== null ? (
+          // Selecting: covers you tap to tick, in the library's order.
+          <BookGrid>
+            {books.map((book) => (
+              <BookTile key={book.editionId} book={book} showOwners={showOwners} note={sortNote(filters.sort, book)} selected={selected.includes(book.editionId)} onToggle={toggle} />
+            ))}
+          </BookGrid>
         ) : filters.sort === 'series' && view === 'grid' ? (
           <SeriesGroups books={books} showOwners={showOwners} />
         ) : view === 'shelf' ? (
@@ -293,6 +313,15 @@ export function LibraryScreen() {
           {query.isFetchingNextPage && <Spinner />}
         </div>
       </div>
+
+      {selected !== null && (
+        <BulkBar
+          editionIds={selected}
+          loaded={books.length}
+          onSelectAll={() => setSelected(books.map((b) => b.editionId))}
+          onDone={() => setSelected(null)}
+        />
+      )}
 
       <Sheet open={whereOpen} onClose={() => setWhereOpen(false)} title="Where is it?">
         <ul className="pb-3">

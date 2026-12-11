@@ -141,6 +141,7 @@ export function SettingsScreen() {
           </span>
           {exporting ? <Spinner className="size-[18px] text-ink-muted" /> : <ShareIcon className="size-[18px] shrink-0 text-ink-muted" strokeWidth={2} />}
         </button>
+        <LinkRow to="/restore" label="Restore from an export" detail="Merges it in; nothing here is overwritten" />
       </Group>
 
       <button type="button" onClick={() => setConfirmSignOut(true)} className="tap mx-5 mt-[22px] h-[54px] w-[calc(100%-2.5rem)] rounded-[18px] bg-surface text-[15px] font-medium text-danger">

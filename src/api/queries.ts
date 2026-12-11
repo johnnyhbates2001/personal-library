@@ -1,6 +1,9 @@
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type {
   AddToLibraryResponse,
+  AddPastReadRequest,
+  BulkEditRequest,
+  BulkEditResponse,
   AuthorResponse,
   CountriesResponse,
   CountryBasis,
@@ -849,6 +852,60 @@ export function useEditNotes(editionId: string) {
           ? api.patch<BookDetail>(`/notes/${change.noteId}`, { body: change.body, page: change.page })
           : api.delete<BookDetail>(`/notes/${change.noteId}`),
     onSuccess: (book) => qc.setQueryData(keys.book(editionId), book),
+  })
+}
+
+// ─── Bulk edit ───────────────────────────────────────────────────────────────────
+
+export function useBulkEdit() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (request: BulkEditRequest) => api.post<BulkEditResponse>('/library/bulk', request),
+    onSettled: () => {
+      invalidateBooks(qc)
+      void qc.invalidateQueries({ queryKey: ['book'] })
+      void qc.invalidateQueries({ queryKey: keys.locations })
+      void qc.invalidateQueries({ queryKey: keys.tags })
+    },
+  })
+}
+
+// ─── Linking a hand-entered book ─────────────────────────────────────────────────
+
+export function useLinkBook(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (openLibraryWorkId: string) => api.post<BookDetail>(`/library/books/${editionId}/link`, { openLibraryWorkId }),
+    onSuccess: (book) => qc.setQueryData(keys.book(editionId), book),
+    onSettled: () => {
+      invalidateBooks(qc)
+      void qc.invalidateQueries({ queryKey: keys.series(editionId) })
+      void qc.invalidateQueries({ queryKey: ['related'] })
+    },
+  })
+}
+
+// ─── Re-reads ────────────────────────────────────────────────────────────────────
+
+export type RereadChange =
+  | { kind: 'start' }
+  | { kind: 'cancel' }
+  | { kind: 'add'; read: AddPastReadRequest }
+  | { kind: 'delete'; readId: string }
+
+export function useReread(editionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (change: RereadChange) =>
+      change.kind === 'start'
+        ? api.post<BookDetail>(`/library/books/${editionId}/reread`, {})
+        : change.kind === 'cancel'
+          ? api.delete<BookDetail>(`/library/books/${editionId}/reread`)
+          : change.kind === 'add'
+            ? api.post<BookDetail>(`/library/books/${editionId}/past-reads`, change.read)
+            : api.delete<BookDetail>(`/past-reads/${change.readId}`),
+    onSuccess: (book) => qc.setQueryData(keys.book(editionId), book),
+    onSettled: () => invalidateBooks(qc),
   })
 }
 

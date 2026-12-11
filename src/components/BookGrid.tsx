@@ -17,6 +17,8 @@ export const BookTile = memo(function BookTile({
   showSeriesNumber = false,
   note,
   delay = 0,
+  selected = false,
+  onToggle,
 }: {
   book: LibraryBook
   showOwners: boolean
@@ -25,6 +27,9 @@ export const BookTile = memo(function BookTile({
   note?: string | null
   /** Covers rise in turn on first load. */
   delay?: number
+  /** Selecting books for a bulk edit: a tap ticks the book instead of opening it. */
+  selected?: boolean
+  onToggle?: (editionId: string) => void
 }) {
   const { me, household } = useMe()
   const myStatus = book.readers.find((r) => r.userId === me.id)?.status ?? 'unread'
@@ -37,8 +42,21 @@ export const BookTile = memo(function BookTile({
 
   return (
     <li className="anim-spine [content-visibility:auto] [contain-intrinsic-size:auto_220px]" style={delay ? { animationDelay: `${delay}ms` } : undefined}>
-      <Link to={`/book/${book.editionId}`} className="group block transition-transform duration-300 active:scale-[0.96]" aria-label={`${book.title}${book.authors ? ` by ${book.authors}` : ''}`}>
-        <div className="relative">
+      <TileLink
+        editionId={book.editionId}
+        label={`${book.title}${book.authors ? ` by ${book.authors}` : ''}`}
+        selected={selected}
+        onToggle={onToggle}
+      >
+        <div className={`relative transition-transform duration-200 ${selected ? 'scale-[0.92]' : ''}`}>
+          {onToggle && (
+            <span
+              aria-hidden="true"
+              className={`absolute top-1.5 right-1.5 z-10 flex size-6 items-center justify-center rounded-full ring-2 ring-paper/80 ${selected ? 'bg-accent text-accent-ink' : 'bg-paper/70 text-transparent'}`}
+            >
+              <CheckIcon className="size-3.5" strokeWidth={3} />
+            </span>
+          )}
           <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
           {(myStatus === 'reading' || myStatus === 'paused') && (
             <span
@@ -55,7 +73,7 @@ export const BookTile = memo(function BookTile({
               <RosetteIcon className="size-3.5" strokeWidth={2.2} />
             </span>
           )}
-          {myStatus === 'read' && (
+          {myStatus === 'read' && !onToggle && (
             <span className="absolute top-1.5 right-1.5 flex size-5 items-center justify-center rounded-full bg-paper/90 text-accent" title="Read">
               <CheckIcon className="size-3.5" strokeWidth={2.6} />
             </span>
@@ -80,10 +98,26 @@ export const BookTile = memo(function BookTile({
           book.authors && <p className="truncate text-[12px] text-ink-muted">{book.authors}</p>
         )}
         {note && <p className="truncate text-[12px] text-ink-faint tabular-nums">{note}</p>}
-      </Link>
+      </TileLink>
     </li>
   )
 })
+
+/** The book's page, or (while selecting) a toggle. */
+function TileLink({ editionId, label, selected, onToggle, children }: { editionId: string; label: string; selected: boolean; onToggle?: (editionId: string) => void; children: React.ReactNode }) {
+  if (onToggle) {
+    return (
+      <button type="button" aria-pressed={selected} aria-label={label} onClick={() => onToggle(editionId)} className="block w-full text-left">
+        {children}
+      </button>
+    )
+  }
+  return (
+    <Link to={`/book/${editionId}`} className="group block transition-transform duration-300 active:scale-[0.96]" aria-label={label}>
+      {children}
+    </Link>
+  )
+}
 
 /** Small round badge showing who owns a copy: an initial, or "&" for both of you. */
 export function OwnerDot({ userId, size = 'sm' }: { userId: string | null; size?: 'sm' | 'md' }) {

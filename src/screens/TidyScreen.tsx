@@ -19,8 +19,8 @@ export default function TidyScreen() {
       </main>
     )
   }
-  const { noCover, noPages, noCountry, twoEditions } = tidy.data
-  const all = noCover.total + noPages.total + noCountry.total + twoEditions.length
+  const { notLinked, noCover, noPages, noCountry, twoEditions } = tidy.data
+  const all = notLinked.total + noCover.total + noPages.total + noCountry.total + twoEditions.length
   return (
     <main className="pb-16">
       <NavBar title="Tidy up" subtitle={all ? 'Small gaps on your shelf. Fixing them makes stats, the map and Discover better.' : undefined} />
@@ -28,6 +28,11 @@ export default function TidyScreen() {
         <EmptyState icon={<CheckIcon />} title="All tidy" message="Every book on your shelf has a cover, a page count and an author with a country, and nothing is here twice." />
       ) : (
         <>
+          <Group title="Not linked to Open Library" total={notLinked.total} hint="Typed in by hand. Find each on Open Library to get its series, subjects and author pages.">
+            {notLinked.books.map((b) => (
+              <Row key={b.editionId} book={b} to={`/book/${b.editionId}?link=1`} />
+            ))}
+          </Group>
           <Group title="No cover" total={noCover.total} hint="Open the book, then Edit details to paste a cover link.">
             {noCover.books.map((b) => (
               <Row key={b.editionId} book={b} to={`/book/${b.editionId}?edit=1`} />

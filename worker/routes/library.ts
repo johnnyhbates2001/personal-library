@@ -1,8 +1,9 @@
-import { EDITABLE_FIELDS, HOUSEHOLD_STATUS_FILTERS, MAX_RATING, READING_STATUSES, SPECIAL_TAGS, type SpecialTag, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type PickLength, type StatusFilter } from '../../shared/api'
+import { EDITABLE_FIELDS, HOUSEHOLD_STATUS_FILTERS, MAX_BULK_BOOKS, MAX_RATING, MAX_TAG_LENGTH, type BulkAction, READING_STATUSES, SPECIAL_TAGS, type SpecialTag, type EditableEditionFields, type LibraryPage, type LibrarySort, type OwnerChoice, type PickLength, type StatusFilter } from '../../shared/api'
 import { withAuth } from '../lib/auth'
 import { badRequest, json, readJsonObject } from '../lib/http'
 import { oneOf, optionalPositiveInt, optionalString, optionalUrl, requiredId, requiredString } from '../lib/validate'
 import { queryLibrary, type LibraryQuery } from '../db/library'
+import { bulkEdit } from '../services/bulk'
 import { addToLibrary, changeCopyOwner, getBookDetail, removeCopy, setProgress, setRating, setReadingDates, setReadingStatus, updateBookDetails } from '../services/library'
 import { getSeriesForBook, maybeEnrich } from '../services/series'
 import { getRelatedBooks } from '../services/related'
@@ -171,7 +172,7 @@ export const handleSetCopySpecial = withAuth(async ({ request, env, params, user
 
 /** A date for a reading state: a timestamp no earlier than 1900 and no later than
  *  tomorrow (time zones), or null to clear it. */
-function readingDate(value: unknown, field: string): number | null | undefined {
+export function readingDate(value: unknown, field: string): number | null | undefined {
   if (value === undefined || value === null) return value
   if (typeof value !== 'number' || !Number.isFinite(value) || value < Date.UTC(1900, 0, 1) || value > Date.now() + 86_400_000) {
     throw badRequest(`${field} must be a date between 1900 and today.`)
@@ -219,3 +220,27 @@ export const handleDeleteSession = withAuth(async ({ env, params, user }) => {
 })
 
 export const handleGetTidyList = withAuth(async ({ env, user }) => json(await getTidyList(env, user)))
+
+/** { editionIds, action }: one change to many books (see services/bulk.ts). */
+export const handleBulkEdit = withAuth(async ({ request, env, user }) => {
+  const body = await readJsonObject(request)
+  if (!Array.isArray(body.editionIds) || body.editionIds.length === 0 || body.editionIds.length > MAX_BULK_BOOKS) {
+    throw badRequest(`editionIds must list 1 to ${MAX_BULK_BOOKS} books.`)
+  }
+  const editionIds = [...new Set(body.editionIds.map((id) => requiredId(id, 'editionIds')))]
+  const raw = body.action
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw badRequest('action is required.')
+  const a = raw as Record<string, unknown>
+  const kind = oneOf<BulkAction['kind']>(a.kind, 'action.kind', ['place', 'shelf', 'addTag', 'removeTag', 'owner', 'markRead', 'upNext', 'remove'])
+  const action: BulkAction =
+    kind === 'place'
+      ? { kind, location: optionalString(a.location, 'Location', 80) ?? null }
+      : kind === 'shelf'
+        ? { kind, shelfId: requiredId(a.shelfId, 'shelfId') }
+        : kind === 'addTag' || kind === 'removeTag'
+          ? { kind, tag: requiredString(a.tag, 'Tag', MAX_TAG_LENGTH) }
+          : kind === 'owner'
+            ? { kind, owner: parseOwnerChoice(a.owner) }
+            : { kind }
+  return json(await bulkEdit(env, user, editionIds, action))
+})

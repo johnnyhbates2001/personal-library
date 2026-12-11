@@ -28,6 +28,10 @@ interface Row {
   country_codes: string
   shelved_at: number | null
   housemate_loved: number
+  /** 1 for an earlier read of a book (re-reads), 0 for the current one. */
+  past: number
+  /** Set on the second and later reads of the same book. */
+  reread?: boolean
 }
 
 /** The calendar year, month and day of a timestamp in the person's time zone. */
@@ -45,6 +49,7 @@ const toBook = (r: Row): StatsBook => ({
   rating: r.rating,
   pageCount: r.page_count,
   owned: !!r.owned,
+  reread: !!r.reread,
 })
 
 function countAuthorsAndSubjects(r: Row, authors: Map<string, number>, subjects: Map<string, number>) {
@@ -109,16 +114,20 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
        (SELECT MIN(li.added_at) FROM library_items li WHERE li.household_id = ?1 AND li.edition_id = e.id) AS shelved_at,
        EXISTS (SELECT 1 FROM reading_states h JOIN users hu ON hu.id = h.user_id AND hu.household_id = ?1
           WHERE h.edition_id = e.id AND h.user_id != r.user_id AND h.rating >= 4) AS housemate_loved
-     FROM reading_states r
+     FROM (
+       SELECT user_id, edition_id, status, started_at, finished_at, rating, 0 AS past FROM reading_states WHERE status IN ('read', 'reading')
+       -- Each earlier read counts too, in the year it was finished.
+       UNION ALL SELECT user_id, edition_id, 'read', started_at, finished_at, rating, 1 FROM past_reads
+     ) r
      JOIN users u ON u.id = r.user_id AND u.household_id = ?1
      JOIN editions e ON e.id = r.edition_id
      LEFT JOIN works w ON w.id = e.work_id
-     LEFT JOIN household_edition_overrides o ON o.household_id = ?1 AND o.edition_id = e.id
-     WHERE r.status IN ('read', 'reading')`,
+     LEFT JOIN household_edition_overrides o ON o.household_id = ?1 AND o.edition_id = e.id`,
   )
     .bind(user.householdId)
     .all<Row>()
   const results = states.filter((r) => r.status === 'read')
+  markRereads(results)
 
   const mine = results.filter((r) => r.user_id === user.id)
   const thisYear = localDate(Date.now(), tzOffsetMinutes).year
@@ -222,7 +231,7 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
       latest: books.length ? toBook(books[0]!) : null,
     },
     books: books.map(toBook),
-    undated: mine.filter((r) => r.finished_at === null).map(toBook),
+    undated: mine.filter((r) => r.finished_at === null && !r.past).map(toBook),
     allTime: { booksRead: mine.length, pagesRead: mine.reduce((s, r) => s + (r.page_count ?? 0), 0) },
     household: [...household].map(([memberId, t]) => ({ memberId, ...t })),
     activity: [...days.values()].sort((a, b) => a.date.localeCompare(b.date)),
@@ -231,6 +240,23 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
     growth,
     tastes: tastesByYear(mine, tzOffsetMinutes),
     challenges: challengeProgress(mine, books, year, tzOffsetMinutes, new Set(chosen.map((c) => c.challenge))),
+  }
+}
+
+/**
+ * Flags the second and later reads of each book by each person. Undated reads come
+ * first (they were long ago); then by finish date, with the current read last.
+ */
+function markRereads(rows: Row[]) {
+  const byBook = new Map<string, Row[]>()
+  for (const r of rows) {
+    const key = `${r.user_id}|${r.edition_id}`
+    byBook.set(key, [...(byBook.get(key) ?? []), r])
+  }
+  for (const reads of byBook.values()) {
+    if (reads.length < 2) continue
+    reads.sort((a, b) => (a.finished_at ?? -Infinity) - (b.finished_at ?? -Infinity) || b.past - a.past)
+    reads.forEach((r, i) => (r.reread = i > 0))
   }
 }
 

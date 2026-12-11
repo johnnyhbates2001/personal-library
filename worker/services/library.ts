@@ -1,5 +1,6 @@
 import { matchPlaceToShelf } from './bookshelves'
 import { listNotes } from './notes'
+import { archiveStatement, isReread, listPastReads } from './rereads'
 import type {
   AddToLibraryResponse,
   BookDetail,
@@ -30,7 +31,7 @@ export async function resolveOwner(db: D1Database, user: SessionUser, owner: Own
 }
 
 export async function getBookDetail(env: Env, user: SessionUser, editionId: string, options: { force?: boolean } = {}): Promise<BookDetail> {
-  const [view, copies, readers, upNextUserIds, wishlistUserIds, tags, mySessions, notes, authorRows] = await Promise.all([
+  const [view, copies, readers, upNextUserIds, wishlistUserIds, tags, mySessions, notes, authorRows, pastReads] = await Promise.all([
     getEditionForHousehold(env.DB, user.householdId, editionId),
     listCopies(env.DB, user.householdId, editionId),
     listReaders(env.DB, user.householdId, editionId),
@@ -42,13 +43,14 @@ export async function getBookDetail(env: Env, user: SessionUser, editionId: stri
     env.DB.prepare('SELECT a.id, a.name FROM edition_authors ea JOIN authors a ON a.id = ea.author_id WHERE ea.edition_id = ? ORDER BY ea.position')
       .bind(editionId)
       .all<{ id: string; name: string }>(),
+    listPastReads(env.DB, user.id, editionId),
   ])
   // Only books the household owns, wishes for or has read are visible: never an arbitrary edition id.
   if (!view || (!options.force && copies.length === 0 && wishlistUserIds.length === 0 && readers.length === 0)) {
     throw notFound('That book isn’t in your library.')
   }
   const reading = readers.some((r) => r.userId === user.id && r.status === 'reading')
-  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null, tags, mySessions, notes, authorLinks: authorRows.results }
+  return { ...view, copies, readers, upNextUserIds, wishlistUserIds, myPace: reading ? await readingPace(env, user) : null, tags, mySessions, notes, authorLinks: authorRows.results, pastReads }
 }
 
 /** Fixes when you started or finished a book, e.g. one read years ago. `undefined`
@@ -85,7 +87,8 @@ async function requireEdition(env: Env, editionId: string) {
 async function tidyHistory(env: Env, user: SessionUser, editionId: string) {
   await env.DB.prepare(
     `DELETE FROM reading_states WHERE user_id = ?1 AND edition_id = ?2 AND status = 'unread' AND rating IS NULL
-       AND NOT EXISTS (SELECT 1 FROM library_items WHERE household_id = ?3 AND edition_id = ?2)`,
+       AND NOT EXISTS (SELECT 1 FROM library_items WHERE household_id = ?3 AND edition_id = ?2)
+       AND NOT EXISTS (SELECT 1 FROM past_reads WHERE user_id = ?1 AND edition_id = ?2)`,
   )
     .bind(user.id, editionId, user.householdId)
     .run()
@@ -208,9 +211,9 @@ export async function setRating(env: Env, user: SessionUser, editionId: string, 
 
 /** The state a page or status change starts from, for recording reading sessions. */
 async function currentState(env: Env, user: SessionUser, editionId: string) {
-  return env.DB.prepare('SELECT status, progress_page FROM reading_states WHERE user_id = ? AND edition_id = ?')
+  return env.DB.prepare('SELECT status, progress_page, started_at, finished_at, rating FROM reading_states WHERE user_id = ? AND edition_id = ?')
     .bind(user.id, editionId)
-    .first<{ status: ReadingStatus; progress_page: number | null }>()
+    .first<{ status: ReadingStatus; progress_page: number | null; started_at: number | null; finished_at: number | null; rating: number | null }>()
 }
 
 /**
@@ -252,6 +255,8 @@ export async function setReadingStatus(env: Env, user: SessionUser, editionId: s
   const before = await currentState(env, user, editionId)
   if (status === 'read' && today && before?.status === 'reading') await recordFinish(env, user, editionId, before.progress_page, today)
   const now = Date.now()
+  // Reading a finished book again keeps the earlier read (see rereads.ts).
+  if (before && isReread(before, status, now)) await archiveStatement(env.DB, user.id, editionId, before).run()
   await env.DB.prepare(
     `INSERT INTO reading_states (user_id, edition_id, status, started_at, finished_at, updated_at)
      VALUES (?1, ?2, ?3, CASE WHEN ?3 IN ('reading', 'paused', 'did_not_finish') THEN ?4 END, CASE WHEN ?3 IN ('read', 'did_not_finish') THEN ?4 END, ?4)

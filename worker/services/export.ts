@@ -15,7 +15,7 @@ const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOStrin
 export async function buildExport(env: Env, user: SessionUser): Promise<FolioExportV1> {
   const db = env.DB
   const household = await getHousehold(db, user.householdId)
-  const [copies, reading, upNext, wishlist, loans, tags, sessions, notes] = await db.batch<Record<string, unknown>>([
+  const [copies, reading, upNext, wishlist, loans, tags, sessions, notes, pastReads] = await db.batch<Record<string, unknown>>([
       db
         .prepare('SELECT edition_id, owner_user_id, added_at, location, special_tags, special_note FROM library_items WHERE household_id = ? AND (owner_user_id = ? OR owner_user_id IS NULL) ORDER BY added_at')
         .bind(user.householdId, user.id),
@@ -36,10 +36,11 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
       db.prepare(`SELECT t.edition_id, t.tag FROM book_tags t WHERE t.household_id = ?1 AND ${householdSeesBook('t', '?1')} ORDER BY t.tag COLLATE NOCASE`).bind(user.householdId),
       db.prepare('SELECT edition_id, day, start_page, end_page, minutes FROM reading_sessions WHERE user_id = ? ORDER BY day, created_at').bind(user.id),
       db.prepare('SELECT edition_id, kind, body, page, created_at, updated_at FROM book_notes WHERE user_id = ? ORDER BY created_at').bind(user.id),
+      db.prepare('SELECT edition_id, started_at, finished_at, rating FROM past_reads WHERE user_id = ? ORDER BY finished_at, created_at').bind(user.id),
   ])
 
   const editionIds = new Set<string>()
-  for (const result of [copies, reading, upNext, wishlist, loans, sessions, notes]) for (const row of result.results) editionIds.add(row.edition_id as string)
+  for (const result of [copies, reading, upNext, wishlist, loans, sessions, notes, pastReads]) for (const row of result.results) editionIds.add(row.edition_id as string)
 
   // Tags are the household's, so only those on books already in this export.
   const bookTags = new Map<string, string[]>()
@@ -106,6 +107,12 @@ export async function buildExport(env: Env, user: SessionUser): Promise<FolioExp
       finishedAt: iso(r.finished_at as number | null),
       rating: (r.rating as number | null) ?? null,
       progressPage: (r.progress_page as number | null) ?? null,
+    })),
+    pastReads: pastReads.results.map((r) => ({
+      book: r.edition_id as string,
+      startedAt: iso(r.started_at as number | null),
+      finishedAt: iso(r.finished_at as number | null),
+      rating: (r.rating as number | null) ?? null,
     })),
     upNext: upNext.results.map((r, index) => ({ book: r.edition_id as string, position: index + 1, addedAt: iso(r.added_at as number)! })),
     wishlist: wishlist.results.map((r) => ({ book: r.edition_id as string, addedAt: iso(r.added_at as number)!, anyEdition: r.any_edition === 1 })),

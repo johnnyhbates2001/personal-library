@@ -41,6 +41,15 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   records when you stopped and the page you got to; it leaves Up Next, isn't counted
   as read anywhere (Year in Books, Literary DNA, challenges), and nudges Discover away
   from similar books. Pick and the map's "to read" lists skip both.
+- **Re-reads.** On a book you've read, **Read it again** starts a new read and keeps
+  the earlier one with its own dates and the rating you gave it then (choosing
+  *Reading* on a book finished more than an hour ago does the same; sooner than that
+  counts as putting a mistake right). The book page lists your earlier reads, and
+  **Add an earlier read** records one from before Folio, dates and rating optional.
+  Year in Books counts each read in the year it was finished, marked *again* on the
+  cover wall. Changed your mind? **Not re-reading after all** puts the last read back.
+- **Buddy reading.** When your housemate is reading a book too, its page says which
+  page they're on and how far ahead or behind you they are.
 - **Notes and quotes.** A book's page has a notebook: your thoughts, and favourite
   quotes with the page they're on. Your housemate can read your notes but only you
   can change them. They're in your export.
@@ -141,9 +150,18 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
 - **Filters.** Besides owner, place, tags and special copies, the Library filters by
   your status (including *Paused* and *Didn't finish*) and, with a housemate, by
   *Unread by both* (nobody has read or started it) and *Read by them, not me*.
-- **Tidy up.** **You → Tidy up** lists books on the shelf with no cover, no page
-  count, or an author with no country, and books you own in two editions, each a tap
-  from where to fix it.
+- **Tidy up.** **You → Tidy up** lists books on the shelf typed in by hand and not
+  linked to Open Library, with no cover, no page count, or an author with no country,
+  and books you own in two editions, each a tap from where to fix it.
+- **Bulk edit.** In the Library, **Select**, tick books (or **All**), then **Change**:
+  put them on a shelf in the order you ticked them, set where they're kept, add or
+  remove a tag, change whose they are, mark them read (undated, for books read before
+  Folio), add them to Up Next, or remove them. Books a change doesn't apply to (a
+  housemate's own copy, a book you've already read) are left as they are and counted.
+- **Linking a hand-entered book.** A book typed in by hand shows **Find it on Open
+  Library** on its page. Choosing the match links it to that work, so it gets its
+  series, subjects, "More like this", author pages and a typical page count. Only gaps
+  (cover, description) are filled; what you typed stays.
 - **Sorting.** The Library sorts by recently added, title, author, series, your own
   rating, or year first published. The year is the household's corrected date if
   there is one, else Open Library's first publication year for the book, else the
@@ -215,8 +233,9 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   currently popular books in your favourite subjects. Each pick says why it was
   chosen. Tap **Want to read** to add it to your wishlist, or ✕ so it's never
   suggested again. No paid APIs or AI are involved. See [How Discover works](#how-discover-works).
-- **Export.** You can download a versioned JSON file of your data at any time. See
-  [docs/export-format.md](docs/export-format.md).
+- **Export and restore.** You can download a versioned JSON file of your data at any
+  time, and restore one under **You → Restore from an export**. See
+  [Export your data](#export-your-data) and [docs/export-format.md](docs/export-format.md).
 
 ## Tech stack
 
@@ -484,9 +503,28 @@ The API endpoint is `GET /api/export` (signed in). It returns
 `folio-<username>-<date>.json`.
 
 The export contains your copies and the household's shared (*Ours*) copies, plus your
-reading history and ratings, Up Next, wishlist, the loans of your copies and the household's tags on those books. It doesn't contain your housemate's own copies
+reading history and ratings (earlier reads of re-read books too), reading sessions, notes, Up Next, wishlist, the loans of your copies and the household's tags on those books. It doesn't contain your housemate's own copies
 or lists. Each person exports their own. The format is versioned and documented in
 [docs/export-format.md](docs/export-format.md).
+
+### Restore from an export
+
+**You → Restore from an export** loads an export back in, for example after starting
+afresh. It merges, so it's safe to run more than once: nothing already in Folio is
+changed or removed, and a second restore of the same file adds nothing.
+
+- Each book is matched to one Folio knows (its Folio id, then ISBN-13, Open Library id,
+  Google id, or a hand-entered book with the same title and authors), or recreated
+  from the file's details without asking Open Library.
+- Copies come back as yours or *Ours*, with their place and special-copy details. A
+  place that's exactly a bookcase shelf's name puts the copy on that shelf.
+- Your reading status is restored only where you have none (or the book is still
+  *Unread*); earlier reads, sessions, notes, tags, Up Next (in order), wishlist and
+  open loans are added unless they're already there.
+- The app reads the file on the phone and sends it in batches (`POST /api/restore`,
+  up to 25 books and 1 MB at a time), so a big library takes a little while and can
+  be stopped and carried on.
+- If the file is someone else's export, the app warns you before restoring it.
 
 ## Import from Goodreads or StoryGraph
 
@@ -586,7 +624,7 @@ shared/            Types and ISBN logic used by both the app and the Worker
 worker/
   index.ts         Request routing, origin checks, security headers
   routes/          HTTP handlers (validation → service call → JSON)
-  services/        Business rules (library, sessions, notes, authors, tidy-up, Up Next, wishlist, catalogue, series, shelf, bookshelves, countries, stats, export)
+  services/        Business rules (library, sessions, re-reads, notes, authors, tidy-up, bulk edit, restore, Up Next, wishlist, catalogue, series, shelf, bookshelves, countries, stats, export)
   db/              SQL queries
   providers/       Open Library, Google Books and Wikidata clients and normalisation
   migrations/      D1 schema
@@ -628,8 +666,10 @@ public/            Icons, splash screens, _headers (CSP)
   up to one session. A day you read but didn't move your page or log a session doesn't
   show.
 - **Bookshelves** aren't in the export as rooms and bookcases: each copy's place
-  carries the shelf's name, so nothing is lost, but an import doesn't rebuild the
-  bookcases. Room and bookcase names are up to 30 characters, so a shelf's name fits a
+  carries the shelf's name, so nothing is lost, but a restore doesn't rebuild the
+  bookcases (build them again and restore puts copies back on shelves of the same name).
+- **Re-reads** keep each earlier read's dates and rating, but reading sessions aren't
+  split by read: a book's page lists all your sessions of it. Room and bookcase names are up to 30 characters, so a shelf's name fits a
   place.
 - **Offline changes** aren't queued. Without a connection, Folio shows a clear "you're
   offline" message.

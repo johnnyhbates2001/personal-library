@@ -1,9 +1,10 @@
-import type { EditionCandidate, HouseholdPresence, LookupResponse, ManualBookRequest, WishlistResponse, WorkDetail, WorkSearchResult } from '../../shared/api'
+import type { BookDetail, EditionCandidate, HouseholdPresence, LookupResponse, ManualBookRequest, WishlistResponse, WorkDetail, WorkSearchResult } from '../../shared/api'
 import { parseIsbn } from '../../shared/isbn'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
-import { clearMiss, findEditionIdBy, getEditionForHousehold, isRecentMiss, recordMiss, saveEdition } from '../db/editions'
-import { HttpError, notFound } from '../lib/http'
+import { authorStatements, clearMiss, findEditionIdBy, getEditionForHousehold, isRecentMiss, recordMiss, saveEdition } from '../db/editions'
+import { badRequest, HttpError, notFound } from '../lib/http'
+import { newId } from '../lib/ids'
 import { enforceRateLimit } from '../lib/rateLimit'
 import { cached as edgeCached } from '../lib/edgeCache'
 import { getHouseholdPresence } from '../db/library'
@@ -11,6 +12,7 @@ import { ProviderError, type ProviderContext } from '../providers/http'
 import {
   getOpenLibraryEdition,
   getOpenLibraryWork,
+  getOpenLibraryWorkWithAuthors,
   rankEditions,
   typicalEdition,
   listOpenLibraryWorkEditions,
@@ -20,6 +22,7 @@ import {
 } from '../providers/openLibrary'
 import { lookupGoogleBooksIsbn } from '../providers/googleBooks'
 import { addToWishlist } from './wishlist'
+import { getBookDetail } from './library'
 import { fillGaps, type NormalisedEdition } from '../providers/normalise'
 
 const unavailable = () =>
@@ -260,4 +263,49 @@ export async function createManualEdition(env: Env, user: SessionUser, input: Ma
   })
   if (isbn13) await clearMiss(env.DB, isbn13)
   return buildLookupResponse(env, user, editionId)
+}
+
+// ─── Linking a hand-entered book ─────────────────────────────────────────────────
+
+/**
+ * Links a book typed in by hand to its Open Library work, so it gets series,
+ * subjects, "More like this", author pages and a typical page count. Only gaps are
+ * filled (a cover, a description): what was typed in stays as it is.
+ */
+export async function linkToOpenLibrary(env: Env, user: SessionUser, editionId: string, olWorkId: string): Promise<BookDetail> {
+  await getBookDetail(env, user, editionId) // 404 unless the household can see it
+  const row = await env.DB.prepare('SELECT source, work_id FROM editions WHERE id = ?').bind(editionId).first<{ source: string; work_id: string | null }>()
+  if (row?.source !== 'manual' || row.work_id !== null) throw badRequest('This book is already linked to Open Library.')
+  await lookupLimit(env, user)
+  let found: Awaited<ReturnType<typeof getOpenLibraryWorkWithAuthors>>
+  try {
+    found = await getOpenLibraryWorkWithAuthors(olWorkId, providerContext(env))
+  } catch (error) {
+    if (error instanceof ProviderError) throw unavailable()
+    throw error
+  }
+  if (!found) throw notFound('We couldn’t find that book on Open Library.')
+  const { work, authors } = found
+  const now = Date.now()
+  const db = env.DB
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO works (id, title, ol_work_id, subjects, subjects_fetched_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
+         ON CONFLICT (ol_work_id) DO UPDATE SET
+           subjects = COALESCE(works.subjects, excluded.subjects),
+           subjects_fetched_at = COALESCE(works.subjects_fetched_at, excluded.subjects_fetched_at)`,
+      )
+      .bind(newId(), work.title, olWorkId, work.subjects.length ? JSON.stringify(work.subjects) : null, work.subjects.length ? now : null, now),
+    db
+      .prepare(
+        `UPDATE editions SET work_id = (SELECT id FROM works WHERE ol_work_id = ?1),
+           cover_url = COALESCE(cover_url, ?2), description = COALESCE(description, ?3), updated_at = ?4
+         WHERE id = ?5`,
+      )
+      .bind(olWorkId, work.coverUrl, work.description, now, editionId),
+    // Open Library's authors, so the book joins their author pages (the names you typed still show).
+    ...(authors.length ? [db.prepare('DELETE FROM edition_authors WHERE edition_id = ?').bind(editionId), ...authorStatements(db, editionId, authors, now)] : []),
+  ])
+  return getBookDetail(env, user, editionId, { force: true })
 }

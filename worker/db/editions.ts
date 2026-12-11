@@ -259,7 +259,7 @@ export async function saveEdition(db: D1Database, input: NewEditionInput): Promi
   return editionId
 }
 
-function authorStatements(db: D1Database, editionId: string, authors: NormalisedAuthor[], now: number): D1PreparedStatement[] {
+export function authorStatements(db: D1Database, editionId: string, authors: NormalisedAuthor[], now: number): D1PreparedStatement[] {
   const statements: D1PreparedStatement[] = []
   const seen = new Set<string>()
   authors.forEach((author, position) => {

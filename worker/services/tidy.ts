@@ -1,6 +1,6 @@
 /**
  * Tidy-up list: books on the shelf with gaps in what Folio knows (no cover, no page
- * count, an author with no country), and books the household owns in more than one
+ * count, an author with no country, typed in by hand and not linked), and books the household owns in more than one
  * edition. Each points to where it can be fixed.
  */
 import type { TidyBook, TidyResponse } from '../../shared/api'
@@ -15,11 +15,11 @@ export async function getTidyList(env: Env, user: SessionUser): Promise<TidyResp
   const base = `
     WITH owned AS (SELECT DISTINCT edition_id FROM library_items WHERE household_id = ?1)
     SELECT e.id AS edition_id, ${effective('title')} AS title, ${effective('authors_text')} AS authors, ${effective('cover_url')} AS cover_url,
-      ${PAGES_SQL} AS pages, e.work_id
+      ${PAGES_SQL} AS pages, e.work_id, e.source
     FROM owned
     JOIN editions e ON e.id = owned.edition_id
     LEFT JOIN household_edition_overrides o ON o.household_id = ?1 AND o.edition_id = e.id`
-  const [covers, pages, countries, twice] = await db.batch<Record<string, unknown>>([
+  const [covers, pages, countries, twice, unlinked] = await db.batch<Record<string, unknown>>([
     db.prepare(`SELECT * FROM (${base}) WHERE cover_url IS NULL ORDER BY title COLLATE NOCASE`).bind(user.householdId),
     db.prepare(`SELECT * FROM (${base}) WHERE pages IS NULL ORDER BY title COLLATE NOCASE`).bind(user.householdId),
     db.prepare(
@@ -37,6 +37,7 @@ export async function getTidyList(env: Env, user: SessionUser): Promise<TidyResp
          GROUP BY e2.work_id HAVING COUNT(DISTINCT li.edition_id) > 1)
        ORDER BY w.title COLLATE NOCASE, b.title COLLATE NOCASE`,
     ).bind(user.householdId),
+    db.prepare(`SELECT * FROM (${base}) WHERE source = 'manual' AND work_id IS NULL ORDER BY title COLLATE NOCASE`).bind(user.householdId),
   ])
 
   const toBook = (r: Record<string, unknown>): TidyBook => ({
@@ -56,6 +57,7 @@ export async function getTidyList(env: Env, user: SessionUser): Promise<TidyResp
   }
 
   return {
+    notLinked: list(unlinked!.results),
     noCover: list(covers!.results),
     noPages: list(pages!.results),
     noCountry: {

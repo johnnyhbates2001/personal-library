@@ -148,7 +148,7 @@ async function requireBookcase(env: Env, user: SessionUser, bookcaseId: string) 
   return bookcase
 }
 
-async function requireShelf(env: Env, user: SessionUser, shelfId: string) {
+export async function requireShelf(env: Env, user: SessionUser, shelfId: string) {
   const shelf = await env.DB.prepare('SELECT id, bookcase_id, position FROM shelves WHERE id = ? AND household_id = ?')
     .bind(shelfId, user.householdId)
     .first<{ id: string; bookcase_id: string; position: number }>()
@@ -339,14 +339,30 @@ export async function shelveCopy(env: Env, user: SessionUser, copyId: string, sh
 }
 
 function appendCopy(env: Env, shelfId: string, copyId: string) {
-  return env.DB.prepare(
-    `UPDATE library_items SET shelf_id = ?1, updated_at = ?3,
-       shelf_position = (SELECT COALESCE(MAX(shelf_position), 0) + 1 FROM library_items WHERE shelf_id = ?1 AND id <> ?2),
-       location = (SELECT ${LABEL_SQL} FROM shelves s JOIN bookcases b ON b.id = s.bookcase_id JOIN rooms r ON r.id = b.room_id WHERE s.id = ?1)
-     WHERE id = ?2`,
-  )
+  return appendCopyStatement(env.DB, shelfId, copyId).run()
+}
+
+/** Stands a copy at the right-hand end of a shelf; in a batch, copies go on in order. */
+export function appendCopyStatement(db: D1Database, shelfId: string, copyId: string) {
+  return db
+    .prepare(
+      `UPDATE library_items SET shelf_id = ?1, updated_at = ?3,
+         shelf_position = (SELECT COALESCE(MAX(shelf_position), 0) + 1 FROM library_items WHERE shelf_id = ?1 AND id <> ?2),
+         location = (SELECT ${LABEL_SQL} FROM shelves s JOIN bookcases b ON b.id = s.bookcase_id JOIN rooms r ON r.id = b.room_id WHERE s.id = ?1)
+       WHERE id = ?2`,
+    )
     .bind(shelfId, copyId, Date.now())
-    .run()
+}
+
+/** The shelf whose label ("Living room · Tall case · shelf 2") is exactly this place. */
+export async function shelfLabelled(env: Env, user: SessionUser, place: string): Promise<string | null> {
+  const row = await env.DB.prepare(
+    `SELECT s.id FROM shelves s JOIN bookcases b ON b.id = s.bookcase_id JOIN rooms r ON r.id = b.room_id
+     WHERE s.household_id = ? AND ${LABEL_SQL} = ? COLLATE NOCASE`,
+  )
+    .bind(user.householdId, place)
+    .first<{ id: string }>()
+  return row?.id ?? null
 }
 
 /**

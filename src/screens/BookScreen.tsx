@@ -19,6 +19,7 @@ import {
   useShelveCopy,
   useShelves,
   useSetSpecial,
+  useReread,
   useToggleUpNext,
   useUpdateBook,
   useWishlist,
@@ -41,6 +42,7 @@ import { ShelfPicker } from '../components/ShelfPicker'
 import { BuyLinks } from '../components/BuyLinks'
 import { ReadingSessions } from '../components/ReadingSessions'
 import { BookNotes } from '../components/BookNotes'
+import { LinkBookCard } from '../components/LinkBook'
 
 export function BookScreen() {
   const { editionId = '' } = useParams()
@@ -91,7 +93,8 @@ function BookView({ book }: { book: BookDetail }) {
   const leavesHistory = (status: ReadingStatus) => !owned && status === 'unread' && myRating === null && book.wishlistUserIds.length === 0
   const changeStatus = (status: ReadingStatus) =>
     setStatus.mutate(status, {
-      onSuccess: () => {
+      onSuccess: (updated) => {
+        if (updated.pastReads.length > book.pastReads.length) toast.show('Reading it again. Your earlier read is kept.')
         if (status === 'read' && inMyUpNext) toast.show('Marked as read and taken off Up Next')
         if (status === 'did_not_finish') toast.show(inMyUpNext ? 'Marked as not finished and taken off Up Next' : 'Marked as not finished')
         if (status === 'paused') toast.show('Paused. It waits on Up Next.')
@@ -163,6 +166,7 @@ function BookView({ book }: { book: BookDetail }) {
 
         {myStatus === 'reading' && (
           <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
+            <RereadNote book={book} />
             <ProgressPanel book={book} page={mine?.progressPage ?? null} startedAt={mine?.startedAt ?? null} />
             <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={null} read={false} />
             <ReadingSessions book={book} reading />
@@ -179,6 +183,7 @@ function BookView({ book }: { book: BookDetail }) {
         {myStatus === 'paused' && (
           <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
             <p className="font-display text-[20px]">Paused</p>
+            <RereadNote book={book} />
             <p className="mt-1 text-[14px] text-ink-soft">
               {mine?.progressPage ? `You stopped on page ${mine.progressPage}${book.edition.pageCount ? ` of ${book.edition.pageCount}` : ''}. ` : ''}
               It waits under Paused on Up Next until you pick it up again.
@@ -198,6 +203,7 @@ function BookView({ book }: { book: BookDetail }) {
         {myStatus === 'did_not_finish' && (
           <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px] text-center">
             <p className="font-display text-[20px]">You didn’t finish this</p>
+            <RereadNote book={book} />
             <p className="mt-1 text-[14px] text-ink-soft">
               {mine?.progressPage ? `You got to page ${mine.progressPage}. ` : ''}It isn’t counted as read, and Discover suggests fewer books like it.
             </p>
@@ -218,6 +224,7 @@ function BookView({ book }: { book: BookDetail }) {
             />
             <p className="font-display mt-1.5 text-[17px] text-accent italic">{myRating ? RATING_WORDS[myRating] : 'How did you like it?'}</p>
             <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={mine?.finishedAt ?? null} read />
+            <EarlierReads book={book} />
             <ReadingSessions book={book} reading={false} />
           </div>
         )}
@@ -263,7 +270,7 @@ function BookView({ book }: { book: BookDetail }) {
               {r.status === 'read'
                 ? 'has read this'
                 : r.status === 'reading'
-                  ? 'is reading this'
+                  ? `is reading this${r.progressPage ? `, on page ${r.progressPage}${buddyGap(r.progressPage, myStatus === 'reading' ? (mine?.progressPage ?? null) : null)}` : ''}`
                   : r.status === 'paused'
                     ? 'has paused this'
                     : r.status === 'did_not_finish'
@@ -317,6 +324,7 @@ function BookView({ book }: { book: BookDetail }) {
 
       <BookTags book={book} />
       <BookNotes book={book} />
+      <LinkBookCard book={book} startOpen={new URLSearchParams(window.location.search).get('link') === '1'} />
 
       {edition.series && <SeriesStrip editionId={edition.id} />}
       <RelatedBooks key={edition.id} editionId={edition.id} />
@@ -366,6 +374,140 @@ const toDateInput = (ts: number | null) => {
 const fromDateInput = (value: string) => {
   const [y, m, d] = value.split('-').map(Number)
   return value ? new Date(y!, m! - 1, d!, 12).getTime() : null
+}
+
+/** Buddy reading: how far ahead or behind your housemate is, when you're both tracking pages. */
+function buddyGap(theirs: number, mine: number | null): string {
+  if (mine === null || mine === 0) return ''
+  const gap = theirs - mine
+  if (Math.abs(gap) < 3) return ', level with you'
+  return `, ${Math.abs(gap)} pages ${gap > 0 ? 'ahead of' : 'behind'} you`
+}
+
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
+const ordinal = (n: number) => ORDINALS[n - 1] ?? `${n}th`
+
+/** While re-reading: which read this is, and a way back if you didn't mean to start again. */
+function RereadNote({ book }: { book: BookDetail }) {
+  const toast = useToast()
+  const reread = useReread(book.edition.id)
+  if (!book.pastReads.length) return null
+  const last = book.pastReads.find((r) => r.finishedAt !== null)
+  return (
+    <p className="mb-2 text-[13px] text-ink-muted">
+      Your {ordinal(book.pastReads.length + 1)} read{last ? ` · last finished ${formatDate(last.finishedAt!)}` : ''} ·{' '}
+      <button
+        type="button"
+        disabled={reread.isPending}
+        className="-my-3 min-h-11 text-accent disabled:opacity-60"
+        onClick={() =>
+          reread.mutate(
+            { kind: 'cancel' },
+            { onSuccess: () => toast.show('Back to your earlier read'), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) },
+          )
+        }
+      >
+        Not re-reading after all
+      </button>
+    </p>
+  )
+}
+
+/** A finished book: earlier reads, "Read it again", and adding a read from before Folio. */
+function EarlierReads({ book }: { book: BookDetail }) {
+  const toast = useToast()
+  const reread = useReread(book.edition.id)
+  const [adding, setAdding] = useState(false)
+  const [removing, setRemoving] = useState<string | null>(null)
+  const fail = (e: unknown) => toast.show(errorMessage(e), { tone: 'error' })
+  return (
+    <div className="mt-3 w-full border-t border-line pt-3 text-left">
+      {book.pastReads.length > 0 && (
+        <>
+          <p className="eyebrow">Read {book.pastReads.length + 1} times · earlier reads</p>
+          <ul className="mt-1.5 divide-y divide-line">
+            {book.pastReads.map((r) => (
+              <li key={r.id} className="flex min-h-11 items-center gap-2 text-[14px]">
+                <span className="flex-1 text-ink-soft">
+                  {r.finishedAt ? `Finished ${formatDate(r.finishedAt)}` : 'Some time ago'}
+                  {r.startedAt ? <span className="text-ink-faint"> · started {formatDate(r.startedAt)}</span> : null}
+                </span>
+                {r.rating ? <Stars value={r.rating} /> : null}
+                <IconButton label="Remove this read" onClick={() => setRemoving(r.id)}>
+                  <TrashIcon className="size-4" />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div className="mt-2 flex gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          className="flex-1"
+          busy={reread.isPending && reread.variables?.kind === 'start'}
+          onClick={() => reread.mutate({ kind: 'start' }, { onSuccess: () => toast.show('Reading it again. Your earlier read is kept.'), onError: fail })}
+        >
+          Read it again
+        </Button>
+        <Button variant="secondary" size="sm" className="flex-1" onClick={() => setAdding(true)}>
+          Add an earlier read
+        </Button>
+      </div>
+      {adding && <EarlierReadSheet book={book} onClose={() => setAdding(false)} />}
+      <ConfirmSheet
+        open={removing !== null}
+        title="Remove this read?"
+        message="It comes out of your reading history and Year in Books. Your current read stays."
+        confirmLabel="Remove read"
+        busy={reread.isPending}
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => reread.mutate({ kind: 'delete', readId: removing! }, { onSuccess: () => setRemoving(null), onError: fail })}
+      />
+    </div>
+  )
+}
+
+function EarlierReadSheet({ book, onClose }: { book: BookDetail; onClose: () => void }) {
+  const toast = useToast()
+  const reread = useReread(book.edition.id)
+  const [start, setStart] = useState('')
+  const [finish, setFinish] = useState('')
+  const [rating, setRating] = useState<number | null>(null)
+  const [today] = useState(() => toDateInput(Date.now()))
+  const problem = start && finish && start > finish ? 'The start can’t be after the finish.' : null
+  return (
+    <Sheet open onClose={onClose} title="An earlier read">
+      <form
+        className="space-y-4 pt-1 pb-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (problem) return
+          reread.mutate(
+            { kind: 'add', read: { startedAt: fromDateInput(start), finishedAt: fromDateInput(finish), rating } },
+            { onSuccess: () => { toast.show('Earlier read added'); onClose() }, onError: (err) => toast.show(errorMessage(err), { tone: 'error' }) },
+          )
+        }}
+      >
+        <p className="text-[14px] text-ink-soft">A time you read this before, perhaps long before Folio. It counts in Year in Books when it has a finish date.</p>
+        <TextField label="Started" type="date" value={start} max={finish || today} min="1900-01-01" onChange={(e) => setStart(e.target.value)} hint="Optional" />
+        <TextField label="Finished" type="date" value={finish} max={today} min={start || '1900-01-01'} onChange={(e) => setFinish(e.target.value)} hint="Optional" />
+        <div className="flex flex-col items-center">
+          <StarRating value={rating} onChange={(n) => setRating(n === rating ? null : n)} />
+          <p className="text-[12px] text-ink-faint">How you rated it then (optional)</p>
+        </div>
+        {problem && (
+          <p className="text-[15px] text-danger" role="alert">
+            {problem}
+          </p>
+        )}
+        <Button type="submit" size="lg" className="w-full" disabled={!!problem} busy={reread.isPending}>
+          Add read
+        </Button>
+      </form>
+    </Sheet>
+  )
 }
 
 /** "Started 3 Dec · Finished 9 Dec · Edit", with a way to fix them (e.g. for a book read years ago). */

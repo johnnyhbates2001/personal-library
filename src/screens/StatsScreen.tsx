@@ -290,8 +290,8 @@ function ChallengeCard({ challenge: c }: { challenge: ChallengeProgress }) {
       </div>
       {c.books.length > 0 && (
         <ul className="scroll-x -mx-3.5 mt-2.5 flex gap-2 px-3.5">
-          {c.books.map((b) => (
-            <li key={b.editionId} className="w-[44px] shrink-0">
+          {c.books.map((b, i) => (
+            <li key={`${b.editionId}-${i}`} className="w-[44px] shrink-0">
               <Link to={`/book/${b.editionId}`} className="tap block" aria-label={b.title}>
                 <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
               </Link>
@@ -463,9 +463,9 @@ function MonthDetail({ stats, month }: { stats: StatsResponse; month: number }) 
       {facts.length > 0 && <p className="text-[13px] text-ink-soft">{facts.join(' · ')}</p>}
       {books.length > 0 && (
         <ul className="scroll-x -mx-5 mt-2.5 flex gap-2.5 px-5" aria-label={`Finished in ${MONTHS[month]}`}>
-          {books.map((b) => (
-            <li key={b.editionId} className="w-[60px] shrink-0">
-              <Link to={`/book/${b.editionId}`} className="tap block" aria-label={`${b.title}, finished ${formatDate(b.finishedAt!)}`}>
+          {books.map((b, i) => (
+            <li key={`${b.editionId}-${i}`} className="w-[60px] shrink-0">
+              <Link to={`/book/${b.editionId}`} className="tap block" aria-label={`${b.title}, ${b.reread ? 'read again' : 'finished'} ${formatDate(b.finishedAt!)}`}>
                 <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
               </Link>
             </li>
@@ -591,8 +591,8 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
               <li key={d.date} className="py-2 text-[14px]">
                 <p className="text-[12px] text-ink-faint">{dayLabel(d.date)}</p>
                 {([['Finished', d.finished], ['Read', d.read], ['Started', d.started]] as const).map(([verb, books]) =>
-                  books.map((b) => (
-                    <p key={verb + b.editionId}>
+                  books.map((b, i) => (
+                    <p key={`${verb}${b.editionId}-${i}`}>
                       {verb}{' '}
                       <Link to={`/book/${b.editionId}`} className="font-display text-accent">
                         {b.title}
@@ -871,14 +871,19 @@ function CoverWall({ books, year }: { books: StatsBook[]; year: number }) {
     <section className="mt-7">
       <h2 className="eyebrow px-5">Your {year} in covers</h2>
       <ul className="mt-3 grid grid-cols-6 gap-1 px-5 sm:grid-cols-9">
-        {books.map((b) => (
-          <li key={b.editionId}>
+        {books.map((b, i) => (
+          <li key={`${b.editionId}-${i}`}>
             <Link
               to={`/book/${b.editionId}`}
-              className="tap block"
-              aria-label={`${b.title}${b.authors ? ` by ${b.authors}` : ''}, finished ${formatDate(b.finishedAt!)}${b.rating ? `, ${b.rating} stars` : ''}${b.pageCount ? `, ${b.pageCount} pages` : ''}`}
+              className="tap relative block"
+              aria-label={`${b.title}${b.authors ? ` by ${b.authors}` : ''}, ${b.reread ? 'read again' : 'finished'} ${formatDate(b.finishedAt!)}${b.rating ? `, ${b.rating} stars` : ''}${b.pageCount ? `, ${b.pageCount} pages` : ''}`}
             >
               <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
+              {b.reread && (
+                <span aria-hidden className="absolute bottom-0.5 left-0.5 rounded-full bg-ink/75 px-1 text-[9px] leading-[14px] font-medium text-paper">
+                  again
+                </span>
+              )}
             </Link>
           </li>
         ))}

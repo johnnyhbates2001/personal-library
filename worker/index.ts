@@ -22,12 +22,15 @@ import {
   handleLogSession,
   handleDeleteSession,
   handleGetTidyList,
+  handleBulkEdit,
 } from './routes/library'
 import { handleAddUpNext, handleGetUpNext, handleRemoveUpNext, handleReorderUpNext } from './routes/upNext'
 import { handleAddWishlist, handleAddWorkToWishlist, handleGetWishlist, handleMoveWishlistToLibrary, handleRemoveWishlist } from './routes/wishlist'
-import { handleGetAuthor, handleGetWork, handleImportOpenLibraryEdition, handleImportTypicalEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
+import { handleGetAuthor,
+  handleLinkBook, handleGetWork, handleImportOpenLibraryEdition, handleImportTypicalEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
 import { handleExport } from './routes/export'
 import { handleImport } from './routes/import'
+import { handleRestore } from './routes/restore'
 import { handleGetCountries, handleGetDna, handleGetStats, handleSetChallenge, handleSetGoal } from './routes/stats'
 import { handleLendCopy, handleListLoans, handleReturnLoan } from './routes/loans'
 import { handleDeleteTag, handleGetTag, handleListTags, handleRenameTag, handleSetBookTags } from './routes/tags'
@@ -47,6 +50,7 @@ import {
   handleUpdateRoom,
 } from './routes/bookshelves'
 import { handleAddNote, handleDeleteNote, handleUpdateNote } from './routes/notes'
+import { handleAddPastRead, handleCancelReread, handleDeletePastRead, handleStartReread } from './routes/rereads'
 import { handleCountNewReleases, handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
 
 const router = new Router()
@@ -59,6 +63,7 @@ router.get('/api/me', handleMe)
 
 router.get('/api/library', handleListLibrary)
 router.post('/api/library', handleAddToLibrary)
+router.post('/api/library/bulk', handleBulkEdit)
 router.get('/api/library/books/:editionId', handleGetBook)
 router.patch('/api/library/books/:editionId', handleUpdateBook)
 router.put('/api/library/books/:editionId/status', handleSetStatus)
@@ -70,6 +75,11 @@ router.delete('/api/sessions/:sessionId', handleDeleteSession)
 router.post('/api/library/books/:editionId/notes', handleAddNote)
 router.patch('/api/notes/:noteId', handleUpdateNote)
 router.delete('/api/notes/:noteId', handleDeleteNote)
+router.post('/api/library/books/:editionId/reread', handleStartReread)
+router.post('/api/library/books/:editionId/link', handleLinkBook)
+router.delete('/api/library/books/:editionId/reread', handleCancelReread)
+router.post('/api/library/books/:editionId/past-reads', handleAddPastRead)
+router.delete('/api/past-reads/:readId', handleDeletePastRead)
 router.get('/api/library/books/:editionId/series', handleGetSeries)
 router.get('/api/library/books/:editionId/related', handleGetRelated)
 router.put('/api/library/books/:editionId/tags', handleSetBookTags)
@@ -121,6 +131,7 @@ router.post('/api/books/manual', handleManualBook)
 router.get('/api/export', handleExport)
 
 router.post('/api/import', handleImport)
+router.post('/api/restore', handleRestore)
 router.get('/api/stats', handleGetStats)
 router.put('/api/stats/goal', handleSetGoal)
 router.put('/api/stats/challenges', handleSetChallenge)

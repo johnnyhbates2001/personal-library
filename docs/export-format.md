@@ -2,7 +2,8 @@
 
 A Folio export is one UTF-8 JSON file, made by **You → Export library** or
 `GET /api/export`. It holds one person's view of the household library and is meant
-to be readable by other tools and importable by future versions of Folio.
+to be readable by other tools. Folio 1.14 and later can restore it (**You → Restore
+from an export**, merging into what's there; see the README).
 
 The TypeScript definition is [`shared/export.ts`](../shared/export.ts). If this
 document and that file disagree, the file is right.
@@ -15,7 +16,9 @@ document and that file disagree, the file is right.
 | Copies shared by the household (`"ours"`) | Your housemate's statuses, Up Next or wishlist |
 | Your reading status and star rating for every book in your reading history | Passwords, sessions, internal user or household ids |
 | Your Up Next, in order | |
+| Your earlier reads of books you've read more than once | |
 | Your reading sessions | |
+| Your notes and quotes | |
 | Your wishlist | |
 | Books lent out from your copies and the shared ones | |
 | Full details of every book referenced, with household corrections applied | |
@@ -33,6 +36,7 @@ document and that file disagree, the file is right.
   "books": [ /* Book, each listed once */ ],
   "library": [ /* LibraryEntry */ ],
   "reading": [ /* ReadingEntry */ ],
+  "pastReads": [ /* PastReadEntry */ ],
   "upNext": [ /* UpNextEntry, in order */ ],
   "wishlist": [ /* WishlistEntry */ ],
   "loans": [ /* LoanEntry */ ],
@@ -116,6 +120,17 @@ Every status and rating you have is exported, including books nobody in the hous
 owns (reading history) and books your housemate owns. So a `reading` entry can refer
 to a book with no `library` entry in your file. The book is still listed in `books`.
 Before Folio 1.3, only books on the household shelf were included.
+
+## PastReadEntry
+
+```json
+{ "book": "…ref…", "startedAt": null, "finishedAt": "2009-07-01T12:00:00.000Z", "rating": 3 }
+```
+
+An earlier time you read a book you've read again: its own dates (each nullable) and
+the rating you gave it then (`null` if none). The current or latest read is the book's
+`reading` entry. Added in Folio 1.14; older files don't have `pastReads`, so treat a
+missing array as empty.
 
 ## UpNextEntry
 

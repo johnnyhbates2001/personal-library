@@ -12,6 +12,7 @@ import type { SessionUser } from '../db/users'
 import { PAGES_SQL } from '../db/editions'
 import { badRequest, notFound } from '../lib/http'
 import { newId } from '../lib/ids'
+import { currentReadSince } from './rereads'
 
 const DAY = 86_400_000
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -111,8 +112,10 @@ export async function recordFinish(env: Env, user: SessionUser, editionId: strin
   await recordPageChange(env, user, editionId, { before, page: row.pages, startedNow: false, today })
 }
 
+/** Forgets the sessions of the current read (an earlier read's sessions stay). */
 export async function clearSessions(env: Env, user: SessionUser, editionId: string): Promise<void> {
-  await env.DB.prepare('DELETE FROM reading_sessions WHERE user_id = ? AND edition_id = ?').bind(user.id, editionId).run()
+  const since = await currentReadSince(env.DB, user.id, editionId)
+  await env.DB.prepare('DELETE FROM reading_sessions WHERE user_id = ? AND edition_id = ? AND day > ?').bind(user.id, editionId, since).run()
 }
 
 /**
@@ -135,10 +138,11 @@ export async function logSession(env: Env, user: SessionUser, editionId: string,
 
   let start = input.startPage
   if (start === undefined) {
+    // Only this read's sessions: a re-read starts again from the beginning.
     const previous = await env.DB.prepare(
-      'SELECT end_page FROM reading_sessions WHERE user_id = ? AND edition_id = ? AND day < ? AND id != ? ORDER BY day DESC LIMIT 1',
+      'SELECT end_page FROM reading_sessions WHERE user_id = ? AND edition_id = ? AND day < ? AND day > ? AND id != ? ORDER BY day DESC LIMIT 1',
     )
-      .bind(user.id, editionId, input.day, input.replaces ?? '')
+      .bind(user.id, editionId, input.day, await currentReadSince(env.DB, user.id, editionId), input.replaces ?? '')
       .first<{ end_page: number }>()
     start = previous ? Math.min(previous.end_page, input.endPage) : state && state.status !== 'unread' ? null : 0
   }

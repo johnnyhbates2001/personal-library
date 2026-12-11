@@ -37,21 +37,21 @@ export const forbidden = (message = 'You can’t change that.') => new HttpError
 
 const MAX_BODY_BYTES = 64 * 1024
 
-/** Parses a JSON object body. Anything else is a 400. */
-export async function readJsonObject(request: Request): Promise<Record<string, unknown>> {
+/** Parses a JSON object body (at most 64 KB unless a route allows more). Anything else is a 400. */
+export async function readJsonObject(request: Request, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const contentType = request.headers.get('Content-Type') ?? ''
   if (!contentType.toLowerCase().startsWith('application/json')) {
     throw new HttpError(415, 'invalid_request', 'Requests must be JSON.')
   }
   const length = Number(request.headers.get('Content-Length') ?? '0')
-  if (length > MAX_BODY_BYTES) throw badRequest('That request is too large.')
+  if (length > maxBytes) throw badRequest('That request is too large.')
   let text: string
   try {
     text = await request.text()
   } catch {
     throw badRequest('That request could not be read.')
   }
-  if (text.length > MAX_BODY_BYTES) throw badRequest('That request is too large.')
+  if (text.length > maxBytes) throw badRequest('That request is too large.')
   let value: unknown
   try {
     value = JSON.parse(text)

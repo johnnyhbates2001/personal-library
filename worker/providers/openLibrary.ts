@@ -204,6 +204,14 @@ export function rankEditions(candidates: EditionCandidate[]): EditionCandidate[]
 
 /** A work's own details: what the book is, whichever edition. */
 export async function getOpenLibraryWork(workId: string, ctx: ProviderContext): Promise<Omit<WorkDetail, 'owned' | 'onMyWishlist'> | null> {
+  return (await getOpenLibraryWorkWithAuthors(workId, ctx))?.work ?? null
+}
+
+/** A work, with its authors' Open Library ids (to link a book to its author pages). */
+export async function getOpenLibraryWorkWithAuthors(
+  workId: string,
+  ctx: ProviderContext,
+): Promise<{ work: Omit<WorkDetail, 'owned' | 'onMyWishlist'>; authors: NormalisedAuthor[] } | null> {
   // The search index's first publication year is the earliest across all editions,
   // and more reliable than the work record's own (often a later printing's) date.
   const [work, search] = await Promise.all([
@@ -218,16 +226,20 @@ export async function getOpenLibraryWork(workId: string, ctx: ProviderContext): 
     .map((a) => olId(asRecord(asRecord(a)?.author)?.key, 'A'))
     .filter((k): k is string => !!k)
   const names = await fetchAuthorNames(keys.slice(0, 3), ctx)
-  const authors = keys.map((k) => names.get(k)).filter(Boolean)
+  const linked = keys.filter((k) => names.has(k)).map((k) => ({ name: names.get(k)!, openLibraryId: k }))
+  const authors = linked.map((a) => a.name)
   const year = /\b(\d{4})\b/.exec(typeof work.first_publish_date === 'string' ? work.first_publish_date : '')?.[1]
   return {
-    openLibraryWorkId: workId,
-    title,
-    authors: authors.length ? authors.join(', ') : null,
-    description: cleanDescription(work.description),
-    firstPublishYear: typeof search?.first_publish_year === 'number' ? search.first_publish_year : year ? Number(year) : null,
-    coverUrl: coverUrlFromId(asArray(work.covers).find((c) => typeof c === 'number' && c > 0), 'L'),
-    subjects: workSubjects(work).slice(0, 8),
+    authors: linked,
+    work: {
+      openLibraryWorkId: workId,
+      title,
+      authors: authors.length ? authors.join(', ') : null,
+      description: cleanDescription(work.description),
+      firstPublishYear: typeof search?.first_publish_year === 'number' ? search.first_publish_year : year ? Number(year) : null,
+      coverUrl: coverUrlFromId(asArray(work.covers).find((c) => typeof c === 'number' && c > 0), 'L'),
+      subjects: workSubjects(work).slice(0, 8),
+    },
   }
 }
 

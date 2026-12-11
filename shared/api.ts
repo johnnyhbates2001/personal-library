@@ -197,6 +197,22 @@ export interface BookDetail {
   notes: BookNote[]
   /** The book's authors, in order, for their author pages. */
   authorLinks: { id: string; name: string }[]
+  /** Your earlier finished reads of this book, most recent first (the current one is in `readers`). */
+  pastReads: PastRead[]
+}
+
+/** One earlier time you read a book: its own dates and the rating you gave it then. */
+export interface PastRead {
+  id: string
+  startedAt: number | null
+  finishedAt: number | null
+  rating: number | null
+}
+
+export interface AddPastReadRequest {
+  startedAt?: number | null
+  finishedAt?: number | null
+  rating?: number | null
 }
 
 export type NoteKind = 'note' | 'quote'
@@ -511,6 +527,8 @@ export interface StatsBook {
   pageCount: number | null
   /** Whether the household owns a copy (otherwise it's reading history only). */
   owned: boolean
+  /** You'd read it before: this is a second (or later) read. */
+  reread: boolean
 }
 
 export interface StatsResponse {
@@ -666,6 +684,8 @@ export interface TidyBook {
 
 /** Gaps to fill in on the shelf. `total` can be more than the books listed (up to 100). */
 export interface TidyResponse {
+  /** Typed in by hand and not linked to Open Library yet (no series, subjects or author pages). */
+  notLinked: { total: number; books: TidyBook[] }
   noCover: { total: number; books: TidyBook[] }
   noPages: { total: number; books: TidyBook[] }
   noCountry: { total: number; books: (TidyBook & { authorsWithoutCountry: { id: string; name: string }[] })[] }
@@ -900,4 +920,31 @@ export interface DnaResponse {
   readers: ReaderDna[]
   /** You against each housemate. */
   comparisons: DnaComparison[]
+}
+
+// ─── Bulk edit (Library) ─────────────────────────────────────────────────────────
+
+export const MAX_BULK_BOOKS = 200
+
+/** One change to every selected book. Copies you can't change (a housemate's own) are skipped. */
+export type BulkAction =
+  | { kind: 'place'; location: string | null }
+  | { kind: 'shelf'; shelfId: string }
+  | { kind: 'addTag'; tag: string }
+  | { kind: 'removeTag'; tag: string }
+  | { kind: 'owner'; owner: OwnerChoice }
+  | { kind: 'markRead' }
+  | { kind: 'upNext' }
+  | { kind: 'remove' }
+
+export interface BulkEditRequest {
+  editionIds: string[]
+  action: BulkAction
+}
+
+export interface BulkEditResponse {
+  /** Books changed. */
+  changed: number
+  /** Books left as they were, e.g. already read or only a housemate's copy. */
+  skipped: number
 }

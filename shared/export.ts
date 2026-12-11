@@ -35,6 +35,8 @@ export interface FolioExportV1 {
   library: { book: string; ownership: 'mine' | 'ours'; addedAt: string; location: string | null; special: SpecialCopy | null }[]
   /** Your reading history: every book with a status or rating, owned or not. */
   reading: { book: string; status: ReadingStatus; startedAt: string | null; finishedAt: string | null; rating: number | null; progressPage: number | null }[]
+  /** Your earlier reads of books you've read more than once (the latest read is in `reading`). Added in 1.14. */
+  pastReads?: { book: string; startedAt: string | null; finishedAt: string | null; rating: number | null }[]
   /** Your Up Next, in order (position 1 = read next). */
   upNext: { book: string; position: number; addedAt: string }[]
   wishlist: { book: string; addedAt: string; anyEdition: boolean }[]

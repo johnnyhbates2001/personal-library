@@ -36,12 +36,6 @@ want to do myself.
 
 ## Features
 
-- **Re-reads**
-    - Read a book more than once, each read with its own dates and an optional rating
-    - Year in Books counts each read in its own year
-    - *Note:* today there's one reading record per person per edition, so a re-read
-      overwrites the old dates. Pairs well with reading sessions.
-
 - **Books we've borrowed**
     - The other direction of lending: where it came from (library, a friend)
     - Due-back date, shown on Up Next (a reminder in the app, not a notification)
@@ -50,30 +44,32 @@ want to do myself.
     - Send a book with a line of your own
     - Shows in their Discover with your reason
 
-- **Buddy read**
-    - When you're both reading the same book, see each other's page progress on it
-
 - **On this day**
     - A gentle "a year ago you finished…" in Year in Books
 
 ## Enhancements
 
 - **Restore from a Folio export**
-    - Load a Folio export back in, so the export is a real backup
     - Maybe a weekly automatic backup with a Cloudflare cron job (free tier)
-
-- **Bulk edit in the Library**
-    - Select several books, then set place, tags or owner, or remove them
-    - Handy after cataloguing a whole shelf
-
-- **Link a hand-entered book to its Open Library work later**
-    - So it gets series, subjects and More like this
+    - *Note:* loading an export back in shipped in v1.14; the automatic backup is still open.
 
 ---
 
 ## Done
 
 *Move ideas here when they ship: version, then a line on what was built.*
+
+- **v1.14:** Re-reads: "Read it again" keeps each earlier read with its own dates and
+  rating, earlier reads from before Folio can be added, and Year in Books counts every
+  read in its own year (marked "again"). "Not re-reading after all" undoes it.
+- **v1.14:** Buddy read: a book's page shows the page your housemate is on and how far
+  ahead or behind you they are.
+- **v1.14:** Bulk edit in the Library: select books, then shelve them (in order), set
+  their place, add or remove a tag, change owner, mark read, add to Up Next or remove.
+- **v1.14:** Link a hand-entered book to its Open Library work (from its page or Tidy
+  up), filling only the gaps, for series, subjects, More like this and author pages.
+- **v1.14:** Restore from a Folio export: merges into what's there, safe to run twice;
+  the export now includes earlier reads.
 
 - **v1.13:** Did not finish and Paused: two more statuses, kept out of read counts,
   a soft negative for Discover, Paused books grouped on Up Next, and kept by imports.

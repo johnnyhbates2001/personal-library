@@ -32,6 +32,7 @@ const DnaScreen = lazy(() => import('./screens/DnaScreen'))
 const AuthorScreen = lazy(() => import('./screens/AuthorScreen'))
 const SeriesScreen = lazy(() => import('./screens/SeriesScreen'))
 const TidyScreen = lazy(() => import('./screens/TidyScreen'))
+const RestoreScreen = lazy(() => import('./screens/RestoreScreen'))
 const ShelvesScreen = lazy(() => import('./screens/ShelvesScreen'))
 const BookcaseScreen = lazy(() => import('./screens/ShelvesScreen').then((m) => ({ default: m.BookcaseScreen })))
 const ArrangeShelfScreen = lazy(() => import('./screens/ShelvesScreen').then((m) => ({ default: m.ArrangeShelfScreen })))
@@ -123,6 +124,7 @@ const router = createBrowserRouter([
       { path: '/author/:authorId', element: <AuthorScreen /> },
       { path: '/series/:editionId', element: <SeriesScreen /> },
       { path: '/tidy', element: <TidyScreen /> },
+      { path: '/restore', element: <RestoreScreen /> },
       { path: '/shelves/bookcase/:bookcaseId', element: <BookcaseScreen /> },
       { path: '/shelves/shelf/:shelfId', element: <ArrangeShelfScreen /> },
       { path: '/tags', element: <TagsScreen /> },
