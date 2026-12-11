@@ -68,6 +68,7 @@ export function SettingsScreen() {
       <YearCard />
 
       <Group title="Reading tools">
+        <LinkRow to="/dna" label="Literary DNA" detail={others.length ? `Your tastes, and ${others.map((m) => m.displayName).join(' and ')}’s` : 'Your tastes'} />
         <LinkRow to="/world" label="Around the world" detail={countries === null ? null : plural(countries, 'country', 'countries')} />
         <LinkRow to="/tags" label="Collections" detail={tagCount === null ? null : plural(tagCount, 'tag')} />
         <LinkRow

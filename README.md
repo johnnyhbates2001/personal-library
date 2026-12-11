@@ -140,6 +140,21 @@ Further notes: [project layout](#project-layout), [known limitations and deviati
   yet, special copies, the average length and how many books were added that year, and
   **How the shelf grew** charts books added each year (counted from when they were
   added to Folio, so an import shows as one big year).
+- **Literary DNA.** **You → Literary DNA** sums up your tastes from everything you've
+  read: the themes you read about most (from Open Library's subjects), how long and how
+  old your books are, fiction against non-fiction, how you rate, how often you go back
+  to an author, how many countries your authors come from, and a few plain traits
+  ("Drawn to long books", "Always trying new authors") once there's enough to go on.
+  Below that it compares you with your housemate: how alike your themes are (0–100%,
+  from the subjects you've both read), each theme side by side, what only one of you
+  reads, and the books you both rated four or five stars.
+- **Reading challenges.** Optional and off until you choose one, in Year in Books:
+  *New voices* (5 books by authors you hadn't read before), *Passport stamps* (authors
+  from 5 countries), *Shelf rescue* (5 books that were on the shelf before the year
+  began), *Old friend* (a book first published before 1900), *Doorstop* (a book over
+  600 pages) and *Their favourite* (a book your housemate gave 4 or 5 stars). Books
+  already finished that year count, progress shows the books that count, and nothing
+  nags you. Each person chooses their own, per year.
 - **Import.** Bring in a Goodreads or StoryGraph export. See
   [Import from Goodreads or StoryGraph](#import-from-goodreads-or-storygraph).
 - **Wishlist.** Wish for a book in any edition straight from search, or for one
@@ -500,8 +515,10 @@ Nothing here costs money or uses AI services.
 Books your housemate rated ★4–5 that you haven't read come straight from the
 database, so they're always up to date.
 
-**New from authors you like** looks at your four favourite authors' books first
-published this year or last. It keeps books in your languages and leaves out
+**New from authors and series you like** looks at your four favourite authors' books first
+published this year or last, and at the series you've read or are reading (and didn't
+rate below three stars): any book in them first published this year or last that you
+don't have, as Wikidata lists the series and Open Library dates it. It keeps books in your languages and leaves out
 reissues (illustrated editions, box sets, anniversary editions), titles the author
 had already published, and anything you have or have wished for or dismissed. New
 finds put a dot on the Discover button until you've seen them, and they drop off
@@ -562,6 +579,9 @@ public/            Icons, splash screens, _headers (CSP)
   citizenship is a country that no longer exists may be listed under it (and not
   shaded on the map), or left unplaced. Very small countries (Singapore, Malta and others) are too small
   for the world map but still appear in the list below it.
+- **Literary DNA** leans on Open Library's subjects, which are crowd-sourced: books
+  without subjects only count towards length, age and ratings, and fiction against
+  non-fiction is a guess from the subject words.
 - **Story settings** are sparse: Wikidata records a narrative location for a minority
   of books, and a place in a country that no longer exists isn't mapped.
 - **Reading sessions** are one per book and day, so several sittings on one day add

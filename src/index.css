@@ -419,6 +419,15 @@
   transform-origin: bottom;
   animation: grow 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+.anim-grow-x {
+  transform-origin: left;
+  animation: grow-x 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
 @keyframes slip-in {
   from {
     opacity: 0;

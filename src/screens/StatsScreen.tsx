@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { MAX_RATING, type ActivityDay, type LibraryGlance, type StatsBook, type StatsResponse, type TasteYear } from '../../shared/api'
-import { useSetGoal, useStats } from '../api/queries'
+import { CHALLENGES, MAX_RATING, type ActivityDay, type ChallengeProgress, type LibraryGlance, type StatsBook, type StatsResponse, type TasteYear } from '../../shared/api'
+import { useSetChallenge, useSetGoal, useStats } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
@@ -51,6 +51,7 @@ function StatsView({ stats, onYear, loading }: { stats: StatsResponse; onYear: (
       )}
 
       <Hero stats={stats} isThisYear={isThisYear} />
+      <Challenges year={stats.year} challenges={stats.challenges} canChoose={isThisYear} />
 
       {stats.booksRead === 0 && stats.sessions.days === 0 ? (
         <EmptyState
@@ -213,6 +214,149 @@ function GoalSheet({ open, year, current, onClose }: { open: boolean; year: numb
           </Button>
         )}
       </form>
+    </Sheet>
+  )
+}
+
+// ─── Challenges (optional) ───────────────────────────────────────────────────────
+
+/** Challenges you chose for the year, with progress. Entirely optional: until you
+ *  choose one, this is a single quiet line. */
+function Challenges({ year, challenges, canChoose }: { year: number; challenges: ChallengeProgress[]; canChoose: boolean }) {
+  const [choosing, setChoosing] = useState(false)
+  const chosen = challenges.filter((c) => c.chosen)
+  if (!chosen.length && !canChoose) return null
+  return (
+    <section aria-labelledby="challenges-h" className="mx-5 mt-6">
+      {chosen.length === 0 ? (
+        <button type="button" onClick={() => setChoosing(true)} className="tap flex min-h-12 w-full items-center justify-between gap-3 rounded-[18px] border border-dashed border-line-strong px-4 text-left">
+          <span>
+            <span id="challenges-h" className="block text-[15px] font-medium">
+              Fancy a challenge?
+            </span>
+            <span className="block text-[13px] text-ink-muted">Optional, just for fun: new authors, old books, your unread pile…</span>
+          </span>
+          <span className="text-[14px] font-semibold text-accent">Choose</span>
+        </button>
+      ) : (
+        <>
+          <div className="flex items-center justify-between">
+            <h2 id="challenges-h" className="eyebrow">
+              Your challenges
+            </h2>
+            {canChoose && (
+              <button type="button" onClick={() => setChoosing(true)} className="min-h-11 text-[13px] text-accent">
+                Change challenges
+              </button>
+            )}
+          </div>
+          <ul className="space-y-2">
+            {chosen.map((c) => (
+              <ChallengeCard key={c.id} challenge={c} />
+            ))}
+          </ul>
+        </>
+      )}
+      {choosing && <ChallengeSheet year={year} challenges={challenges} onClose={() => setChoosing(false)} />}
+    </section>
+  )
+}
+
+function ChallengeCard({ challenge: c }: { challenge: ChallengeProgress }) {
+  const info = CHALLENGES[c.id]
+  const done = c.progress >= c.target
+  const shown = Math.min(c.progress, c.target)
+  return (
+    <li className="rounded-[18px] bg-surface p-3.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="font-display text-[18px]">
+          {info.title}
+          {done && <span className="ml-2 align-middle text-[12px] font-semibold text-accent">Done ✓</span>}
+        </p>
+        <p className="text-[13px] text-ink-muted tabular-nums">
+          {shown} of {c.target}
+        </p>
+      </div>
+      <p className="text-[13px] text-ink-soft">{info.description}</p>
+      <div
+        className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken"
+        role="meter"
+        aria-valuemin={0}
+        aria-valuemax={c.target}
+        aria-valuenow={shown}
+        aria-label={`${info.title}: ${shown} of ${c.target}`}
+      >
+        <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${(shown / c.target) * 100}%` }} />
+      </div>
+      {c.books.length > 0 && (
+        <ul className="scroll-x -mx-3.5 mt-2.5 flex gap-2 px-3.5">
+          {c.books.map((b) => (
+            <li key={b.editionId} className="w-[44px] shrink-0">
+              <Link to={`/book/${b.editionId}`} className="tap block" aria-label={b.title}>
+                <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
+
+function ChallengeSheet({ year, challenges, onClose }: { year: number; challenges: ChallengeProgress[]; onClose: () => void }) {
+  const set = useSetChallenge()
+  const toast = useToast()
+  // Ticks change straight away; the stats catch up behind.
+  const [picked, setPicked] = useState(() => new Set(challenges.filter((c) => c.chosen).map((c) => c.id)))
+  const toggle = (id: ChallengeProgress['id'], chosen: boolean) => {
+    setPicked((p) => {
+      const next = new Set(p)
+      if (chosen) next.add(id)
+      else next.delete(id)
+      return next
+    })
+    set.mutate(
+      { year, challenge: id, chosen },
+      {
+        onError: (err) => {
+          setPicked((p) => {
+            const back = new Set(p)
+            if (chosen) back.delete(id)
+            else back.add(id)
+            return back
+          })
+          toast.show(errorMessage(err), { tone: 'error' })
+        },
+      },
+    )
+  }
+  return (
+    <Sheet open onClose={onClose} title={`Challenges for ${year}`}>
+      <p className="text-[14px] text-ink-muted">Pick any that sound fun. Books you’ve already finished this year count, and there’s no penalty for not finishing.</p>
+      <ul className="mt-3 divide-y divide-line pb-4">
+        {challenges.map((c) => {
+          const info = CHALLENGES[c.id]
+          return (
+            <li key={c.id}>
+              <label className="flex min-h-14 cursor-pointer items-center gap-3 py-2.5">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-medium">{info.title}</span>
+                  <span className="block text-[13px] text-ink-muted">
+                    {info.description}
+                    {c.progress > 0 && ` · ${Math.min(c.progress, c.target)} of ${c.target} so far`}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0 accent-[var(--accent)]"
+                  checked={picked.has(c.id)}
+                  onChange={(e) => toggle(c.id, e.target.checked)}
+                />
+              </label>
+            </li>
+          )
+        })}
+      </ul>
     </Sheet>
   )
 }

@@ -516,6 +516,30 @@ export interface StatsResponse {
   growth: { year: number; added: number; total: number }[]
   /** Your reading year by year, oldest first: how your tastes have changed. */
   tastes: TasteYear[]
+  /** Every challenge, with your progress in the year and whether you chose it. */
+  challenges: ChallengeProgress[]
+}
+
+/** Optional yearly challenges. Progress counts books finished in the year. */
+export const CHALLENGES = {
+  new_authors: { title: 'New voices', description: 'Read 5 books by authors you hadn’t read before', target: 5 },
+  countries: { title: 'Passport stamps', description: 'Read authors from 5 different countries', target: 5 },
+  from_the_shelf: { title: 'Shelf rescue', description: 'Finish 5 books that were on the shelf before the year began', target: 5 },
+  before_1900: { title: 'Old friend', description: 'Read a book first published before 1900', target: 1 },
+  doorstop: { title: 'Doorstop', description: 'Finish a book over 600 pages', target: 1 },
+  housemate_pick: { title: 'Their favourite', description: 'Read a book your housemate gave 4 or 5 stars', target: 1 },
+} as const
+export type ChallengeId = keyof typeof CHALLENGES
+export const CHALLENGE_IDS = Object.keys(CHALLENGES) as ChallengeId[]
+
+export interface ChallengeProgress {
+  id: ChallengeId
+  /** You chose it for this year. */
+  chosen: boolean
+  progress: number
+  target: number
+  /** The books that count, in the order you finished them. */
+  books: { editionId: string; title: string; authors: string | null; coverUrl: string | null }[]
 }
 
 export interface ActivityDay {
@@ -695,4 +719,50 @@ export interface CountriesResponse {
   /** Only when mapping what you've read: books you could read from each country,
    *  countries you haven't read from yet first. */
   toRead: CountryToRead[]
+}
+
+// ─── Literary DNA ────────────────────────────────────────────────────────────────
+
+/** One reader's tastes, from everything they've read. */
+export interface ReaderDna {
+  memberId: string
+  /** Books read (with or without a date). */
+  booksRead: number
+  /** What the books are about, most common first: share of the books with known subjects (0–1). */
+  themes: { name: string; share: number }[]
+  /** Short (under 250 pages), medium and long (over 450) books, with the average length. */
+  length: { short: number; medium: number; long: number; averagePages: number | null }
+  /** Books by when they were first published, oldest bucket first. */
+  eras: { label: string; count: number }[]
+  /** The middle first-publication year. */
+  medianYear: number | null
+  /** Books whose subjects say fiction or non-fiction. */
+  fiction: { fiction: number; nonfiction: number }
+  ratings: { average: number | null; rated: number; /** Share of rated books given 4 or 5 stars. */ generous: number | null }
+  authors: { distinct: number; /** Share of books by an author read more than once. */ returning: number | null; favourite: string | null }
+  /** Countries the authors come from. */
+  countries: number
+  /** A few words that sum it up, e.g. "Drawn to long books". */
+  traits: string[]
+}
+
+export interface DnaComparison {
+  memberId: string
+  /** How alike your themes are, 0–100. */
+  similarity: number
+  /** Themes either of you reads a lot of, with each person's share of their books (0–1). */
+  themes: { name: string; mine: number; theirs: number }[]
+  sharedThemes: string[]
+  /** Your top themes they haven't read at all, and theirs you haven't. */
+  onlyMine: string[]
+  onlyTheirs: string[]
+  /** Books you both rated 4 or 5 stars. */
+  bothLoved: { editionId: string; title: string; authors: string | null; coverUrl: string | null }[]
+}
+
+export interface DnaResponse {
+  /** You first, then your housemates. */
+  readers: ReaderDna[]
+  /** You against each housemate. */
+  comparisons: DnaComparison[]
 }

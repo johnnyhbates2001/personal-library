@@ -92,12 +92,12 @@ export function DiscoverScreen() {
   )
 }
 
-/** Recent books by authors you like, newest first; ones you haven't seen are marked. */
+/** Recent books by authors you like and in series you read, newest first; ones you haven't seen are marked. */
 function NewReleases({ books }: { books: NewReleaseBook[] }) {
   if (!books.length) return null
   return (
     <section className="mt-4">
-      <h2 className="font-display px-5 text-[22px]">New from authors you like</h2>
+      <h2 className="font-display px-5 text-[22px]">{books.some((b) => b.reason.startsWith('New in ')) ? 'New from authors and series you like' : 'New from authors you like'}</h2>
       <ul className="scroll-x mt-3 flex gap-4 px-5 pt-1 pb-2">
         {books.map((b) => (
           <li key={b.workId} className="w-[100px] shrink-0">
@@ -108,7 +108,7 @@ function NewReleases({ books }: { books: NewReleaseBook[] }) {
                 {b.isNew && <span className="rounded-full bg-brass px-1.5 py-px text-[10px] font-bold tracking-wide text-white uppercase">New</span>}
               </p>
               <p className="font-display line-clamp-2 text-[14px] leading-tight">{b.title}</p>
-              <p className="mt-0.5 truncate text-[12px] text-ink-muted">{b.authors}</p>
+              <p className="mt-0.5 line-clamp-2 text-[12px] leading-tight text-ink-muted">{b.reason.startsWith('New in ') ? b.reason.slice(7) : b.authors}</p>
             </Link>
           </li>
         ))}

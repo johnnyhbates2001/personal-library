@@ -11,6 +11,7 @@ export function screenName(pathname: string): string | null {
   if (pathname === '/pick') return 'Pick'
   if (pathname === '/stats') return 'Year'
   if (pathname === '/world') return 'World'
+  if (pathname === '/dna') return 'DNA'
   if (pathname === '/tags') return 'Collections'
   if (pathname.startsWith('/tags/')) return decodeURIComponent(pathname.slice(6))
   if (pathname === '/add') return 'Search'

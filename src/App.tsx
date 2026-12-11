@@ -28,6 +28,7 @@ const StatsScreen = lazy(() => import('./screens/StatsScreen'))
 const ImportScreen = lazy(() => import('./screens/ImportScreen'))
 // Brings the world map (d3-geo and a 100 KB atlas).
 const WorldScreen = lazy(() => import('./screens/WorldScreen'))
+const DnaScreen = lazy(() => import('./screens/DnaScreen'))
 const PickScreen = lazy(() => import('./screens/PickScreen'))
 const LentScreen = lazy(() => import('./screens/LentScreen'))
 const TagsScreen = lazy(() => import('./screens/TagsScreen'))
@@ -111,6 +112,7 @@ const router = createBrowserRouter([
       { path: '/discover', element: <DiscoverScreen /> },
       { path: '/stats', element: <StatsScreen /> },
       { path: '/world', element: <WorldScreen /> },
+      { path: '/dna', element: <DnaScreen /> },
       { path: '/tags', element: <TagsScreen /> },
       { path: '/tags/:name', element: <TagScreen /> },
       { path: '/import', element: <ImportScreen /> },

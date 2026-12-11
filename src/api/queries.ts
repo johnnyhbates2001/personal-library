@@ -3,6 +3,8 @@ import type {
   AddToLibraryResponse,
   CountriesResponse,
   CountryBasis,
+  ChallengeId,
+  DnaResponse,
   LogSessionRequest,
   LocationsResponse,
   PickLength,
@@ -106,6 +108,7 @@ function invalidateBooks(qc: QueryClient, editionId?: string) {
   // Ratings, statuses and lists shape recommendations and stats.
   void qc.invalidateQueries({ queryKey: keys.recommendations })
   void qc.invalidateQueries({ queryKey: ['stats'] })
+  void qc.invalidateQueries({ queryKey: ['dna'] })
   void qc.invalidateQueries({ queryKey: keys.loans })
 }
 
@@ -581,6 +584,14 @@ export function useStats(year: number | null) {
   })
 }
 
+export function useSetChallenge() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { year: number; challenge: ChallengeId; chosen: boolean }) => api.put('/stats/challenges', input),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['stats'] }),
+  })
+}
+
 export function useSetGoal() {
   const qc = useQueryClient()
   return useMutation({
@@ -692,4 +703,8 @@ export function useCountries(scope: string, basis: CountryBasis) {
     queryFn: () => api.get<CountriesResponse>(`/countries?scope=${encodeURIComponent(scope)}&by=${basis}`),
     placeholderData: keepPreviousData,
   })
+}
+
+export function useDna() {
+  return useQuery({ queryKey: ['dna'] as const, queryFn: () => api.get<DnaResponse>('/dna') })
 }

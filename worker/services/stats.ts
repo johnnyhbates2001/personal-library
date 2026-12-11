@@ -3,10 +3,10 @@
  * their reading states (status "read" plus finish date) in one query; even a few
  * thousand books is quick to summarise in the Worker.
  */
-import type { ActivityDay, LibraryGlance, StatsBook, StatsResponse, TasteYear } from '../../shared/api'
+import { CHALLENGES, CHALLENGE_IDS, type ActivityDay, type ChallengeId, type ChallengeProgress, type LibraryGlance, type StatsBook, type StatsResponse, type TasteYear } from '../../shared/api'
 import type { Env } from '../env'
 import type { SessionUser } from '../db/users'
-import { effective, PAGES_SQL } from '../db/editions'
+import { effective, PAGES_SQL, YEAR_SQL } from '../db/editions'
 import { badRequest } from '../lib/http'
 import { normaliseSubjects } from '../recommend/engine'
 
@@ -23,6 +23,11 @@ interface Row {
   rating: number | null
   subjects: string | null
   owned: number
+  first_year: number | null
+  author_ids: string
+  country_codes: string
+  shelved_at: number | null
+  housemate_loved: number
 }
 
 /** The calendar year, month and day of a timestamp in the person's time zone. */
@@ -96,7 +101,14 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
     `SELECT r.user_id, r.edition_id, r.status, r.started_at, r.finished_at, r.rating,
        ${effective('title')} AS title, ${effective('authors_text')} AS authors, ${effective('cover_url')} AS cover_url,
        ${PAGES_SQL} AS page_count, w.subjects,
-       EXISTS (SELECT 1 FROM library_items li WHERE li.household_id = ?1 AND li.edition_id = e.id) AS owned
+       EXISTS (SELECT 1 FROM library_items li WHERE li.household_id = ?1 AND li.edition_id = e.id) AS owned,
+       ${YEAR_SQL} AS first_year,
+       (SELECT json_group_array(ea.author_id) FROM edition_authors ea WHERE ea.edition_id = e.id) AS author_ids,
+       (SELECT json_group_array(a.country_code) FROM edition_authors ea JOIN authors a ON a.id = ea.author_id
+          WHERE ea.edition_id = e.id AND a.country_code IS NOT NULL) AS country_codes,
+       (SELECT MIN(li.added_at) FROM library_items li WHERE li.household_id = ?1 AND li.edition_id = e.id) AS shelved_at,
+       EXISTS (SELECT 1 FROM reading_states h JOIN users hu ON hu.id = h.user_id AND hu.household_id = ?1
+          WHERE h.edition_id = e.id AND h.user_id != r.user_id AND h.rating >= 4) AS housemate_loved
      FROM reading_states r
      JOIN users u ON u.id = r.user_id AND u.household_id = ?1
      JOIN editions e ON e.id = r.edition_id
@@ -185,6 +197,9 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
   sessionTotals.days = new Set(sessions.map((s) => s.day)).size
 
   const goal = await env.DB.prepare('SELECT target FROM reading_goals WHERE user_id = ? AND year = ?').bind(user.id, year).first<{ target: number }>()
+  const { results: chosen } = await env.DB.prepare('SELECT challenge FROM reading_challenges WHERE user_id = ? AND year = ?')
+    .bind(user.id, year)
+    .all<{ challenge: string }>()
   const { library, growth } = await libraryGlance(env, user, year, tzOffsetMinutes)
 
   return {
@@ -215,6 +230,62 @@ export async function getStats(env: Env, user: SessionUser, year: number, tzOffs
     library,
     growth,
     tastes: tastesByYear(mine, tzOffsetMinutes),
+    challenges: challengeProgress(mine, books, year, tzOffsetMinutes, new Set(chosen.map((c) => c.challenge))),
+  }
+}
+
+const ids = (json: string) => {
+  try {
+    const v = JSON.parse(json)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Progress on every challenge in the year, from the books finished in it. "New"
+ * authors are ones you hadn't finished a book by before (undated reading counts as
+ * before), and the first book by each counts; countries count once each.
+ */
+function challengeProgress(mine: Row[], books: Row[], year: number, tzOffsetMinutes: number, chosen: Set<string>): ChallengeProgress[] {
+  const inOrder = [...books].sort((a, b) => a.finished_at! - b.finished_at!)
+  const yearStart = Date.UTC(year, 0, 1) + tzOffsetMinutes * 60_000
+  const seenAuthors = new Set<string>()
+  for (const r of mine) if (r.finished_at === null || r.finished_at < yearStart) for (const a of ids(r.author_ids)) seenAuthors.add(a)
+
+  const qualifying: Record<ChallengeId, Row[]> = { new_authors: [], countries: [], from_the_shelf: [], before_1900: [], doorstop: [], housemate_pick: [] }
+  const seenCountries = new Set<string>()
+  for (const r of inOrder) {
+    const authors = ids(r.author_ids)
+    if (authors.length && authors.some((a) => !seenAuthors.has(a))) qualifying.new_authors.push(r)
+    for (const a of authors) seenAuthors.add(a)
+    const fresh = ids(r.country_codes).filter((c) => !seenCountries.has(c))
+    if (fresh.length) qualifying.countries.push(r)
+    for (const c of fresh) seenCountries.add(c)
+    if (r.shelved_at !== null && r.shelved_at < yearStart) qualifying.from_the_shelf.push(r)
+    if (r.first_year !== null && r.first_year < 1900) qualifying.before_1900.push(r)
+    if (r.page_count !== null && r.page_count > 600) qualifying.doorstop.push(r)
+    if (r.housemate_loved) qualifying.housemate_pick.push(r)
+  }
+  return CHALLENGE_IDS.map((id) => {
+    const list = qualifying[id]
+    return {
+      id,
+      chosen: chosen.has(id),
+      // Countries count distinct countries, which can be more than one per book.
+      progress: id === 'countries' ? seenCountries.size : list.length,
+      target: CHALLENGES[id].target,
+      books: list.slice(0, 12).map((r) => ({ editionId: r.edition_id, title: r.title, authors: r.authors, coverUrl: r.cover_url })),
+    }
+  })
+}
+
+export async function setChallenge(env: Env, user: SessionUser, year: number, challenge: ChallengeId, chosen: boolean) {
+  if (chosen) {
+    await env.DB.prepare('INSERT OR IGNORE INTO reading_challenges (user_id, year, challenge, created_at) VALUES (?, ?, ?, ?)').bind(user.id, year, challenge, Date.now()).run()
+  } else {
+    await env.DB.prepare('DELETE FROM reading_challenges WHERE user_id = ? AND year = ? AND challenge = ?').bind(user.id, year, challenge).run()
   }
 }
 

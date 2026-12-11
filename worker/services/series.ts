@@ -19,6 +19,7 @@ import { cleanText } from '../providers/normalise'
 import { coverUrlFromId, olId } from '../providers/openLibrary'
 import { authorCountries, seriesForTitles, seriesForWorks, seriesMembers, storySettings, surname, type SeriesMember } from '../providers/wikidata'
 import { providerContext } from './catalog'
+import type { NewRelease } from '../recommend/engine'
 
 const DAY = 86_400_000
 const RECHECK_AFTER = 30 * DAY
@@ -174,6 +175,7 @@ interface MemberRow {
   authors: string | null
   cover_url: string | null
   ol_edition_id: string | null
+  first_publish_year: number | null
 }
 
 /** A series' books from Wikidata, with covers and authors from Open Library. Cached for a month. */
@@ -447,4 +449,50 @@ export async function nextInSeries(env: Env, user: SessionUser, limit = 8): Prom
     if (next) picks.push(next)
   }
   return picks
+}
+
+/**
+ * New books in series you've read or are reading: books in the series first
+ * published since `sinceYear` (from Wikidata's list, with Open Library's dates),
+ * leaving out `excludeWorkIds` (what you have, wished for, read or dismissed).
+ * Series lists are refreshed monthly; a few stale ones are looked up per run.
+ */
+export async function newInSeries(env: Env, user: SessionUser, sinceYear: number, excludeWorkIds: Set<string>): Promise<NewRelease[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT DISTINCT w.series_qid, COALESCE(w.series_name, ${effective('series_name')}) AS series
+     FROM reading_states r
+     JOIN editions e ON e.id = r.edition_id
+     JOIN works w ON w.id = e.work_id
+     LEFT JOIN household_edition_overrides o ON o.household_id = ?1 AND o.edition_id = e.id
+     WHERE r.user_id = ?2 AND r.status IN ('read', 'reading') AND w.series_qid IS NOT NULL
+       AND (r.rating IS NULL OR r.rating >= 3)
+     LIMIT 30`,
+  )
+    .bind(user.householdId, user.id)
+    .all<{ series_qid: string; series: string | null }>()
+  const found: NewRelease[] = []
+  const maxYear = new Date().getUTCFullYear() + 1
+  let lookups = 3
+  const seen = new Set<string>()
+  for (const s of results) {
+    if (seen.has(s.series_qid)) continue
+    seen.add(s.series_qid)
+    const { name, members } = await loadSeriesBooks(env, s.series_qid, { fetch: lookups-- > 0 })
+    const series = s.series ?? name
+    for (const m of members) {
+      if (m.first_publish_year === null || m.first_publish_year < sinceYear || m.first_publish_year > maxYear) continue
+      if (!/^OL\d+W$/.test(m.ol_work_id) || excludeWorkIds.has(m.ol_work_id)) continue
+      if (found.some((f) => f.workId === m.ol_work_id)) continue
+      found.push({
+        workId: m.ol_work_id,
+        editionId: m.ol_edition_id,
+        title: m.title,
+        authors: m.authors,
+        coverUrl: m.cover_url,
+        year: m.first_publish_year,
+        reason: series ? `New in ${series}${m.position ? ` (book ${m.position})` : ''}` : 'New in a series you read',
+      })
+    }
+  }
+  return found.slice(0, 8)
 }

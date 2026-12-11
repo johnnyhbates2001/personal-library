@@ -411,6 +411,36 @@ describe('recommendations API', () => {
     expect((await getRecs(alex)).newReleases).toEqual([])
   })
 
+  it('flags new books in series you read', async () => {
+    const year = new Date().getUTCFullYear()
+    const { alex } = await setup()
+    await env.DB.prepare("UPDATE works SET series_qid = 'Q4242', series_name = 'Middle-earth' WHERE ol_work_id = 'OL27482W'").run()
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO series_fetches (series_qid, name, fetched_at) VALUES (?, ?, ?)').bind('Q4242', 'Middle-earth', Date.now()),
+      ...[
+        ['OL27482W', '1', 'The Hobbit', 1937], // read already
+        ['OL5550W', '2', 'An Older Sequel', 1954],
+        ['OL5551W', '3', 'The Brand New One', year],
+        ['wd:Q99', '4', 'Not on Open Library', year],
+      ].map(([work, pos, title, y]) =>
+        env.DB.prepare('INSERT INTO series_books (series_qid, ol_work_id, position, sort_key, title, authors, first_publish_year) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(
+          'Q4242',
+          work,
+          pos,
+          Number(pos),
+          title,
+          'J.R.R. Tolkien',
+          y,
+        ),
+      ),
+    ])
+    await computeRecommendations(env, { ...alex, displayName: 'Alex' })
+    const recs = await getRecs(alex)
+    expect(recs.newReleases.filter((b) => b.reason.startsWith('New in'))).toEqual([
+      expect.objectContaining({ workId: 'OL5551W', title: 'The Brand New One', year, reason: 'New in Middle-earth (book 3)', isNew: true }),
+    ])
+  })
+
   it('shows popular books until you’ve read or rated something', async () => {
     const { eve } = await createWorld()
     restore = stubFetch({

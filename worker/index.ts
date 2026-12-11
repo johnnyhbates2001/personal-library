@@ -27,7 +27,7 @@ import { handleAddWishlist, handleAddWorkToWishlist, handleGetWishlist, handleMo
 import { handleGetWork, handleImportOpenLibraryEdition, handleImportTypicalEdition, handleLookupIsbn, handleManualBook, handleSearch, handleWorkEditions } from './routes/books'
 import { handleExport } from './routes/export'
 import { handleImport } from './routes/import'
-import { handleGetCountries, handleGetStats, handleSetGoal } from './routes/stats'
+import { handleGetCountries, handleGetDna, handleGetStats, handleSetChallenge, handleSetGoal } from './routes/stats'
 import { handleLendCopy, handleListLoans, handleReturnLoan } from './routes/loans'
 import { handleDeleteTag, handleGetTag, handleListTags, handleRenameTag, handleSetBookTags } from './routes/tags'
 import { handleCountNewReleases, handleDismissRecommendation, handleGetRecommendations, handleRefreshRecommendations } from './routes/recommendations'
@@ -88,7 +88,9 @@ router.get('/api/export', handleExport)
 router.post('/api/import', handleImport)
 router.get('/api/stats', handleGetStats)
 router.put('/api/stats/goal', handleSetGoal)
+router.put('/api/stats/challenges', handleSetChallenge)
 router.get('/api/countries', handleGetCountries)
+router.get('/api/dna', handleGetDna)
 router.get('/api/loans', handleListLoans)
 router.post('/api/library/copies/:copyId/loans', handleLendCopy)
 router.post('/api/loans/:loanId/return', handleReturnLoan)
