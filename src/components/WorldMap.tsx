@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { geoEqualEarth, geoPath, type GeoPermissibleObjects } from 'd3-geo'
 import { feature } from 'topojson-client'
 import type { FeatureCollection, Geometry } from 'geojson'
 import type { GeometryCollection, Topology } from 'topojson-specification'
 import atlas from 'world-atlas/countries-110m.json'
 import { BINS, fillFor } from '../lib/mapScale'
+import { DUR, reducedMotion } from '../lib/motion'
 
 const WIDTH = 960
 const ANTARCTICA = '010'
@@ -68,6 +69,9 @@ export function WorldMap({
   const box = useRef<HTMLDivElement>(null)
   const [tip, setTip] = useState<{ x: number; y: number; name: string; count: number } | null>(null)
   const chosen = selected ? countries.find((c) => c.id === selected) : undefined
+  const svg = useRef<SVGSVGElement>(null)
+  const viewBox = zoom === 'europe' ? europe : `0 0 ${WIDTH} ${height}`
+  useGlide(svg, viewBox)
 
   const showTip = (e: React.PointerEvent, c: Country) => {
     if (e.pointerType !== 'mouse' || !box.current) return
@@ -77,9 +81,10 @@ export function WorldMap({
   }
 
   return (
-    <div ref={box} className="relative" onPointerLeave={() => setTip(null)}>
+    <div ref={box} className="anim-fade relative [animation-duration:var(--dur-long)]" onPointerLeave={() => setTip(null)}>
       <svg
-        viewBox={zoom === 'europe' ? europe : `0 0 ${WIDTH} ${height}`}
+        ref={svg}
+        viewBox={viewBox}
         preserveAspectRatio="xMidYMid meet"
         className="block h-auto w-full"
         style={{ aspectRatio: `${WIDTH} / ${height}` }}
@@ -104,7 +109,7 @@ export function WorldMap({
             />
           )
         })}
-        {chosen && <path d={chosen.d} fill="none" stroke="var(--ink)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" strokeLinejoin="round" pointerEvents="none" />}
+        {chosen && <path key={chosen.id} className="anim-fade" d={chosen.d} fill="none" stroke="var(--ink)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" strokeLinejoin="round" pointerEvents="none" />}
       </svg>
       {tip && (
         <div
@@ -118,6 +123,37 @@ export function WorldMap({
       )}
     </div>
   )
+}
+
+/**
+ * Moves the map's viewBox to a new one over a moment (zooming to Europe and back), rather
+ * than jumping. It writes the attribute straight to the svg, so the countries aren't redrawn
+ * every frame; React has already set the target, and this starts it from where it was.
+ */
+function useGlide(svg: React.RefObject<SVGSVGElement | null>, target: string) {
+  const from = useRef(target)
+  useLayoutEffect(() => {
+    const el = svg.current
+    const a = from.current.split(' ').map(Number)
+    const b = target.split(' ').map(Number)
+    if (!el || from.current === target || reducedMotion()) {
+      from.current = target
+      return
+    }
+    const start = performance.now()
+    let raf = 0
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / DUR.long)
+      const e = 1 - Math.pow(1 - t, 3)
+      // Remembered as it goes, so a tap mid-glide turns round from where it is.
+      from.current = a.map((v, i) => v + (b[i]! - v) * e).join(' ')
+      el.setAttribute('viewBox', from.current)
+      if (t < 1) raf = requestAnimationFrame(step)
+    }
+    el.setAttribute('viewBox', from.current)
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [svg, target])
 }
 
 /** The key: one swatch per bin, plus "none yet". */

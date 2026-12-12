@@ -18,7 +18,7 @@ const books = (n: number) => (n === 1 ? '1 book' : `${n} books`)
  * The bar shown while selecting books in the Library: how many are ticked, select
  * all, and the changes you can make to all of them at once.
  */
-export function BulkBar({ editionIds, loaded, onSelectAll, onDone }: { editionIds: string[]; loaded: number; onSelectAll: () => void; onDone: () => void }) {
+export function BulkBar({ editionIds, loaded, onSelectAll, onDone, leaving = false }: { editionIds: string[]; loaded: number; onSelectAll: () => void; onDone: () => void; /** Going: it sinks away. */ leaving?: boolean }) {
   const toast = useToast()
   const { others } = useMe()
   const bulk = useBulkEdit()
@@ -56,7 +56,7 @@ export function BulkBar({ editionIds, loaded, onSelectAll, onDone }: { editionId
 
   return (
     <>
-      <div className="fixed inset-x-0 z-40 flex justify-center px-4" style={{ bottom: 'calc(var(--tabbar-space) + 0.5rem)' }}>
+      <div className={`fixed inset-x-0 z-40 flex justify-center px-4 ${leaving ? 'anim-sink-out pointer-events-none' : 'anim-rise'}`} style={{ bottom: 'calc(var(--tabbar-space) + 0.5rem)' }}>
         <div className="glass-raised flex w-full max-w-md items-center gap-2 rounded-full py-1.5 pr-1.5 pl-4 shadow-float">
           <p className="min-w-0 flex-1 truncate text-[15px] font-semibold" aria-live="polite">
             {count ? `${books(count)} selected` : 'Tap books to select'}

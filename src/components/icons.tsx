@@ -280,3 +280,41 @@ export const HouseIcon = (p: SVGProps<SVGSVGElement>) => (
     <path d="M10 19.5v-5h4v5" />
   </Icon>
 )
+
+/** A compass: Explore, your reading looking back. */
+export const CompassIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="m15.3 8.7-1.9 4.7-4.7 1.9 1.9-4.7 4.7-1.9Z" />
+  </Icon>
+)
+
+/** An open book with a bookmark: what you're reading. */
+export const ReadingIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M12 6.5C10.3 5.2 7.9 4.5 4 4.5v13c3.9 0 6.3.7 8 2 1.7-1.3 4.1-2 8-2v-13c-.9 0-1.7 0-2.5.1M12 6.5v13" />
+    <path d="M14.5 5.2V11l1.5-1.2 1.5 1.2V4.7" />
+  </Icon>
+)
+
+/** A quotation mark: notes and quotes. */
+export const QuoteIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M9.5 7C6.5 8 5 10.3 5 13.5V17h4.5v-4.5H7c0-2 .9-3.4 2.5-4.1M18.5 7c-3 1-4.5 3.3-4.5 6.5V17h4.5v-4.5H16c0-2 .9-3.4 2.5-4.1" />
+  </Icon>
+)
+
+/** A clock face: On this day. */
+export const ClockIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 7.5V12l3 2" />
+  </Icon>
+)
+
+/** A helix: Literary DNA. */
+export const DnaIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Icon {...p}>
+    <path d="M7 3c0 6 10 6 10 12 0 3-1.5 4.8-3 6M17 3c0 6-10 6-10 12 0 3 1.5 4.8 3 6M8.5 7h7M8.5 17h7" />
+  </Icon>
+)

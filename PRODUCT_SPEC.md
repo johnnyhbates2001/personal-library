@@ -272,19 +272,20 @@ for the designer to decide.
 
 | Destination | Nature | Frequency | Notes |
 | --- | --- | --- | --- |
-| **Library** | Browse / search the household shelf | Very high | Home destination after sign-in. |
+| **Library** | Browse / search the household shelf | Very high | Home destination after sign-in. Three views: Books (covers or spines), Rooms, Collections. |
 | **Scan** | Full-screen camera flow | High | Most important *action*. |
 | **Book page** | Detail of one book (edition) | Very high | Reached from almost everywhere. |
-| **Up Next** | Your reading queue + housemates' | High | Includes "Pick our next read". |
-| **Wishlist** | Your wishes + housemates' | Medium | Includes a taste of Discover. |
+| **Reading** | What you're reading now, then Up Next, finished lately, borrowed and paused; a housemate's too | High | Includes "Pick our next read". |
+| **Wishlist** | Your wishes + housemates' | Medium | Opens with "You might want", a taste of Discover. |
 | **Add a book** (search) | Search Open Library, look up ISBN | Medium | Also used in "wishlist mode". |
 | **Page about a book** (work) | A work with its editions | Medium | From search, recommendations, series, related. |
 | **Enter details by hand** | Manual entry form | Low | Fallback. |
 | **Discover** | Personal recommendations | Medium | Has an "unseen new releases" indicator. |
-| **You** (profile and settings hub) | Account, settings, links to reflective tools | Medium | |
+| **Explore** | Your reading looking back: a rotating highlight, Year in Books, Literary DNA, Around the world, On this day | Medium | |
+| **Profile** (a sheet from the avatar on every tab) | Account, appearance and sound, Import, Tidy up, Export, Restore, sign out | Low | |
 | **Year in Books** | Yearly stats and goal | Low–medium | |
 | **Around the world** | Author-country map | Low | |
-| **Collections** | All tags | Low–medium | |
+| **Collections** | All tags | Low–medium | A view of the Library. |
 | **A collection** | Books with one tag | Low–medium | |
 | **Lent out** | Copies currently on loan | Low | Currently a library filter; could be its own view. |
 | **Import** | Goodreads / StoryGraph import | Rare | |
@@ -294,11 +295,12 @@ for the designer to decide.
 
 1. **Scan must be reachable in one tap from the main top-level destinations**, and quickly
    from an empty library.
-2. **Library, Up Next, Wishlist and You** are the top-level areas a user switches between
+2. **Library, Reading, Wishlist and Explore** are the top-level areas a user switches between
    freely. They must keep their own scroll position and state when the user switches away and
    back.
-3. **Discover** must be easy to reach from the library context, and must be able to show an
-   **"unseen new releases" indicator** wherever its entry point is. Viewing Discover clears it.
+3. **Discover** is reached from the Wishlist ("You might want"), and shows an **"unseen new
+   picks" indicator** there and as a dot on the Wishlist tab. Viewing Discover clears it. A loan
+   out a long while (8 weeks) shows as a count on the Library tab and a dot on the Lent out chip.
 4. **Add a book** (search or manual) must be reachable from the Library, and a wishlist-flavoured
    version from the Wishlist.
 5. **Every book page is deep-linkable** (each view has a stable URL). Back must always return to
@@ -323,13 +325,34 @@ for the designer to decide.
   the book** (if it's only on Open Library).
 - Book page → its **collections** (tags) → the **library** filtered by that tag.
 - Book page → other books in its **series**, and **related books**.
-- Up Next (empty) → **Pick our next read**, or **library filtered to unread**.
+- Reading (empty Up Next) → **Pick our next read**, or **library filtered to unread**.
 - Wishlist → **Discover**; any wishlist book → **book page**.
 - Discover → **book page** or **page about the book**.
 - Year in Books → any listed **book page**; empty year → **Import**.
 - Around the world → **book pages** per country.
 - Import (finished) → **Year in Books** or **Library**.
-- Settings hub → Year in Books, Around the world, Collections, Lent out, Import, Export.
+- Explore → Year in Books, Literary DNA, Around the world, On this day.
+- Profile → Import, Tidy up, Export, Restore. Library › Rooms → the bookshelves designer.
+
+### 6.4 Motion
+
+Every screen moves the same way, so no part of the app feels different. The tokens and the code
+are in `src/lib/motion.ts` and `src/index.css`.
+
+- **Between screens:** a new screen slides in from the right and Back slides it away (in the
+  installed app, a swipe from the left edge does the same, following the finger). Tabs fade
+  through while the tab bar's highlight slides. A tapped cover flies to its place on the book
+  page, and home again on Back. Scan opens out of the scan button as a growing circle.
+- **Sheets** rise and settle, can be dragged down to close, and always animate out. The profile
+  sheet sinks the screen behind it a little.
+- **Content:** loading shows skeletons shaped like what's coming; lists rise in turn (at most ten
+  staggered); filtered and reordered lists glide; numbers count up, rings sweep and bars grow on
+  first show; disclosures open to their height; toasts, banners and badges animate in and out.
+- **Moments:** finishing a book gets a celebration with a quick rating; adding a book sends its
+  cover to the tab it went to; errors give a small shake.
+- **Timing:** 160ms for presses and toggles, 220ms for fades and anything leaving, 320ms for
+  swaps, 460ms for screens and sheets. Exits are faster than entrances; nothing blocks a tap.
+- **Reduce Motion** turns movement into short crossfades and stops anything that loops.
 
 ---
 
@@ -713,16 +736,23 @@ blank.", "Pages should be a number."
 
 ---
 
-### 7.9 Up Next
+### 7.9 Reading (Up Next)
 
-**Purpose.** Plan what to read next; see what housemates plan.
+**Purpose.** Keep up with what you're reading; plan what to read next; see what housemates plan.
 
 **Content.**
-- Count ("3 books waiting").
+- A **Me / housemate** switch at the top when you share the library.
+- **Reading now**: a card for each book you have on the go, with the cover, your page and a meter,
+  a housemate reading along shown as a marker on it ("Buddy read"), and **Update page** and
+  **Finished** (which celebrates and asks for a rating).
 - **Your queue, in order**, each with its position number, cover, title, author, and if you're
   reading it: progress ("p. 120 of 300" with a progress visual) or a "Reading" marker.
 - **Pick our next read** entry point ("A random unread book from your shelf").
-- **Each housemate's Up Next** (read-only, numbered), or "Nothing lined up yet."
+- **Finished lately**: covers of this year's most recent reads with your stars, and a link to
+  Year in Books.
+- **Borrowed** and **Paused** books.
+- On a housemate's side: what they're reading, then **their Up Next** (read-only, numbered), or
+  "Nothing lined up yet."
 
 **Actions.**
 - Open a book.
@@ -844,13 +874,16 @@ that new picks may arrive while the view is open.
 
 ---
 
-### 7.13 You (profile and settings hub)
+### 7.13 Profile (sheet) and Explore
 
-**Content and actions.**
+**Explore** (a tab): your reading, looking back. A highlight card at the top takes turns (about
+every seven seconds; tap a dot to choose) between your year against its goal, a book you finished
+on this day in an earlier year, and one you'd like. Then tiles for Year in Books, Literary DNA,
+Around the world and On this day, and your year month by month.
+
+**Profile** (a sheet from your initials at the top of every tab):
 - **Identity**: display name, @username, initial.
-- **Reading tools**: Year in Books ("Stats and goals"), Around the world ("Where your authors are
-  from"), Collections ("Your tags as themed shelves"), Lent out (count, or "Nothing right now"),
-  Import ("Goodreads or StoryGraph").
+- **Library tools**: Import ("Goodreads, StoryGraph"), Tidy up, Export, Restore from an export.
 - **Household**: name; "Shared with Sam" or "Just you for now".
 - **Appearance**: Automatic (follow the system) / Light / Dark, remembered on this device and
   applied before the app first paints (no flash of the wrong theme).
@@ -1005,7 +1038,7 @@ gaps.
 
 ### 7.19 Export
 
-From the You hub. Produces a versioned JSON file (`folio-<username>-<date>.json`) of: your copies
+From the profile sheet. Produces a versioned JSON file (`folio-<username>-<date>.json`) of: your copies
 and shared copies, your reading history and ratings (including off-shelf books), your Up Next in
 order, your wishlist, current loans of your and shared copies, and the household's tags on those
 books. Not included: a housemate's own copies or lists, credentials.
@@ -1079,7 +1112,7 @@ wishlist. Did you buy it?" → **Move to library**.
 
 ### J11. Lend and get back
 Book page → manage copies → **Lend it to someone** → "Kasia" (or tap a recent borrower) → note →
-**Lend**. Later: Library → **Lent out** filter (or the You hub) → book → **Returned**.
+**Lend**. Later: Library → **Lent out** filter → book → **Returned**.
 
 ### J12. Find where a book is
 Library → search "Dune" → book page shows "Living room · shelf 2" (or "Lent to Kasia"). Or filter

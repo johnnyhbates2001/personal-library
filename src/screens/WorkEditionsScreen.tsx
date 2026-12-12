@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { EditionCandidate, LookupResponse } from '../../shared/api'
 import { importOpenLibraryEdition, useWishlistWork, useWork, useWorkEditions, useWorkWithoutEdition } from '../api/queries'
@@ -10,6 +10,7 @@ import { BookOpenIcon, CheckIcon } from '../components/icons'
 import { editionLine, languageName } from '../lib/format'
 import { useToast } from '../components/Toast'
 import { useResultHandler } from '../lib/useResultHandler'
+import { flyToTab, popElement, shakeElement } from '../lib/motion'
 
 /** What the search result already told us, shown while the book's details load. */
 interface WorkFallback {
@@ -31,6 +32,8 @@ export default function WorkEditionsScreen() {
   const [params] = useSearchParams()
   const forWishlist = params.get('for') === 'wishlist'
   const state = useLocation().state as WorkFallback | null
+  // Cached: WorkOverview asks for the same work.
+  const work = useWork(workId)
   const [showAll, setShowAll] = useState(false)
   const editions = useWorkEditions(workId)
   const toast = useToast()
@@ -51,7 +54,7 @@ export default function WorkEditionsScreen() {
 
   return (
     <main className="pb-16">
-      <NavBar />
+      <NavBar compactTitle={work.data?.title ?? state?.title ?? undefined} />
       <WorkOverview workId={workId} fallback={state} />
       <header className="px-5 pt-[30px] pb-3">
         <h2 className="font-display text-[21px]">Editions</h2>
@@ -70,11 +73,12 @@ export default function WorkEditionsScreen() {
       ) : editions.data.length === 0 ? (
         <EmptyState icon={<BookOpenIcon />} title="No editions listed" message="You can still add your copy by hand." />
       ) : (
-        <ul className="mx-5 divide-y divide-line border-y border-line">
-          {(showAll ? editions.data : editions.data.slice(0, EDITIONS_SHOWN)).map((e) => {
+        <ul className="stagger mx-5 divide-y divide-line border-y border-line">
+          {(showAll ? editions.data : editions.data.slice(0, EDITIONS_SHOWN)).map((e, i) => {
             const line = editionLine(e)
+            // "Show all": the newly shown ones rise in turn after the first few, which stay put.
             return (
-              <li key={e.openLibraryEditionId}>
+              <li key={e.openLibraryEditionId} style={{ ['--i' as string]: i < EDITIONS_SHOWN ? i : i - EDITIONS_SHOWN }}>
                 <button type="button" disabled={!!opening} onClick={() => void open(e)} className="tap flex w-full items-center gap-3 py-3 text-left disabled:opacity-60">
                   <div className="w-10 shrink-0">
                     <BookCover title={e.title} coverUrl={e.coverUrl} />
@@ -85,7 +89,11 @@ export default function WorkEditionsScreen() {
                       {[e.pageCount && `${e.pageCount} pages`, languageName(e.language), e.isbn13].filter(Boolean).join(' · ')}
                     </p>
                   </div>
-                  {opening === e.openLibraryEditionId && <Spinner className="size-5 text-ink-faint" />}
+                  {opening === e.openLibraryEditionId && (
+                    <span className="anim-fade inline-flex">
+                      <Spinner className="size-5 text-ink-faint" />
+                    </span>
+                  )}
                 </button>
               </li>
             )
@@ -93,7 +101,7 @@ export default function WorkEditionsScreen() {
         </ul>
       )}
       {!showAll && (editions.data?.length ?? 0) > EDITIONS_SHOWN && (
-        <div className="px-5 pt-3">
+        <div className="anim-fade px-5 pt-3">
           <Button variant="secondary" size="md" className="w-full" onClick={() => setShowAll(true)}>
             Show all {editions.data!.length} editions
           </Button>
@@ -120,6 +128,15 @@ function WorkOverview({ workId, fallback }: { workId: string; fallback: WorkFall
   const toast = useToast()
   const navigate = useNavigate()
   const [more, setMore] = useState(false)
+  const coverRef = useRef<HTMLDivElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+  // Just added: the "On your wishlist" button that replaces Add pops in, rather than on every visit.
+  const [justWished, setJustWished] = useState(false)
+  const coverEl = () => coverRef.current?.querySelector('[data-cover]')
+  const failed = (e: unknown) => {
+    toast.show(errorMessage(e), { tone: 'error' })
+    shakeElement(cardRef.current)
+  }
   const title = work.data?.title ?? fallback?.title
   const authors = work.data?.authors ?? fallback?.authors
   const year = work.data?.firstPublishYear ?? fallback?.firstPublishYear
@@ -129,11 +146,11 @@ function WorkOverview({ workId, fallback }: { workId: string; fallback: WorkFall
   return (
     <section>
       <div className="flex items-end gap-[18px] px-5 pt-1">
-        <div className="w-[118px] shrink-0 drop-shadow-[0_30px_22px_rgb(0_0_0/0.45)]">
+        <div ref={coverRef} className="w-[118px] shrink-0 drop-shadow-[0_30px_22px_rgb(0_0_0/0.45)]">
           {title ? <BookCover title={title} authors={authors ?? null} coverUrl={cover} /> : <div className="skeleton aspect-[2/3] rounded-[4px]" />}
         </div>
         <div className="min-w-0 flex-1">
-          {d && <p className="eyebrow">{d.owned ? 'In your household' : 'Not in your household'}</p>}
+          {d && <p className="anim-fade eyebrow">{d.owned ? 'In your household' : 'Not in your household'}</p>}
           {title ? <h1 className="font-display mt-1.5 text-[30px] leading-[1.05] font-[350]">{title}</h1> : <div className="skeleton mt-1.5 h-7 w-4/5 rounded" />}
           {authors && <p className="mt-1.5 text-[15px] text-ink-soft">{authors}</p>}
           {year && <p className="mt-0.5 text-[13px] text-ink-faint">First published {year}</p>}
@@ -143,7 +160,7 @@ function WorkOverview({ workId, fallback }: { workId: string; fallback: WorkFall
       {work.isError && !d && <p className="mx-5 mt-4 text-[14px] text-ink-faint">Couldn’t load more about this book. You can still pick an edition below.</p>}
 
       {d && (
-        <div className="mx-5 mt-[22px] rounded-[20px] bg-surface p-4">
+        <div ref={cardRef} className="anim-content mx-5 mt-[22px] rounded-[20px] bg-surface p-4">
           {d.owned ? (
             <div>
               <p className="font-display text-[18px] leading-snug">Your household already has this book.</p>
@@ -154,7 +171,7 @@ function WorkOverview({ workId, fallback }: { workId: string; fallback: WorkFall
               type="button"
               aria-pressed="true"
               onClick={() => navigate('/wishlist')}
-              className="tap flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-accent text-[16px] font-semibold text-accent transition-all duration-300"
+              className={`tap flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-accent text-[16px] font-semibold text-accent transition-all duration-300 ${justWished ? 'anim-pop' : ''}`}
             >
               <CheckIcon className="size-5" />
               On your wishlist
@@ -166,8 +183,12 @@ function WorkOverview({ workId, fallback }: { workId: string; fallback: WorkFall
               busy={wish.isPending}
               onClick={() =>
                 wish.mutate(workId, {
-                  onSuccess: () => toast.show(`${d.title} added to your wishlist`, { action: { label: 'View', onClick: () => navigate('/wishlist') } }),
-                  onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+                  onSuccess: () => {
+                    setJustWished(true)
+                    flyToTab(coverEl(), 'wishlist')
+                    toast.show(`${d.title} added to your wishlist`, { action: { label: 'View', onClick: () => navigate('/wishlist') } })
+                  },
+                  onError: failed,
                 })
               }
             >
@@ -185,18 +206,21 @@ function WorkOverview({ workId, fallback }: { workId: string; fallback: WorkFall
                   className="!min-h-12 flex-1"
                   busy={quick.isPending && quick.variables?.action === action}
                   disabled={quick.isPending}
-                  onClick={() =>
+                  onClick={(ev) => {
+                    const button = ev.currentTarget
                     quick.mutate(
                       { workId, action },
                       {
                         onSuccess: (editionId) => {
+                          popElement(button)
+                          if (action === 'own') flyToTab(coverEl(), 'library')
                           toast.show(action === 'own' ? `${d.title} added to your library` : `${d.title} marked as read`)
                           navigate(`/book/${editionId}`)
                         },
-                        onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+                        onError: failed,
                       },
                     )
-                  }
+                  }}
                 >
                   {action === 'own' ? 'I have it' : 'I’ve read it'}
                 </Button>
@@ -208,12 +232,12 @@ function WorkOverview({ workId, fallback }: { workId: string; fallback: WorkFall
       )}
 
       {(d?.description || !!d?.subjects.length) && (
-        <div className="mx-5 mt-6" aria-label="About this book" role="group">
+        <div className="anim-content mx-5 mt-6" aria-label="About this book" role="group">
           {d?.description && (
             <>
               <p className={`font-display text-[16px] leading-[1.55] whitespace-pre-line text-ink-soft ${more ? '' : 'line-clamp-3'}`}>{d.description}</p>
               {d.description.length > 160 && (
-                <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="mt-1.5 min-h-11 text-[14px] text-accent">
+                <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="tap mt-1.5 min-h-11 text-[14px] text-accent">
                   {more ? 'Show less' : 'Read more'}
                 </button>
               )}

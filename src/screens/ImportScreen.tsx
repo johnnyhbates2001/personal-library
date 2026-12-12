@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { MAX_IMPORT_BATCH, parseImport, type ImportBook, type ImportResult, type ParsedImport } from '../../shared/importCsv'
 import { importBatch, useRefreshAfterImport } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
-import { Button, NavBar } from '../components/ui'
-import { UploadIcon } from '../components/icons'
+import { Button, Collapse, NavBar } from '../components/ui'
+import { CheckIcon, ChevronDownIcon, UploadIcon } from '../components/icons'
+import { countTo, shakeElement } from '../lib/motion'
 
 const SOURCE_NAME = { goodreads: 'Goodreads', storygraph: 'StoryGraph' } as const
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
@@ -13,7 +14,7 @@ type Phase =
   | { kind: 'choose'; error?: string }
   | { kind: 'preview'; parsed: ParsedImport }
   | { kind: 'running'; parsed: ParsedImport }
-  | { kind: 'done'; parsed: ParsedImport; stopped?: string }
+  | { kind: 'done'; parsed: ParsedImport; stopped?: string; failed?: boolean }
 
 /**
  * Brings in your reading history from Goodreads or StoryGraph. The file is read on
@@ -24,7 +25,13 @@ const STEPS = ['Choose', 'Preview', 'Importing', 'Summary'] as const
 const STEP_OF: Record<Phase['kind'], (typeof STEPS)[number]> = { choose: 'Choose', preview: 'Preview', running: 'Importing', done: 'Summary' }
 
 export function ImportScreen() {
-  const [phase, setPhase] = useState<Phase>({ kind: 'choose' })
+  const [phase, setPhaseNow] = useState<Phase>({ kind: 'choose' })
+  const [backwards, setBackwards] = useState(false)
+  // Going back a step slides the earlier one in from the left.
+  const setPhase = (next: Phase, back = false) => {
+    setBackwards(back)
+    setPhaseNow(next)
+  }
   const [addOwned, setAddOwned] = useState(true)
   const [results, setResults] = useState<ImportResult[]>([])
   const cancelled = useRef(false)
@@ -71,7 +78,7 @@ export function ImportScreen() {
       if (stopped) break
     }
     refresh()
-    if (!cancelled.current) setPhase({ kind: 'done', parsed, stopped })
+    if (!cancelled.current) setPhase({ kind: 'done', parsed, stopped, failed: stopped !== undefined })
   }
 
   const retryFailed = (parsed: ParsedImport) => {
@@ -83,28 +90,30 @@ export function ImportScreen() {
 
   return (
     <main className="pb-16">
-      <NavBar />
-      <header className="px-5">
-        <h1 className="font-display text-[40px] leading-none font-[350]">Import</h1>
-        <ol aria-label="Steps" className="mt-3.5 grid grid-cols-4 gap-1.5">
-          {STEPS.map((label, i) => {
-            const at = STEPS.indexOf(STEP_OF[phase.kind])
-            return (
-              <li key={label} aria-current={i === at ? 'step' : undefined} className={`h-1 rounded-[2px] transition-colors duration-400 ${i <= at ? 'bg-accent' : 'bg-line-strong'}`}>
-                <span className="sr-only">
-                  Step {i + 1}: {label}
-                </span>
-              </li>
-            )
-          })}
-        </ol>
-      </header>
+      <NavBar title="Import" />
+      <ol aria-label="Steps" className="mx-5 mt-1.5 grid grid-cols-4 gap-1.5">
+        {STEPS.map((label, i) => {
+          const at = STEPS.indexOf(STEP_OF[phase.kind])
+          return (
+            <li key={label} aria-current={i === at ? 'step' : undefined} className="h-1 overflow-hidden rounded-[2px] bg-line-strong">
+              {/* Each step fills from the left as it's reached. */}
+              <span
+                className="block h-full bg-accent transition-[width] duration-[700ms] ease-[var(--ease-out-soft)]"
+                style={{ width: i <= at ? '100%' : '0%', transitionDelay: i === at && !backwards ? '120ms' : undefined }}
+              />
+              <span className="sr-only">
+                Step {i + 1}: {label}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
 
-      <div key={phase.kind} className="anim-step space-y-4 px-5 pt-[18px]">
+      <div key={phase.kind} className="anim-step space-y-4 px-5 pt-[18px]" style={backwards ? { ['--step-from' as string]: '-16px' } : undefined}>
         {phase.kind === 'choose' && <Choose error={phase.error} onFile={(f) => void readFile(f)} />}
 
         {phase.kind === 'preview' && (
-          <Preview parsed={phase.parsed} addOwned={addOwned} onAddOwned={setAddOwned} onStart={() => void run(phase.parsed, phase.parsed.books, [])} onCancel={() => setPhase({ kind: 'choose' })} />
+          <Preview parsed={phase.parsed} addOwned={addOwned} onAddOwned={setAddOwned} onStart={() => void run(phase.parsed, phase.parsed.books, [])} onCancel={() => setPhase({ kind: 'choose' }, true)} />
         )}
 
         {phase.kind === 'running' && (
@@ -124,6 +133,7 @@ export function ImportScreen() {
             parsed={phase.parsed}
             results={results}
             stopped={phase.stopped}
+            failed={phase.failed}
             onResume={() => void run(phase.parsed, phase.parsed.books, results)}
             onRetryFailed={() => retryFailed(phase.parsed)}
           />
@@ -134,6 +144,11 @@ export function ImportScreen() {
 }
 
 function Choose({ error, onFile }: { error?: string; onFile: (file: File) => void }) {
+  const picker = useRef<HTMLLabelElement>(null)
+  // A file that couldn't be used: the picker shakes as the message shows.
+  useEffect(() => {
+    if (error) shakeElement(picker.current)
+  }, [error])
   return (
     <>
       <p className="font-display text-[20px] leading-[1.35]">Bring in what you’ve read from Goodreads or StoryGraph.</p>
@@ -143,18 +158,16 @@ function Choose({ error, onFile }: { error?: string; onFile: (file: File) => voi
         <li>Nothing already in Folio is changed. Importing twice is safe.</li>
       </ul>
       <div className="space-y-2 pt-1">
-        <details className="group rounded-2xl bg-surface px-4">
-          <summary className="flex min-h-12 cursor-pointer items-center text-[15px]">Getting the file from Goodreads</summary>
+        <Disclosure label="Getting the file from Goodreads">
           <p className="pb-3.5 text-[14px] leading-normal text-ink-soft">
             On the Goodreads website: My Books › Import and export › Export Library. When the link appears, download the file.
           </p>
-        </details>
-        <details className="group rounded-2xl bg-surface px-4">
-          <summary className="flex min-h-12 cursor-pointer items-center text-[15px]">Getting the file from StoryGraph</summary>
+        </Disclosure>
+        <Disclosure label="Getting the file from StoryGraph">
           <p className="pb-3.5 text-[14px] leading-normal text-ink-soft">Manage Account › Export StoryGraph Library. It arrives by email.</p>
-        </details>
+        </Disclosure>
       </div>
-      <label className="tap mt-2 flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-[18px] bg-accent px-5 text-[16px] font-semibold text-accent-ink focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
+      <label ref={picker} className="tap mt-2 flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-[18px] bg-accent px-5 text-[16px] font-semibold text-accent-ink focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
         <UploadIcon />
         Choose the .csv file
         <input
@@ -169,12 +182,44 @@ function Choose({ error, onFile }: { error?: string; onFile: (file: File) => voi
         />
       </label>
       {error && (
-        <p className="text-center text-[15px] text-danger" role="alert">
+        <p key={error} className="anim-fade text-center text-[15px] text-danger" role="alert">
           {error}
         </p>
       )}
     </>
   )
+}
+
+/** A heading that opens to show more, in place of <details>, so it can glide open. */
+function Disclosure({ label, tone = '', children }: { label: string; tone?: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  return (
+    <div className="rounded-2xl bg-surface px-4">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)} className={`flex min-h-12 w-full items-center justify-between gap-3 text-left text-[15px] ${tone}`}>
+        {label}
+        <ChevronDownIcon className={`size-4 shrink-0 text-ink-faint transition-transform duration-[var(--dur-short)] ease-[var(--ease-out-soft)] ${open ? 'rotate-180' : ''}`} />
+      </button>
+      <Collapse open={open} id={id}>
+        {children}
+      </Collapse>
+    </div>
+  )
+}
+
+/** Counts a number up from 0 on first show, then on to each new value. */
+function useCount<E extends Element>(value: number) {
+  const ref = useRef<E>(null)
+  const was = useRef(0)
+  useLayoutEffect(() => {
+    const el = ref.current as unknown as HTMLElement | null
+    if (!el) return
+    el.textContent = was.current.toLocaleString()
+    const stop = countTo(el, was.current, value)
+    was.current = value
+    return stop
+  }, [value])
+  return ref
 }
 
 function Preview({
@@ -202,21 +247,24 @@ function Preview({
   ]
   // Twenty books a request, a few seconds each.
   const minutes = Math.max(1, Math.round((parsed.books.length / MAX_IMPORT_BATCH) * 4 / 60))
+  const total = useCount<HTMLSpanElement>(parsed.books.length)
 
   return (
     <>
       <section>
         <p className="text-[13px] tracking-[0.14em] text-accent uppercase">From {SOURCE_NAME[parsed.source]}</p>
-        <p className="font-display mt-1 text-[44px] leading-none font-light">{plural(parsed.books.length, 'book')}</p>
-        <dl className="mt-4 border-b border-line">
-          {rows.map(([label, n]) => (
-            <div key={label} className="flex min-h-[46px] items-center justify-between gap-4 border-t border-line text-[15px]">
+        <p className="font-display mt-1 text-[44px] leading-none font-light">
+          <span ref={total}>{parsed.books.length.toLocaleString()}</span> {parsed.books.length === 1 ? 'book' : 'books'}
+        </p>
+        <dl className="stagger mt-4 border-b border-line">
+          {rows.map(([label, n], i) => (
+            <div key={label} style={{ ['--i' as string]: i }} className="flex min-h-[46px] items-center justify-between gap-4 border-t border-line text-[15px]">
               <dt>{label}</dt>
               <dd className="text-ink-soft tabular-nums">{n.toLocaleString()}</dd>
             </div>
           ))}
           {parsed.skipped > 0 && (
-            <div className="flex min-h-[46px] items-center justify-between gap-4 border-t border-line text-[15px] text-ink-muted">
+            <div style={{ ['--i' as string]: rows.length }} className="flex min-h-[46px] items-center justify-between gap-4 border-t border-line text-[15px] text-ink-muted">
               <dt>Left out (custom shelves)</dt>
               <dd className="tabular-nums">{parsed.skipped.toLocaleString()}</dd>
             </div>
@@ -237,7 +285,7 @@ function Preview({
             role="switch"
             checked={addOwned}
             onChange={(e) => onAddOwned(e.target.checked)}
-            className="relative h-[30px] w-[50px] shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors duration-300 checked:bg-accent before:absolute before:top-[3px] before:left-[3px] before:size-6 before:rounded-full before:bg-paper before:transition-transform before:duration-300 before:ease-[var(--ease-spring)] checked:before:translate-x-5 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-paper"
+            className="relative h-[30px] w-[50px] shrink-0 cursor-pointer appearance-none rounded-full bg-line-strong transition-colors duration-300 checked:bg-accent before:absolute before:top-[3px] before:left-[3px] before:size-6 before:rounded-full before:bg-paper before:transition-transform before:duration-300 before:ease-[var(--ease-land)] checked:before:translate-x-5 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-paper"
           />
         </label>
       )}
@@ -257,6 +305,7 @@ const RING = 2 * Math.PI * 76
 
 function Progress({ done, total, onStop }: { done: number; total: number; onStop: () => void }) {
   const share = total ? done / total : 0
+  const count = useCount<SVGTextElement>(done)
   return (
     <section className="flex flex-col items-center pt-4 text-center">
       <svg width="180" height="180" viewBox="0 0 180 180" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Import progress">
@@ -272,9 +321,9 @@ function Progress({ done, total, onStop }: { done: number; total: number; onStop
           strokeDasharray={RING}
           strokeDashoffset={RING * (1 - share)}
           transform="rotate(-90 90 90)"
-          className="transition-[stroke-dashoffset] duration-500"
+          className="transition-[stroke-dashoffset] duration-[700ms] ease-[var(--ease-out-soft)]"
         />
-        <text x="90" y="100" textAnchor="middle" fill="var(--ink)" className="font-display" fontSize="34">
+        <text ref={count} x="90" y="100" textAnchor="middle" fill="var(--ink)" className="font-display" fontSize="34">
           {done.toLocaleString()}
         </text>
       </svg>
@@ -293,12 +342,14 @@ function Summary({
   parsed,
   results,
   stopped,
+  failed: halted,
   onResume,
   onRetryFailed,
 }: {
   parsed: ParsedImport
   results: ImportResult[]
   stopped?: string
+  failed?: boolean
   onResume: () => void
   onRetryFailed: () => void
 }) {
@@ -320,13 +371,23 @@ function Summary({
   return (
     <>
       <section>
-        <p className="font-display text-[32px] leading-tight font-[350]">{remaining > 0 ? 'Partly imported' : 'Import finished'}</p>
-        {stopped && <p className="mt-1 text-[15px] text-ink-muted">{stopped}</p>}
-        <dl className="mt-4 border-b border-line">
+        {remaining > 0 ? (
+          <p className="font-display text-[32px] leading-tight font-[350]">Partly imported</p>
+        ) : (
+          // The moment it's all in: a tick pops in beside the word.
+          <p className="font-display flex items-center gap-3 text-[32px] leading-tight font-[350]">
+            <span className="anim-pop flex size-11 shrink-0 items-center justify-center rounded-full bg-good/15 text-good" style={{ animationDelay: '120ms' }} aria-hidden="true">
+              <CheckIcon className="anim-tick size-6" style={{ animationDelay: '260ms' }} strokeWidth={2.6} />
+            </span>
+            Import finished
+          </p>
+        )}
+        {stopped && <p className={`mt-1 text-[15px] ${halted ? 'anim-shake text-danger' : 'text-ink-muted'}`}>{stopped}</p>}
+        <dl className="stagger mt-4 border-b border-line">
           {rows
             .filter(([, count]) => count > 0)
-            .map(([label, count]) => (
-              <div key={label} className="flex min-h-[46px] items-center justify-between gap-4 border-t border-line text-[15px]">
+            .map(([label, count], i) => (
+              <div key={label} style={{ ['--i' as string]: i }} className="flex min-h-[46px] items-center justify-between gap-4 border-t border-line text-[15px]">
                 <dt>{label}</dt>
                 <dd className="text-ink-soft tabular-nums">{count.toLocaleString()}</dd>
               </div>
@@ -347,14 +408,13 @@ function Summary({
       )}
       {failed.length > 0 && remaining === 0 && (
         <>
-          <details className="rounded-2xl bg-surface px-4">
-            <summary className="flex min-h-12 cursor-pointer items-center text-[15px] text-accent">Which ones didn’t import?</summary>
+          <Disclosure label="Which ones didn’t import?" tone="text-accent">
             <ul className="space-y-1 pb-3.5 text-[14px] text-ink-soft">
               {failed.map((r, i) => (
                 <li key={i}>{r.title}</li>
               ))}
             </ul>
-          </details>
+          </Disclosure>
           <Button variant="secondary" size="lg" className="w-full" onClick={onRetryFailed}>
             Try those again
           </Button>

@@ -1,4 +1,6 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { DUR, EASE, flipSnapshot, navKind, popElement, reducedMotion, shakeElement } from '../lib/motion'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { MAX_RATING, SPECIAL_TAG_LABEL, SPECIAL_TAGS, type BookDetail, type Copy, type ReadingPace, type SpecialCopy, type SpecialTag, type EditableEditionFields, type OwnerChoice, type ReadingStatus } from '../../shared/api'
 import {
@@ -27,10 +29,12 @@ import {
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
+import { StarRating } from '../components/StarRating'
+import { celebrate } from '../components/Celebrate'
 import { BookTags } from '../components/BookTags'
 import { RelatedBooks } from '../components/RelatedBooks'
 import { OwnerDot } from '../components/BookGrid'
-import { Button, Chip, ConfirmSheet, ErrorNotice, IconButton, NavBar, PageSpinner, Segmented, Sheet, TextField } from '../components/ui'
+import { Button, Chip, Collapse, ConfirmSheet, ErrorNotice, IconButton, NavBar, Segmented, Sheet, TextField } from '../components/ui'
 import { useSpineColour } from '../lib/useSpineColour'
 import { CLOTH, hash } from '../lib/cloth'
 import { BagIcon, CheckIcon, HandoffIcon, PencilIcon, PeopleIcon, PinIcon, RosetteIcon, PlusIcon, ShelfIcon, StarIcon, TrashIcon, ChevronRightIcon } from '../components/icons'
@@ -50,14 +54,7 @@ export function BookScreen() {
   const { editionId = '' } = useParams()
   const book = useBook(editionId)
 
-  if (book.isPending) {
-    return (
-      <>
-        <NavBar />
-        <PageSpinner />
-      </>
-    )
-  }
+  if (book.isPending) return <BookSkeleton editionId={editionId} />
   if (book.isError) {
     const gone = book.error instanceof ApiError && book.error.status === 404
     return (
@@ -70,8 +67,83 @@ export function BookScreen() {
   return <BookView book={book.data} />
 }
 
+/**
+ * While the book loads: its cover and title from what's already on the phone (the
+ * shelf you tapped it on), so a cover flight has somewhere to land, and the rest as a
+ * shimmer.
+ */
+function BookSkeleton({ editionId }: { editionId: string }) {
+  const queryClient = useQueryClient()
+  const [known] = useState(() => findCachedBook(queryClient, editionId))
+  const [flew] = useState(() => {
+    skeletonShownFor = editionId
+    return navKind() === 'hero'
+  })
+  return (
+    <main className="pb-16" aria-busy="true">
+      <NavBar />
+      <section className="relative isolate -mt-14 flex flex-col items-center overflow-x-clip px-6 pt-16 text-center">
+        <div className={`w-[172px] ${known ? 'vt-hero' : ''} ${flew ? '' : 'anim-lift'}`}>
+          {known ? (
+            <div className="[&>div]:shadow-[inset_6px_0_0_rgb(0_0_0/0.2),0_40px_60px_-20px_rgb(0_0_0/0.9)]">
+              <BookCover title={known.title} authors={known.authors} coverUrl={known.coverUrl} size="L" eager />
+            </div>
+          ) : (
+            <div className="skeleton aspect-[2/3] rounded-[4px_8px_8px_4px]" />
+          )}
+        </div>
+        {known ? (
+          <>
+            <h1 className="font-display mt-7 text-[32px] leading-[1.08] font-[350] tracking-[-0.01em] text-balance">{known.title}</h1>
+            {known.authors && <p className="mt-2 text-[15px] text-ink-soft">{known.authors}</p>}
+          </>
+        ) : (
+          <>
+            <div className="skeleton mt-7 h-8 w-3/5 rounded" />
+            <div className="skeleton mt-3 h-4 w-2/5 rounded" />
+          </>
+        )}
+      </section>
+      {/* Inline delay: the anim-* classes sit outside Tailwind's layers, so its delay utility wouldn't apply. */}
+      <div className="anim-fade mx-5 mt-7 space-y-3" style={{ animationDelay: '150ms' }}>
+        <div className="skeleton h-[52px] rounded-2xl" />
+        <div className="skeleton h-28 rounded-[20px]" />
+        <div className="skeleton h-20 rounded-[20px]" />
+      </div>
+    </main>
+  )
+}
+
+/** The book whose skeleton was just shown: its cover has already made its entrance. */
+let skeletonShownFor: string | null = null
+
+/** A book's title, authors and cover from any list already loaded (library, Up Next, wishlist...). */
+function findCachedBook(queryClient: QueryClient, editionId: string): { title: string; authors: string | null; coverUrl: string | null } | null {
+  let found: { title: string; authors: string | null; coverUrl: string | null } | null = null
+  const visit = (value: unknown, depth: number) => {
+    if (found || depth > 6 || !value || typeof value !== 'object') return
+    if (Array.isArray(value)) {
+      for (const v of value) visit(v, depth + 1)
+      return
+    }
+    const o = value as Record<string, unknown>
+    if (o.editionId === editionId && typeof o.title === 'string' && 'coverUrl' in o) {
+      found = { title: o.title, authors: (o.authors as string | null) ?? null, coverUrl: (o.coverUrl as string | null) ?? null }
+      return
+    }
+    for (const v of Object.values(o)) visit(v, depth + 1)
+  }
+  for (const key of [['library'], ['upNext'], ['wishlist'], ['stats'], ['recommendations'], ['loans'], ['tags'], ['shelves'], ['series']]) {
+    for (const [, data] of queryClient.getQueriesData({ queryKey: key })) visit(data, 0)
+    if (found) break
+  }
+  return found
+}
+
 function BookView({ book }: { book: BookDetail }) {
   const { me, others, nameOf } = useMe()
+  // The cover already arrived (by flight, or in the loading skeleton): no second entrance.
+  const [flew] = useState(() => navKind() === 'hero' || skeletonShownFor === book.edition.id)
   const navigate = useNavigate()
   const toast = useToast()
   const { edition } = book
@@ -91,11 +163,35 @@ function BookView({ book }: { book: BookDetail }) {
   // You can remove your own copies and shared ones, not your housemate's.
   const removable = book.copies.filter((c) => canManageCopy(c, me.id))
 
+  // The status control and the panel under it: shaken when a change doesn't go through.
+  const statusArea = useRef<HTMLDivElement>(null)
+  // The panel that depends on your status. When the status changes, it glides from its
+  // old height to the new one (and the new panel rises in), so the page below doesn't jump.
+  const statusPanel = useRef<HTMLDivElement>(null)
+  const heightBefore = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const el = statusPanel.current
+    const was = heightBefore.current
+    heightBefore.current = null
+    if (!el || was === null || reducedMotion()) return
+    const now = el.offsetHeight
+    if (Math.abs(now - was) < 1) return
+    el.animate([{ height: `${was}px`, overflow: 'hidden' }, { height: `${now}px`, overflow: 'hidden' }], { duration: DUR.base, easing: EASE.nav })
+  }, [myStatus])
+  const fail = (e: unknown) => {
+    shakeElement(statusArea.current)
+    toast.show(errorMessage(e), { tone: 'error' })
+  }
+  const rate = (rating: number) => setRating.mutate(rating === myRating ? null : rating, { onError: fail })
+  const upNextMark = useRef<HTMLSpanElement>(null)
+
   // A book off the shelf that's only in your history: "Unread" takes it out of it.
   const leavesHistory = (status: ReadingStatus) => !owned && status === 'unread' && myRating === null && book.wishlistUserIds.length === 0
-  const changeStatus = (status: ReadingStatus) =>
+  const changeStatus = (status: ReadingStatus) => {
+    heightBefore.current = statusPanel.current?.offsetHeight ?? null
     setStatus.mutate(status, {
       onSuccess: (updated) => {
+        if (status === 'read' && myStatus !== 'read') celebrate({ editionId: edition.id, title: edition.title, authors: edition.authors, coverUrl: edition.coverUrl, rating: myRating })
         if (updated.pastReads.length > book.pastReads.length) toast.show('Reading it again. Your earlier read is kept.')
         if (status === 'read' && inMyUpNext) toast.show('Marked as read and taken off Up Next')
         if (status === 'did_not_finish') toast.show(inMyUpNext ? 'Marked as not finished and taken off Up Next' : 'Marked as not finished')
@@ -105,14 +201,19 @@ function BookView({ book }: { book: BookDetail }) {
           navigate(-1)
         }
       },
-      onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+      onError: (e) => {
+        heightBefore.current = null
+        fail(e)
+      },
     })
+  }
 
   const housemateReaders = book.readers.filter((r) => r.userId !== me.id && (r.status !== 'unread' || r.rating))
 
   return (
     <main className="pb-16">
       <NavBar
+        compactTitle={edition.title}
         right={
           owned && (
             <IconButton raised label="Edit details" onClick={() => setEditing(true)} className="glass-raised">
@@ -125,7 +226,7 @@ function BookView({ book }: { book: BookDetail }) {
       {/* Hero: the cover, lit from behind in its own colour. */}
       <section className="relative isolate -mt-14 flex flex-col items-center overflow-x-clip px-6 pt-16 text-center">
         <CoverGlow coverUrl={edition.coverUrl} title={edition.title} />
-        <div className="anim-lift w-[172px] [&>div]:shadow-[inset_6px_0_0_rgb(0_0_0/0.2),0_40px_60px_-20px_rgb(0_0_0/0.9)]">
+        <div className={`vt-hero w-[172px] [&>div]:shadow-[inset_6px_0_0_rgb(0_0_0/0.2),0_40px_60px_-20px_rgb(0_0_0/0.9)] ${flew ? '' : 'anim-lift'}`}>
           <BookCover title={edition.title} authors={edition.authors} coverUrl={edition.coverUrl} size="L" eager />
         </div>
         <h1 className="font-display anim-rise mt-7 text-[32px] leading-[1.08] font-[350] tracking-[-0.01em] text-balance">{edition.title}</h1>
@@ -158,105 +259,114 @@ function BookView({ book }: { book: BookDetail }) {
             {myStatus === 'unread' && myRating === null ? 'Not on your shelf. Read it somewhere else?' : 'Not on your shelf · in your reading history'}
           </p>
         )}
-        <Segmented<ReadingStatus>
-          label="Your status"
-          tone="accent"
-          value={myStatus}
-          onChange={changeStatus}
-          options={(['unread', 'reading', 'read'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
-        />
+        <div ref={statusArea}>
+          <Segmented<ReadingStatus>
+            label="Your status"
+            tone="accent"
+            value={myStatus}
+            onChange={changeStatus}
+            options={(['unread', 'reading', 'read'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))}
+          />
 
-        {myStatus === 'reading' && (
-          <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
-            <RereadNote book={book} />
-            <ProgressPanel book={book} page={mine?.progressPage ?? null} startedAt={mine?.startedAt ?? null} />
-            <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={null} read={false} />
-            <ReadingSessions book={book} reading />
-            <div className="mt-3 flex gap-2 border-t border-line pt-3">
-              <Button variant="secondary" size="sm" className="flex-1" disabled={setStatus.isPending} onClick={() => changeStatus('paused')}>
-                Pause for now
-              </Button>
-              <Button variant="secondary" size="sm" className="flex-1" disabled={setStatus.isPending} onClick={() => changeStatus('did_not_finish')}>
-                Didn’t finish
-              </Button>
-            </div>
+          {/* flow-root keeps the panels' top margin inside, so the height glide measures it. */}
+          <div ref={statusPanel} className="flow-root">
+            {myStatus === 'reading' && (
+              <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
+                <RereadNote book={book} />
+                <ProgressPanel book={book} page={mine?.progressPage ?? null} startedAt={mine?.startedAt ?? null} />
+                <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={null} read={false} />
+                <ReadingSessions book={book} reading />
+                <div className="mt-3 flex gap-2 border-t border-line pt-3">
+                  <Button variant="secondary" size="sm" className="flex-1" disabled={setStatus.isPending} onClick={() => changeStatus('paused')}>
+                    Pause for now
+                  </Button>
+                  <Button variant="secondary" size="sm" className="flex-1" disabled={setStatus.isPending} onClick={() => changeStatus('did_not_finish')}>
+                    Didn’t finish
+                  </Button>
+                </div>
+              </div>
+            )}
+            {myStatus === 'paused' && (
+              <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
+                <p className="font-display text-[20px]">Paused</p>
+                <RereadNote book={book} />
+                <p className="mt-1 text-[14px] text-ink-soft">
+                  {mine?.progressPage ? `You stopped on page ${mine.progressPage}${book.edition.pageCount ? ` of ${book.edition.pageCount}` : ''}. ` : ''}
+                  It waits under Paused on Up Next until you pick it up again.
+                </p>
+                <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={null} read={false} />
+                <div className="mt-3 flex gap-2">
+                  <Button size="sm" className="flex-1" busy={setStatus.isPending} onClick={() => changeStatus('reading')}>
+                    Carry on reading
+                  </Button>
+                  <Button variant="secondary" size="sm" className="flex-1" disabled={setStatus.isPending} onClick={() => changeStatus('did_not_finish')}>
+                    Didn’t finish
+                  </Button>
+                </div>
+                <ReadingSessions book={book} reading={false} />
+              </div>
+            )}
+            {myStatus === 'did_not_finish' && (
+              <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px] text-center">
+                <p className="font-display text-[20px]">You didn’t finish this</p>
+                <RereadNote book={book} />
+                <p className="mt-1 text-[14px] text-ink-soft">
+                  {mine?.progressPage ? `You got to page ${mine.progressPage}. ` : ''}It isn’t counted as read, and Discover suggests fewer books like it.
+                </p>
+                <StarRating value={myRating} onChange={rate} />
+                <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={mine?.finishedAt ?? null} read stopped />
+                <Button variant="secondary" size="sm" className="mt-3" busy={setStatus.isPending} onClick={() => changeStatus('reading')}>
+                  Pick it up again
+                </Button>
+                <ReadingSessions book={book} reading={false} />
+              </div>
+            )}
+            {myStatus === 'read' && (
+              <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px] text-center">
+                {/* Tapping your current rating again clears it. */}
+                <StarRating value={myRating} onChange={rate} />
+                <p className="font-display mt-1.5 text-[17px] text-accent italic">{myRating ? RATING_WORDS[myRating] : 'How did you like it?'}</p>
+                <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={mine?.finishedAt ?? null} read />
+                <EarlierReads book={book} />
+                <ReadingSessions book={book} reading={false} />
+              </div>
+            )}
+            {myStatus === 'unread' && myRating !== null && (
+              <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px]">
+                <StarRating value={myRating} onChange={rate} />
+                <p className="font-display mt-1.5 text-[17px] text-accent italic">{RATING_WORDS[myRating]}</p>
+              </div>
+            )}
+            {myStatus === 'unread' && myRating === null && owned && (
+              <p className="anim-rise mx-1 mt-3.5 text-[13px] text-ink-muted">Not started. Choose Reading when you open it and Folio will note the date.</p>
+            )}
           </div>
-        )}
-        {myStatus === 'paused' && (
-          <div className="anim-rise mt-3.5 rounded-[20px] bg-surface p-[18px]">
-            <p className="font-display text-[20px]">Paused</p>
-            <RereadNote book={book} />
-            <p className="mt-1 text-[14px] text-ink-soft">
-              {mine?.progressPage ? `You stopped on page ${mine.progressPage}${book.edition.pageCount ? ` of ${book.edition.pageCount}` : ''}. ` : ''}
-              It waits under Paused on Up Next until you pick it up again.
-            </p>
-            <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={null} read={false} />
-            <div className="mt-3 flex gap-2">
-              <Button size="sm" className="flex-1" busy={setStatus.isPending} onClick={() => changeStatus('reading')}>
-                Carry on reading
-              </Button>
-              <Button variant="secondary" size="sm" className="flex-1" disabled={setStatus.isPending} onClick={() => changeStatus('did_not_finish')}>
-                Didn’t finish
-              </Button>
-            </div>
-            <ReadingSessions book={book} reading={false} />
-          </div>
-        )}
-        {myStatus === 'did_not_finish' && (
-          <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px] text-center">
-            <p className="font-display text-[20px]">You didn’t finish this</p>
-            <RereadNote book={book} />
-            <p className="mt-1 text-[14px] text-ink-soft">
-              {mine?.progressPage ? `You got to page ${mine.progressPage}. ` : ''}It isn’t counted as read, and Discover suggests fewer books like it.
-            </p>
-            <StarRating value={myRating} onChange={(rating) => setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })} />
-            <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={mine?.finishedAt ?? null} read stopped />
-            <Button variant="secondary" size="sm" className="mt-3" busy={setStatus.isPending} onClick={() => changeStatus('reading')}>
-              Pick it up again
-            </Button>
-            <ReadingSessions book={book} reading={false} />
-          </div>
-        )}
-        {myStatus === 'read' && (
-          <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px] text-center">
-            <StarRating
-              value={myRating}
-              // Tapping your current rating again clears it.
-              onChange={(rating) => setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })}
-            />
-            <p className="font-display mt-1.5 text-[17px] text-accent italic">{myRating ? RATING_WORDS[myRating] : 'How did you like it?'}</p>
-            <ReadingDates book={book} startedAt={mine?.startedAt ?? null} finishedAt={mine?.finishedAt ?? null} read />
-            <EarlierReads book={book} />
-            <ReadingSessions book={book} reading={false} />
-          </div>
-        )}
-        {myStatus === 'unread' && myRating !== null && (
-          <div className="anim-rise mt-3.5 flex flex-col items-center rounded-[20px] bg-surface p-[18px]">
-            <StarRating value={myRating} onChange={(rating) => setRating.mutate(rating === myRating ? null : rating, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })} />
-            <p className="font-display mt-1.5 text-[17px] text-accent italic">{RATING_WORDS[myRating]}</p>
-          </div>
-        )}
-        {myStatus === 'unread' && myRating === null && owned && (
-          <p className="anim-fade mx-1 mt-3.5 text-[13px] text-ink-muted">Not started. Choose Reading when you open it and Folio will note the date.</p>
-        )}
+        </div>
 
         {owned && (
           <button
             type="button"
             aria-pressed={inMyUpNext}
             disabled={toggleUpNext.isPending}
-            onClick={() =>
+            onClick={(e) => {
+              const button = e.currentTarget
               toggleUpNext.mutate(
                 { editionId: edition.id, add: !inMyUpNext },
                 {
-                  onSuccess: () => toast.show(inMyUpNext ? 'Removed from Up Next' : 'Added to Up Next'),
-                  onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+                  onSuccess: () => {
+                    popElement(upNextMark.current)
+                    toast.show(inMyUpNext ? 'Removed from Up Next' : 'Added to Up Next')
+                  },
+                  onError: (err) => {
+                    shakeElement(button)
+                    toast.show(errorMessage(err), { tone: 'error' })
+                  },
                 },
               )
-            }
+            }}
             className="tap mt-3 flex min-h-[52px] w-full items-center gap-3 rounded-2xl border border-line px-4 text-left disabled:opacity-60"
           >
-            <span className={`flex size-[26px] shrink-0 items-center justify-center rounded-full transition-colors ${inMyUpNext ? 'bg-accent text-accent-ink' : 'border border-line-strong text-ink-muted'}`}>
+            <span ref={upNextMark} className={`flex size-[26px] shrink-0 items-center justify-center rounded-full transition-colors ${inMyUpNext ? 'bg-accent text-accent-ink' : 'border border-line-strong text-ink-muted'}`}>
               {inMyUpNext ? <CheckIcon className="size-3.5" strokeWidth={3} /> : <PlusIcon className="size-3.5" strokeWidth={2.4} />}
             </span>
             <span className="flex-1 text-[15px]">{inMyUpNext ? 'In your Up Next' : 'Add to your Up Next'}</span>
@@ -264,28 +374,30 @@ function BookView({ book }: { book: BookDetail }) {
           </button>
         )}
 
-        {housemateReaders.map((r) => (
-          <div key={r.userId} className="mt-3 flex items-center gap-3 px-1">
-            <OwnerDot userId={r.userId} size="md" />
-            <p className="text-[14px] text-ink-soft">
-              {nameOf(r.userId)}{' '}
-              {r.status === 'read'
-                ? 'has read this'
-                : r.status === 'reading'
-                  ? `is reading this${r.progressPage ? `, on page ${r.progressPage}${buddyGap(r.progressPage, myStatus === 'reading' ? (mine?.progressPage ?? null) : null)}` : ''}`
-                  : r.status === 'paused'
-                    ? 'has paused this'
-                    : r.status === 'did_not_finish'
-                      ? 'didn’t finish this'
-                      : ''}
-              {r.rating ? (
-                <>
-                  {r.status !== 'unread' && ' and '}rated it <Stars value={r.rating} />
-                </>
-              ) : null}
-            </p>
-          </div>
-        ))}
+        <div className="stagger">
+          {housemateReaders.map((r, i) => (
+            <div key={r.userId} className="mt-3 flex items-center gap-3 px-1" style={{ ['--i' as string]: i }}>
+              <OwnerDot userId={r.userId} size="md" />
+              <p className="text-[14px] text-ink-soft">
+                {nameOf(r.userId)}{' '}
+                {r.status === 'read'
+                  ? 'has read this'
+                  : r.status === 'reading'
+                    ? `is reading this${r.progressPage ? `, on page ${r.progressPage}${buddyGap(r.progressPage, myStatus === 'reading' ? (mine?.progressPage ?? null) : null)}` : ''}`
+                    : r.status === 'paused'
+                      ? 'has paused this'
+                      : r.status === 'did_not_finish'
+                        ? 'didn’t finish this'
+                        : ''}
+                {r.rating ? (
+                  <>
+                    {r.status !== 'unread' && ' and '}rated it <Stars value={r.rating} />
+                  </>
+                ) : null}
+              </p>
+            </div>
+          ))}
+        </div>
         <SuggestBook book={book} />
       </section>
       <BorrowingPanel book={book} owned={owned} />
@@ -293,7 +405,7 @@ function BookView({ book }: { book: BookDetail }) {
       {!owned && <BuyLinks book={{ title: edition.title, authors: edition.authors, isbn13: edition.isbn13 }} />}
 
       {owned && (
-        <section aria-labelledby="copy-h" className="mx-5 mt-[30px] rounded-[20px] bg-surface p-[18px]">
+        <section aria-labelledby="copy-h" className="anim-rise mx-5 mt-[30px] rounded-[20px] bg-surface p-[18px]">
           <div className="flex items-center justify-between">
             <h2 id="copy-h" className="eyebrow">
               {others.length ? 'On our shelf' : 'On your shelf'}
@@ -404,12 +516,19 @@ function RereadNote({ book }: { book: BookDetail }) {
         type="button"
         disabled={reread.isPending}
         className="-my-3 min-h-11 text-accent disabled:opacity-60"
-        onClick={() =>
+        onClick={(e) => {
+          const button = e.currentTarget
           reread.mutate(
             { kind: 'cancel' },
-            { onSuccess: () => toast.show('Back to your earlier read'), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) },
+            {
+              onSuccess: () => toast.show('Back to your earlier read'),
+              onError: (err) => {
+                shakeElement(button)
+                toast.show(errorMessage(err), { tone: 'error' })
+              },
+            },
           )
-        }
+        }}
       >
         Not re-reading after all
       </button>
@@ -423,15 +542,27 @@ function EarlierReads({ book }: { book: BookDetail }) {
   const reread = useReread(book.edition.id)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
-  const fail = (e: unknown) => toast.show(errorMessage(e), { tone: 'error' })
+  const box = useRef<HTMLDivElement>(null)
+  // A read taken out: the others glide up into its place.
+  const list = useRef<HTMLUListElement>(null)
+  const glide = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    glide.current?.()
+    glide.current = null
+  }, [book.pastReads])
+  const fail = (e: unknown) => {
+    glide.current = null
+    shakeElement(box.current)
+    toast.show(errorMessage(e), { tone: 'error' })
+  }
   return (
-    <div className="mt-3 w-full border-t border-line pt-3 text-left">
+    <div ref={box} className="mt-3 w-full border-t border-line pt-3 text-left">
       {book.pastReads.length > 0 && (
         <>
           <p className="eyebrow">Read {book.pastReads.length + 1} times · earlier reads</p>
-          <ul className="mt-1.5 divide-y divide-line">
-            {book.pastReads.map((r) => (
-              <li key={r.id} className="flex min-h-11 items-center gap-2 text-[14px]">
+          <ul ref={list} className="stagger mt-1.5 divide-y divide-line">
+            {book.pastReads.map((r, i) => (
+              <li key={r.id} data-flip={r.id} className="flex min-h-11 items-center gap-2 text-[14px]" style={{ ['--i' as string]: i }}>
                 <span className="flex-1 text-ink-soft">
                   {r.finishedAt ? `Finished ${formatDate(r.finishedAt)}` : 'Some time ago'}
                   {r.startedAt ? <span className="text-ink-faint"> · started {formatDate(r.startedAt)}</span> : null}
@@ -467,7 +598,10 @@ function EarlierReads({ book }: { book: BookDetail }) {
         confirmLabel="Remove read"
         busy={reread.isPending}
         onCancel={() => setRemoving(null)}
-        onConfirm={() => reread.mutate({ kind: 'delete', readId: removing! }, { onSuccess: () => setRemoving(null), onError: fail })}
+        onConfirm={() => {
+          glide.current = flipSnapshot(list.current)
+          reread.mutate({ kind: 'delete', readId: removing! }, { onSuccess: () => setRemoving(null), onError: fail })
+        }}
       />
     </div>
   )
@@ -481,16 +615,27 @@ function EarlierReadSheet({ book, onClose }: { book: BookDetail; onClose: () => 
   const [rating, setRating] = useState<number | null>(null)
   const [today] = useState(() => toDateInput(Date.now()))
   const problem = start && finish && start > finish ? 'The start can’t be after the finish.' : null
+  const form = useRef<HTMLFormElement>(null)
   return (
     <Sheet open onClose={onClose} title="An earlier read">
       <form
+        ref={form}
         className="space-y-4 pt-1 pb-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (problem) return
           reread.mutate(
             { kind: 'add', read: { startedAt: fromDateInput(start), finishedAt: fromDateInput(finish), rating } },
-            { onSuccess: () => { toast.show('Earlier read added'); onClose() }, onError: (err) => toast.show(errorMessage(err), { tone: 'error' }) },
+            {
+              onSuccess: () => {
+                toast.show('Earlier read added')
+                onClose()
+              },
+              onError: (err) => {
+                shakeElement(form.current)
+                toast.show(errorMessage(err), { tone: 'error' })
+              },
+            },
           )
         }}
       >
@@ -566,16 +711,24 @@ function DatesSheet({
   // Today, as of opening the sheet: the latest date the pickers offer.
   const [today] = useState(() => toDateInput(Date.now()))
   const problem = read && !finish ? (stopped ? 'Choose when you stopped.' : 'Choose when you finished it.') : start && finish && start > finish ? 'The start can’t be after the finish.' : null
+  const form = useRef<HTMLFormElement>(null)
   return (
     <Sheet open onClose={onClose} title="Reading dates">
       <form
+        ref={form}
         className="space-y-4 pt-1 pb-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (problem) return
           save.mutate(
             { startedAt: fromDateInput(start), ...(read ? { finishedAt: fromDateInput(finish) } : {}) },
-            { onSuccess: onClose, onError: (err) => toast.show(errorMessage(err), { tone: 'error' }) },
+            {
+              onSuccess: onClose,
+              onError: (err) => {
+                shakeElement(form.current)
+                toast.show(errorMessage(err), { tone: 'error' })
+              },
+            },
           )
         }}
       >
@@ -615,8 +768,19 @@ function ProgressPanel({ book, page, startedAt }: { book: BookDetail; page: numb
   const total = book.edition.pageCount
   const share = page !== null && total ? Math.min(1, page / total) : null
   const estimate = finishEstimate(book.myPace, total, page, startedAt)
+  const pageLine = useRef<HTMLParagraphElement>(null)
+  const nudges = useRef<HTMLDivElement>(null)
   const save = (next: number | null) =>
-    setProgress.mutate(next, { onSuccess: () => setEditing(false), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
+    setProgress.mutate(next, {
+      onSuccess: () => {
+        setEditing(false)
+        popElement(pageLine.current)
+      },
+      onError: (e) => {
+        shakeElement(nudges.current)
+        toast.show(errorMessage(e), { tone: 'error' })
+      },
+    })
 
   return (
     <>
@@ -630,7 +794,7 @@ function ProgressPanel({ book, page, startedAt }: { book: BookDetail; page: numb
       ) : (
         <>
           <div className="flex items-baseline justify-between">
-            <p className="font-display text-[22px]">
+            <p ref={pageLine} className="font-display origin-left text-[22px]">
               Page {page.toLocaleString()}
               {total ? <span className="text-[15px] text-ink-muted"> of {total.toLocaleString()}</span> : null}
             </p>
@@ -638,10 +802,11 @@ function ProgressPanel({ book, page, startedAt }: { book: BookDetail; page: numb
           </div>
           {share !== null && (
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-line" aria-hidden="true">
-              <div className="h-full rounded-full bg-accent transition-[width] duration-[600ms] ease-[var(--ease-out-soft)]" style={{ width: `${share * 100}%` }} />
+              {/* Grows from nothing when it first shows, then glides as the page moves on. */}
+              <div className="anim-grow-x h-full rounded-full bg-accent transition-[width] duration-[700ms] ease-[var(--ease-out-soft)]" style={{ width: `${share * 100}%` }} />
             </div>
           )}
-          <div className="mt-3.5 flex gap-2">
+          <div ref={nudges} className="mt-3.5 flex gap-2">
             {[10, 25, 50].map((n) => (
               <button
                 key={n}
@@ -666,7 +831,7 @@ function ProgressPanel({ book, page, startedAt }: { book: BookDetail; page: numb
   )
 }
 
-function PageSheet({ initial, total, busy, onClose, onSave }: { initial: number | null; total: number | null; busy: boolean; onClose: () => void; onSave: (page: number | null) => void }) {
+export function PageSheet({ initial, total, busy, onClose, onSave }: { initial: number | null; total: number | null; busy: boolean; onClose: () => void; onSave: (page: number | null) => void }) {
   const [value, setValue] = useState(initial === null ? '' : String(initial))
   const page = Number(value)
   const valid = value !== '' && Number.isInteger(page) && page >= 0 && page <= 50_000
@@ -695,7 +860,8 @@ function PageSheet({ initial, total, busy, onClose, onSave }: { initial: number 
         {total ? (
           <>
             <div className="mt-5 h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
-              <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${share * 100}%` }} />
+              <div className="anim-grow-x h-full rounded-full bg-accent transition-[width] duration-[700ms] ease-[var(--ease-out-soft)]" style={{ width: `${share * 100}%` }} />
+
             </div>
             <p className="mt-2.5 text-center text-[14px] text-ink-soft">{left === null ? '\u00a0' : left === 0 ? 'The last page!' : `${left.toLocaleString()} pages to go`}</p>
           </>
@@ -728,17 +894,17 @@ function SeriesStrip({ editionId }: { editionId: string }) {
   const books = series.data?.books ?? []
   if (books.length < 2) return null
   return (
-    <section id="series" aria-labelledby="series-h" className="mt-[30px] scroll-mt-20">
+    <section id="series" aria-labelledby="series-h" className="anim-content mt-[30px] scroll-mt-20">
       <div className="flex items-baseline justify-between px-5">
         <h2 id="series-h" className="font-display text-[20px]">
           In this series
         </h2>
-        <Link to={`/series/${editionId}`} className="-my-2 flex min-h-11 items-center gap-0.5 text-[14px] font-semibold text-accent">
+        <Link to={`/series/${editionId}`} className="tap -my-2 flex min-h-11 items-center gap-0.5 text-[14px] font-semibold text-accent">
           See all
           <ChevronRightIcon className="size-4" />
         </Link>
       </div>
-      <ul className="scroll-x mt-1 flex gap-3 px-5 pt-3.5 pb-1">
+      <ul className="scroll-x stagger mt-1 flex gap-3 px-5 pt-3.5 pb-1">
         {books.map((b, i) => {
           const here = b.editionId === editionId
           const inFolio = b.owned || !!b.editionId
@@ -758,7 +924,7 @@ function SeriesStrip({ editionId }: { editionId: string }) {
             </>
           )
           return (
-            <li key={b.editionId ?? b.workId ?? i} className="w-[84px] shrink-0">
+            <li key={b.editionId ?? b.workId ?? i} className="w-[84px] shrink-0" style={{ ['--i' as string]: i }}>
               {to && !here ? (
                 <Link to={to} className="tap block" aria-label={label}>
                   {inner}
@@ -777,28 +943,6 @@ function SeriesStrip({ editionId }: { editionId: string }) {
 }
 
 const RATING_WORDS: Record<number, string> = { 1: 'Didn’t like it', 2: 'It was OK', 3: 'Liked it', 4: 'Really liked it', 5: 'Loved it' }
-
-function StarRating({ value, onChange }: { value: number | null; onChange: (rating: number) => void }) {
-  return (
-    <div role="group" aria-label="Your rating" className="flex gap-1.5">
-      {Array.from({ length: MAX_RATING }, (_, i) => i + 1).map((n) => {
-        const filled = value !== null && n <= value
-        return (
-          <button
-            key={n}
-            type="button"
-            aria-label={`${n} star${n === 1 ? '' : 's'}${n === value ? ' (tap to clear)' : ''}`}
-            aria-pressed={n === value}
-            onClick={() => onChange(n)}
-            className="tap flex size-11 items-center justify-center text-accent"
-          >
-            <StarIcon filled={filled} className="size-[30px]" strokeWidth={1.4} />
-          </button>
-        )
-      })}
-    </div>
-  )
-}
 
 /** A small read-only row of stars, e.g. for a housemate's rating. */
 function Stars({ value }: { value: number }) {
@@ -834,12 +978,13 @@ function NotOwnedPanel({ book }: { book: BookDetail }) {
   const move = useMoveToLibrary()
   const toast = useToast()
   const [owner, setOwner] = useState<OwnerChoice>('me')
+  const panel = useRef<HTMLElement>(null)
   const myItem = wishlist.data?.mine.find((e) => e.edition.id === book.edition.id)
   const wishers = book.wishlistUserIds.filter((id) => id !== me.id)
   if (!myItem && !wishers.length) return <AddOwnedCopy book={book} />
 
   return (
-    <section className="mx-5 mt-5 space-y-3 rounded-[20px] bg-surface p-4">
+    <section ref={panel} className="anim-rise mx-5 mt-5 space-y-3 rounded-[20px] bg-surface p-4">
       <p className="text-center text-[15px] text-ink-muted">
         {myItem ? 'On your wishlist' : ''}
         {myItem && wishers.length ? ' · ' : ''}
@@ -858,7 +1003,10 @@ function NotOwnedPanel({ book }: { book: BookDetail }) {
                 { itemId: myItem.id, owner },
                 {
                   onSuccess: () => toast.show('Moved to your library'),
-                  onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+                  onError: (e) => {
+                    shakeElement(panel.current)
+                    toast.show(errorMessage(e), { tone: 'error' })
+                  },
                 },
               )
             }
@@ -877,32 +1025,37 @@ function AddOwnedCopy({ book }: { book: BookDetail }) {
   const [open, setOpen] = useState(false)
   const [owner, setOwner] = useState<OwnerChoice>('me')
   const add = useAddToLibrary()
-  if (!open) {
-    return (
-      <section className="mx-5 mt-4">
-        <Button variant="ghost" icon={<PlusIcon />} className="w-full" onClick={() => setOpen(true)}>
-          We own a copy
-        </Button>
-      </section>
-    )
-  }
+  const form = useRef<HTMLDivElement>(null)
   return (
-    <section className="mx-5 mt-4 space-y-3 rounded-[20px] bg-surface p-4">
-      <p className="text-[15px] font-medium">Whose copy is it?</p>
-      <OwnerPicker value={owner} onChange={setOwner} />
-      <Button
-        className="w-full"
-        icon={<BagIcon />}
-        busy={add.isPending}
-        onClick={() =>
-          add.mutate(
-            { editionId: book.edition.id, owner },
-            { onSuccess: () => toast.show('Added to your library'), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) },
-          )
-        }
-      >
-        Add to library
+    <section className="mx-5 mt-4">
+      <Button variant="ghost" icon={<PlusIcon />} className="w-full" aria-expanded={open} aria-controls="own-copy" onClick={() => setOpen(!open)}>
+        We own a copy
       </Button>
+      <Collapse open={open} id="own-copy">
+        <div ref={form} className="mt-2 space-y-3 rounded-[20px] bg-surface p-4">
+          <p className="text-[15px] font-medium">Whose copy is it?</p>
+          <OwnerPicker value={owner} onChange={setOwner} />
+          <Button
+            className="w-full"
+            icon={<BagIcon />}
+            busy={add.isPending}
+            onClick={() =>
+              add.mutate(
+                { editionId: book.edition.id, owner },
+                {
+                  onSuccess: () => toast.show('Added to your library'),
+                  onError: (e) => {
+                    shakeElement(form.current)
+                    toast.show(errorMessage(e), { tone: 'error' })
+                  },
+                },
+              )
+            }
+          >
+            Add to library
+          </Button>
+        </div>
+      </Collapse>
     </section>
   )
 }
@@ -922,15 +1075,36 @@ function Details({ book }: { book: BookDetail }) {
   ]
   const visible = rows.filter(([, value]) => value)
   const long = (edition.description?.length ?? 0) > 360
+  // "Read more": the text opens from its six lines to its full height (and back) rather than jumping.
+  const about = useRef<HTMLParagraphElement>(null)
+  const heightBefore = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const el = about.current
+    const was = heightBefore.current
+    heightBefore.current = null
+    if (!el || was === null || reducedMotion()) return
+    el.animate([{ height: `${was}px`, overflow: 'hidden' }, { height: `${el.offsetHeight}px`, overflow: 'hidden' }], { duration: DUR.base, easing: EASE.nav })
+  }, [expanded])
 
   return (
     <>
       {edition.description && (
         <section className="mx-5 mt-8">
           <h2 className="mb-2 eyebrow">About this book</h2>
-          <p className={`font-display text-[17px] leading-relaxed whitespace-pre-line ${long && !expanded ? 'line-clamp-6' : ''}`}>{edition.description}</p>
+          <p ref={about} id="about-text" className={`font-display text-[17px] leading-relaxed whitespace-pre-line ${long && !expanded ? 'line-clamp-6' : ''}`}>
+            {edition.description}
+          </p>
           {long && (
-            <button type="button" className="mt-1 min-h-11 text-[15px] font-semibold text-accent" onClick={() => setExpanded((v) => !v)}>
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls="about-text"
+              className="mt-1 min-h-11 text-[15px] font-semibold text-accent"
+              onClick={() => {
+                heightBefore.current = about.current?.offsetHeight ?? null
+                setExpanded((v) => !v)
+              }}
+            >
               {expanded ? 'Show less' : 'Read more'}
             </button>
           )}
@@ -983,9 +1157,9 @@ function CopiesSheet({ book, open, onClose, onRemove }: { book: BookDetail; open
           <em className="font-display">{book.edition.title}</em>
           {n > 1 && ` · ${n} copies`}
         </p>
-        <div className="mt-[18px] space-y-3">
-          {book.copies.map((copy) => (
-            <CopyCard key={copy.id} book={book} copy={copy} canEdit={canManageCopy(copy, me.id)} onLend={() => setLending(copy)} onRemove={() => onRemove(copy)} />
+        <div className="stagger mt-[18px] space-y-3">
+          {book.copies.map((copy, i) => (
+            <CopyCard key={copy.id} index={i} book={book} copy={copy} canEdit={canManageCopy(copy, me.id)} onLend={() => setLending(copy)} onRemove={() => onRemove(copy)} />
           ))}
         </div>
         {others.length > 0 && <AddAnotherCopy book={book} />}
@@ -1008,7 +1182,7 @@ function CopyRow({ label, children, action, className = '' }: { label: string; c
 
 const rowAction = 'tap min-h-11 text-[14px] text-accent'
 
-function CopyCard({ book, copy, canEdit, onLend, onRemove }: { book: BookDetail; copy: Copy; canEdit: boolean; onLend: () => void; onRemove: () => void }) {
+function CopyCard({ book, copy, index, canEdit, onLend, onRemove }: { book: BookDetail; copy: Copy; index: number; canEdit: boolean; onLend: () => void; onRemove: () => void }) {
   const { me, others, nameOf } = useMe()
   const toast = useToast()
   const changeOwner = useChangeOwner(book.edition.id)
@@ -1021,8 +1195,14 @@ function CopyCard({ book, copy, canEdit, onLend, onRemove }: { book: BookDetail;
     { value: 'ours', label: 'Ours' },
   ]
 
+  // A failed change shakes the control you used, beside the error toast.
+  const fail = (el: Element | null) => (e: unknown) => {
+    shakeElement(el)
+    toast.show(errorMessage(e), { tone: 'error' })
+  }
+
   return (
-    <article className="rounded-[22px] bg-raised px-4 pt-1 pb-2">
+    <article className="rounded-[22px] bg-raised px-4 pt-1 pb-2" style={{ ['--i' as string]: index }}>
       <CopyRow label="Owner">
         {canEdit && others.length > 0 ? (
           <div role="radiogroup" aria-label="Owner of this copy" className="grid gap-1 rounded-xl bg-paper p-[3px]" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
@@ -1032,9 +1212,11 @@ function CopyCard({ book, copy, canEdit, onLend, onRemove }: { book: BookDetail;
                 type="button"
                 role="radio"
                 aria-checked={o.value === value}
-                onClick={() =>
-                  o.value !== value && changeOwner.mutate({ copyId: copy.id, owner: o.value }, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
-                }
+                onClick={(e) => {
+                  if (o.value === value) return
+                  const button = e.currentTarget
+                  changeOwner.mutate({ copyId: copy.id, owner: o.value }, { onSuccess: () => popElement(button), onError: fail(button.parentElement) })
+                }}
                 className={`h-9 truncate rounded-[9px] px-1 text-[13px] transition-colors duration-200 ${o.value === value ? 'bg-line-strong font-semibold text-ink' : 'text-ink-muted'}`}
               >
                 {o.label}
@@ -1057,12 +1239,11 @@ function CopyCard({ book, copy, canEdit, onLend, onRemove }: { book: BookDetail;
             <button
               type="button"
               disabled={giveBack.isPending}
-              onClick={() =>
-                giveBack.mutate(copy.loan!.id, {
-                  onSuccess: () => setWelcome(true),
-                  onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-                })
-              }
+              onClick={(e) => {
+                const button = e.currentTarget
+                giveBack.mutate(copy.loan!.id, { onSuccess: () => setWelcome(true), onError: fail(button) })
+              }}
+
               className="tap h-10 rounded-full bg-ink px-3.5 text-[14px] font-semibold text-paper disabled:opacity-60"
             >
               Returned
@@ -1162,11 +1343,22 @@ function SpecialControls({ book, copy }: { book: BookDetail; copy: Copy }) {
   const [editing, setEditing] = useState(false)
   const [tags, setTags] = useState<SpecialTag[]>([])
   const [note, setNote] = useState('')
+  const form = useRef<HTMLFormElement>(null)
+  const formId = `special-${copy.id}`
   const save = (next: SpecialCopy) =>
-    setSpecial.mutate({ copyId: copy.id, ...next }, { onSuccess: () => setEditing(false), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
+    setSpecial.mutate(
+      { copyId: copy.id, ...next },
+      {
+        onSuccess: () => setEditing(false),
+        onError: (e) => {
+          shakeElement(form.current)
+          toast.show(errorMessage(e), { tone: 'error' })
+        },
+      },
+    )
 
-  if (!editing) {
-    return (
+  return (
+    <>
       <CopyRow
         label="Special"
         className="py-2.5"
@@ -1174,13 +1366,16 @@ function SpecialControls({ book, copy }: { book: BookDetail; copy: Copy }) {
           <button
             type="button"
             className={rowAction}
+            aria-expanded={editing}
+            aria-controls={formId}
             onClick={() => {
+              if (editing) return setEditing(false)
               setTags(copy.special?.tags ?? [])
               setNote(copy.special?.note ?? '')
               setEditing(true)
             }}
           >
-            {copy.special ? 'Edit' : 'Mark'}
+            {editing ? 'Close' : copy.special ? 'Edit' : 'Mark'}
           </button>
         }
       >
@@ -1193,39 +1388,40 @@ function SpecialControls({ book, copy }: { book: BookDetail; copy: Copy }) {
           <span className="text-ink-muted">An ordinary copy</span>
         )}
       </CopyRow>
-    )
-  }
-  return (
-    <form
-      className="space-y-3 border-t border-line py-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        save({ tags, note: note.trim() || null })
-      }}
-    >
-      <div className="flex flex-wrap gap-2" role="group" aria-label="What makes it special">
-        {SPECIAL_TAGS.map((t) => (
-          <Chip key={t} active={tags.includes(t)} onClick={() => setTags(tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t])}>
-            {SPECIAL_TAG_LABEL[t]}
-          </Chip>
-        ))}
-      </div>
-      <TextField label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Signed at Hay Festival, 2019" />
-      <div className="flex gap-2">
-        {copy.special ? (
-          <Button variant="secondary" className="flex-1" disabled={setSpecial.isPending} onClick={() => save({ tags: [], note: null })}>
-            Not special
-          </Button>
-        ) : (
-          <Button variant="secondary" className="flex-1" onClick={() => setEditing(false)}>
-            Cancel
-          </Button>
-        )}
-        <Button type="submit" className="flex-1" busy={setSpecial.isPending} disabled={!tags.length && !note.trim()}>
-          Save
-        </Button>
-      </div>
-    </form>
+      <Collapse open={editing} id={formId}>
+        <form
+          ref={form}
+          className="space-y-3 border-t border-line py-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save({ tags, note: note.trim() || null })
+          }}
+        >
+          <div className="flex flex-wrap gap-2" role="group" aria-label="What makes it special">
+            {SPECIAL_TAGS.map((t) => (
+              <Chip key={t} active={tags.includes(t)} onClick={() => setTags(tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t])}>
+                {SPECIAL_TAG_LABEL[t]}
+              </Chip>
+            ))}
+          </div>
+          <TextField label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} placeholder="e.g. Signed at Hay Festival, 2019" />
+          <div className="flex gap-2">
+            {copy.special ? (
+              <Button variant="secondary" className="flex-1" disabled={setSpecial.isPending} onClick={() => save({ tags: [], note: null })}>
+                Not special
+              </Button>
+            ) : (
+              <Button variant="secondary" className="flex-1" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            )}
+            <Button type="submit" className="flex-1" busy={setSpecial.isPending} disabled={!tags.length && !note.trim()}>
+              Save
+            </Button>
+          </div>
+        </form>
+      </Collapse>
+    </>
   )
 }
 
@@ -1239,50 +1435,34 @@ function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
   const [editing, setEditing] = useState(false)
   const [picking, setPicking] = useState(false)
   const [value, setValue] = useState(copy.location ?? '')
+  const form = useRef<HTMLFormElement>(null)
+  const formId = `where-${copy.id}`
   const hasShelves = (shelves.data?.rooms ?? []).some((r) => r.bookcases.some((b) => b.shelves.length > 0))
-  const save = (location: string | null) =>
-    setLocation.mutate(
-      { copyId: copy.id, location },
-      {
-        onSuccess: () => setEditing(false),
-        onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-      },
-    )
-  const picker = (
-    <ShelfPicker
-      open={picking}
-      current={copy.shelfId}
-      onClose={() => setPicking(false)}
-      onPick={(shelf) => {
-        setPicking(false)
-        shelve.mutate(
-          { copyId: copy.id, shelfId: shelf.id },
-          {
-            onSuccess: () => {
-              setEditing(false)
-              toast.show(`Moved to ${shelf.label}`)
-            },
-            onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-          },
-        )
-      }}
-    />
-  )
+  const fail = (e: unknown) => {
+    shakeElement(form.current)
+    toast.show(errorMessage(e), { tone: 'error' })
+  }
+  const save = (location: string | null) => setLocation.mutate({ copyId: copy.id, location }, { onSuccess: () => setEditing(false), onError: fail })
 
-  if (!editing) {
-    return (
+  return (
+    <>
       <CopyRow
         label="Where"
         action={
           <button
             type="button"
             className={rowAction}
+            aria-expanded={editing}
+            aria-controls={formId}
             onClick={() => {
+              if (editing) return setEditing(false)
               setValue(copy.location ?? '')
               setEditing(true)
+              // The form is always there (so it can open smoothly): focus the field once it's live.
+              if (!hasShelves) requestAnimationFrame(() => form.current?.querySelector('input')?.focus({ preventScroll: true }))
             }}
           >
-            {copy.location ? 'Move' : 'Set'}
+            {editing ? 'Close' : copy.location ? 'Move' : 'Set'}
           </button>
         }
       >
@@ -1294,38 +1474,56 @@ function LocationControls({ book, copy }: { book: BookDetail; copy: Copy }) {
           <span className={`block truncate ${copy.location ? '' : 'text-ink-muted'}`}>{copy.location ?? 'Not sure where it is'}</span>
         )}
       </CopyRow>
-    )
-  }
-  return (
-    <form
-      className="space-y-3 border-t border-line py-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        save(value.trim() || null)
-      }}
-    >
-      {hasShelves && (
-        <Button variant="secondary" className="w-full" icon={<ShelfIcon />} busy={shelve.isPending} onClick={() => setPicking(true)}>
-          {copy.shelfId ? 'Move to another shelf' : 'Put it on a shelf'}
-        </Button>
-      )}
-      <LocationField value={value} onChange={setValue} autoFocus={!hasShelves} />
-      <div className="flex gap-2">
-        {copy.location ? (
-          <Button variant="secondary" className="flex-1" onClick={() => save(null)} disabled={setLocation.isPending}>
-            Clear
-          </Button>
-        ) : (
-          <Button variant="secondary" className="flex-1" onClick={() => setEditing(false)}>
-            Cancel
-          </Button>
-        )}
-        <Button type="submit" className="flex-1" busy={setLocation.isPending}>
-          Save
-        </Button>
-      </div>
-      {picker}
-    </form>
+      <Collapse open={editing} id={formId}>
+        <form
+          ref={form}
+          className="space-y-3 border-t border-line py-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save(value.trim() || null)
+          }}
+        >
+          {hasShelves && (
+            <Button variant="secondary" className="w-full" icon={<ShelfIcon />} busy={shelve.isPending} onClick={() => setPicking(true)}>
+              {copy.shelfId ? 'Move to another shelf' : 'Put it on a shelf'}
+            </Button>
+          )}
+          <LocationField value={value} onChange={setValue} />
+          <div className="flex gap-2">
+            {copy.location ? (
+              <Button variant="secondary" className="flex-1" onClick={() => save(null)} disabled={setLocation.isPending}>
+                Clear
+              </Button>
+            ) : (
+              <Button variant="secondary" className="flex-1" onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            )}
+            <Button type="submit" className="flex-1" busy={setLocation.isPending}>
+              Save
+            </Button>
+          </div>
+        </form>
+      </Collapse>
+      <ShelfPicker
+        open={picking}
+        current={copy.shelfId}
+        onClose={() => setPicking(false)}
+        onPick={(shelf) => {
+          setPicking(false)
+          shelve.mutate(
+            { copyId: copy.id, shelfId: shelf.id },
+            {
+              onSuccess: () => {
+                setEditing(false)
+                toast.show(`Moved to ${shelf.label}`)
+              },
+              onError: fail,
+            },
+          )
+        }}
+      />
+    </>
   )
 }
 
@@ -1347,10 +1545,12 @@ function LendSheet({ book, copy, onClose }: { book: BookDetail; copy: Copy | nul
   }
   const name = borrower.trim()
   const [today] = useState(() => new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short' }))
+  const form = useRef<HTMLFormElement>(null)
 
   return (
     <Sheet open={!!copy} onClose={onClose} title="Lend it to someone">
       <form
+        ref={form}
         className="pb-3"
         onSubmit={(e) => {
           e.preventDefault()
@@ -1362,7 +1562,10 @@ function LendSheet({ book, copy, onClose }: { book: BookDetail; copy: Copy | nul
                 setLentTo(name)
                 setTimeout(onClose, 900)
               },
-              onError: (err) => toast.show(errorMessage(err), { tone: 'error' }),
+              onError: (err) => {
+                shakeElement(form.current)
+                toast.show(errorMessage(err), { tone: 'error' })
+              },
             },
           )
         }}
@@ -1477,36 +1680,46 @@ function AddAnotherCopy({ book }: { book: BookDetail }) {
   const [adding, setAdding] = useState(false)
   const [owner, setOwner] = useState<OwnerChoice>('me')
   const { mutate, isPending } = useAddToLibrary()
+  const form = useRef<HTMLDivElement>(null)
   if (book.copies.some((c) => c.ownerUserId === me.id) && book.copies.some((c) => c.ownerUserId === null)) return null
-  if (!adding) {
-    return (
-      <button type="button" onClick={() => setAdding(true)} className="tap mt-3.5 h-[52px] w-full rounded-2xl border border-dashed border-line-strong text-[15px]">
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={adding}
+        aria-controls="another-copy"
+        onClick={() => setAdding(!adding)}
+        className="tap mt-3.5 h-[52px] w-full rounded-2xl border border-dashed border-line-strong text-[15px]"
+      >
         We have another copy
       </button>
-    )
-  }
-  return (
-    <div className="mt-3.5 rounded-[22px] bg-raised p-4">
-      <OwnerPicker value={owner} onChange={setOwner} label="Whose is the other copy?" />
-      <Button
-        className="mt-3 w-full"
-        busy={isPending}
-        onClick={() =>
-          mutate(
-            { editionId: book.edition.id, owner, allowAnotherCopy: true },
-            {
-              onSuccess: () => {
-                setAdding(false)
-                toast.show('Copy added')
-              },
-              onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-            },
-          )
-        }
-      >
-        Add copy
-      </Button>
-    </div>
+      <Collapse open={adding} id="another-copy">
+        <div ref={form} className="mt-3 rounded-[22px] bg-raised p-4">
+          <OwnerPicker value={owner} onChange={setOwner} label="Whose is the other copy?" />
+          <Button
+            className="mt-3 w-full"
+            busy={isPending}
+            onClick={() =>
+              mutate(
+                { editionId: book.edition.id, owner, allowAnotherCopy: true },
+                {
+                  onSuccess: () => {
+                    setAdding(false)
+                    toast.show('Copy added')
+                  },
+                  onError: (e) => {
+                    shakeElement(form.current)
+                    toast.show(errorMessage(e), { tone: 'error' })
+                  },
+                },
+              )
+            }
+          >
+            Add copy
+          </Button>
+        </div>
+      </Collapse>
+    </>
   )
 }
 
@@ -1534,6 +1747,12 @@ function EditSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
   const initial = Object.fromEntries(EDIT_FIELDS.map(({ key }) => [key, book.edition[key] === null ? '' : String(book.edition[key])])) as Record<string, string>
   const [values, setValues] = useState(initial)
   const [error, setError] = useState<string | null>(null)
+  const errorLine = useRef<HTMLParagraphElement>(null)
+  // Shake the message whether it's new or the same one again.
+  const problem = (message: string) => {
+    setError(message)
+    requestAnimationFrame(() => shakeElement(errorLine.current))
+  }
 
   const save = () => {
     const changes: Record<string, string | number | null> = {}
@@ -1542,14 +1761,14 @@ function EditSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
       const trimmed = values[key].trim()
       changes[key] = trimmed === '' ? null : key === 'pageCount' ? Number(trimmed) : trimmed
     }
-    if (!values.title.trim()) return setError('A title is required.')
+    if (!values.title.trim()) return problem('A title is required.')
     if (Object.keys(changes).length === 0) return onClose()
     update.mutate(changes as Partial<EditableEditionFields>, {
       onSuccess: () => {
         toast.show('Details saved')
         onClose()
       },
-      onError: (e) => setError(errorMessage(e)),
+      onError: (e) => problem(errorMessage(e)),
     })
   }
 
@@ -1559,7 +1778,7 @@ function EditSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
         toast.show('Original details restored')
         onClose()
       },
-      onError: (e) => setError(errorMessage(e)),
+      onError: (e) => problem(errorMessage(e)),
     })
 
   return (
@@ -1588,11 +1807,12 @@ function EditSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
           ),
         )}
         {error && (
-          <p className="text-[15px] text-danger" role="alert">
+          <p ref={errorLine} className="text-[15px] text-danger" role="alert">
             {error}
           </p>
         )}
         <Button type="submit" size="lg" className="w-full" busy={update.isPending}>
+
           Save
         </Button>
         {book.correctedFields.length > 0 && (

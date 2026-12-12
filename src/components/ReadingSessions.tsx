@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { BookDetail, ReadingSession } from '../../shared/api'
 import { useDeleteSession, useLogSession } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useToast } from './Toast'
 import { useMe } from '../auth/AuthProvider'
-import { Button, Chip, Sheet, TextField } from './ui'
+import { Button, Chip, Collapse, Sheet, TextField } from './ui'
 import { formatDay, formatMinutes, localDay } from '../lib/format'
+import { flipSnapshot, shakeElement } from '../lib/motion'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 
@@ -25,19 +26,34 @@ export function ReadingSessions({ book, reading }: { book: BookDetail; reading: 
   const [editing, setEditing] = useState<ReadingSession | 'new' | null>(null)
   const [all, setAll] = useState(false)
   const sessions = book.mySessions
+  // A session logged, changed or removed: the rows glide to their new places.
+  const list = useRef<HTMLDivElement>(null)
+  const glide = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    glide.current?.()
+    glide.current = null
+  }, [sessions])
   // A finished book with no sessions has nothing to show here.
   if (!reading && sessions.length === 0) return null
 
   const pages = sessions.reduce((n, s) => n + (s.pages ?? 0), 0)
   const minutes = sessions.reduce((n, s) => n + (s.minutes ?? 0), 0)
-  const shown = all ? sessions : sessions.slice(0, SHOWN)
+  const listId = `sessions-${book.edition.id}`
+  const row = (s: ReadingSession, i: number) => (
+    <li key={s.id} data-flip={s.id} style={{ ['--i' as string]: i }}>
+      <button type="button" onClick={() => setEditing(s)} className="tap flex min-h-11 w-full items-baseline justify-between gap-3 py-2 text-left" aria-label={`${formatDay(s.day)}: ${sessionLine(s)}. Edit`}>
+        <span className="text-[14px] font-medium">{formatDay(s.day)}</span>
+        <span className="text-[13px] text-ink-muted">{sessionLine(s)}</span>
+      </button>
+    </li>
+  )
 
   return (
     <div className="mt-4 border-t border-line pt-3.5 text-left">
       <div className="flex items-center justify-between gap-3">
         <h3 className="eyebrow">Reading sessions</h3>
         {reading && (
-          <button type="button" onClick={() => setEditing('new')} className="-my-2 min-h-11 text-[14px] font-semibold text-accent">
+          <button type="button" onClick={() => setEditing('new')} className="tap -my-2 min-h-11 text-[14px] font-semibold text-accent">
             Log a session
           </button>
         )}
@@ -51,24 +67,32 @@ export function ReadingSessions({ book, reading }: { book: BookDetail; reading: 
             {pages > 0 && ` · ${plural(pages, 'page')}`}
             {minutes > 0 && ` · ${formatMinutes(minutes)}`}
           </p>
-          <ul className="mt-1.5 divide-y divide-line">
-            {shown.map((s) => (
-              <li key={s.id}>
-                <button type="button" onClick={() => setEditing(s)} className="tap flex min-h-11 w-full items-baseline justify-between gap-3 py-2 text-left" aria-label={`${formatDay(s.day)}: ${sessionLine(s)}. Edit`}>
-                  <span className="text-[14px] font-medium">{formatDay(s.day)}</span>
-                  <span className="text-[13px] text-ink-muted">{sessionLine(s)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div ref={list}>
+            <ul className="stagger mt-1.5 divide-y divide-line">{sessions.slice(0, SHOWN).map(row)}</ul>
+            {/* The older sessions open beneath the first few. */}
+            {sessions.length > SHOWN && (
+              <Collapse open={all} id={listId}>
+                <ul className="divide-y divide-line border-t border-line">{sessions.slice(SHOWN).map(row)}</ul>
+              </Collapse>
+            )}
+          </div>
           {sessions.length > SHOWN && (
-            <button type="button" onClick={() => setAll(!all)} className="min-h-11 text-[13px] text-accent" aria-expanded={all}>
+            <button type="button" onClick={() => setAll(!all)} className="min-h-11 text-[13px] text-accent" aria-expanded={all} aria-controls={listId}>
               {all ? 'Show fewer' : `Show all ${sessions.length}`}
             </button>
           )}
         </>
       )}
-      {editing && <SessionSheet book={book} session={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <SessionSheet
+          book={book}
+          session={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onChanging={(going) => {
+            glide.current = going ? flipSnapshot(list.current) : null
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -80,8 +104,14 @@ function suggestedStart(book: BookDetail, day: string, myPage: number | null, ex
   return book.mySessions.some((s) => s.id !== except) ? null : myPage
 }
 
-function SessionSheet({ book, session, onClose }: { book: BookDetail; session: ReadingSession | null; onClose: () => void }) {
+function SessionSheet({ book, session, onClose, onChanging }: { book: BookDetail; session: ReadingSession | null; onClose: () => void; onChanging: (going: boolean) => void }) {
   const toast = useToast()
+  const form = useRef<HTMLFormElement>(null)
+  const fail = (e: unknown) => {
+    onChanging(false)
+    shakeElement(form.current)
+    toast.show(errorMessage(e), { tone: 'error' })
+  }
   const log = useLogSession(book.edition.id)
   const remove = useDeleteSession(book.edition.id)
   const [today] = useState(() => localDay())
@@ -110,7 +140,8 @@ function SessionSheet({ book, session, onClose }: { book: BookDetail; session: R
             : null
   const valid = to !== '' && !problem
 
-  const save = () =>
+  const save = () => {
+    onChanging(true)
     log.mutate(
       { day, ...(fromN === null ? {} : { startPage: fromN }), endPage: toN, minutes: minutesN, ...(session && session.day !== day ? { replaces: session.id } : {}) },
       {
@@ -118,13 +149,15 @@ function SessionSheet({ book, session, onClose }: { book: BookDetail; session: R
           toast.show(session ? 'Session updated' : 'Session logged')
           onClose()
         },
-        onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+        onError: fail,
       },
     )
+  }
 
   return (
     <Sheet open onClose={onClose} title={session ? 'Reading session' : 'Log a session'}>
       <form
+        ref={form}
         className="space-y-4 pt-1 pb-4"
         onSubmit={(e) => {
           e.preventDefault()
@@ -183,15 +216,17 @@ function SessionSheet({ book, session, onClose }: { book: BookDetail; session: R
             variant="quiet-danger"
             className="w-full"
             disabled={remove.isPending}
-            onClick={() =>
+            onClick={() => {
+              onChanging(true)
               remove.mutate(session.id, {
                 onSuccess: () => {
                   toast.show('Session removed')
                   onClose()
                 },
-                onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+                onError: fail,
               })
-            }
+            }}
+
           >
             Remove this session
           </Button>

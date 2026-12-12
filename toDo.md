@@ -48,6 +48,15 @@ want to do myself.
 
 *Move ideas here when they ship: version, then a line on what was built.*
 
+- **v1.16:** A new layout: five tabs (Library, Reading, Scan, Wishlist, Explore), a
+  profile sheet from your initials for settings and the rarer tools, Library views for
+  Books (covers or spines), Rooms and Collections, a Reading tab led by what you're
+  reading, "You might want" on the Wishlist, and badges for long loans and new picks.
+- **v1.16:** Motion across the whole app: screens slide, tabs fade through, covers fly
+  to their book page and back, scan opens from its button, sheets settle and drag to
+  close, skeletons while loading, gliding lists, counting numbers, a celebration when
+  you finish a book, and Reduce Motion respected throughout.
+
 - **v1.15:** Books we've borrowed: who it's from and an optional due date, from a
   book's page or a scan, listed on Up Next soonest due first (overdue in red), with
   "Given back" kept as history; in the export and restore.

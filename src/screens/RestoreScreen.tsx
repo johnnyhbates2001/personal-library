@@ -5,8 +5,9 @@ import { api, ApiError, errorMessage } from '../api/client'
 import { useRefreshAfterImport } from '../api/queries'
 import { useMe } from '../auth/AuthProvider'
 import { Button, NavBar } from '../components/ui'
-import { UploadIcon } from '../components/icons'
+import { CheckIcon, UploadIcon } from '../components/icons'
 import { formatDate } from '../lib/format'
+import { shakeElement } from '../lib/motion'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 
@@ -14,7 +15,7 @@ type Phase =
   | { kind: 'choose'; error?: string }
   | { kind: 'preview'; plan: RestorePlan }
   | { kind: 'running'; plan: RestorePlan; done: number }
-  | { kind: 'done'; plan: RestorePlan; stopped?: string }
+  | { kind: 'done'; plan: RestorePlan; stopped?: string; failed?: boolean }
 
 /**
  * Restores a Folio export: your books, reading history, lists and notes. It merges,
@@ -22,11 +23,22 @@ type Phase =
  */
 export default function RestoreScreen() {
   const { me } = useMe()
-  const [phase, setPhase] = useState<Phase>({ kind: 'choose' })
+  const [phase, setPhaseNow] = useState<Phase>({ kind: 'choose' })
+  const [backwards, setBackwards] = useState(false)
+  // Going back a step slides the earlier one in from the left.
+  const setPhase = (next: Phase, back = false) => {
+    setBackwards(back)
+    setPhaseNow(next)
+  }
   const [counts, setCounts] = useState<RestoreCounts>(emptyCounts)
   const cancelled = useRef(false)
+  const picker = useRef<HTMLLabelElement>(null)
   const refresh = useRefreshAfterImport()
   useEffect(() => () => void (cancelled.current = true), [])
+  // A file that couldn't be used: the picker shakes as the message shows.
+  useEffect(() => {
+    if (phase.kind === 'choose' && phase.error) shakeElement(picker.current)
+  }, [phase])
 
   async function readFile(file: File) {
     try {
@@ -44,6 +56,7 @@ export default function RestoreScreen() {
     setCounts(total)
     setPhase({ kind: 'running', plan, done: 0 })
     let stopped: string | undefined
+    let failed = false
     for (const books of restoreBatches(plan.books)) {
       if (cancelled.current) break
       let attempt = 0
@@ -60,22 +73,20 @@ export default function RestoreScreen() {
             continue
           }
           stopped = `${errorMessage(e)} Restoring again picks up where this stopped (nothing is added twice).`
+          failed = true
           break
         }
       }
       if (stopped) break
     }
     refresh()
-    if (!cancelled.current) setPhase({ kind: 'done', plan, stopped })
+    if (!cancelled.current) setPhase({ kind: 'done', plan, stopped, failed })
   }
 
   return (
     <main className="pb-16">
-      <NavBar />
-      <header className="px-5">
-        <h1 className="font-display text-[40px] leading-none font-[350]">Restore</h1>
-      </header>
-      <div key={phase.kind} className="anim-step space-y-4 px-5 pt-[18px]">
+      <NavBar title="Restore" />
+      <div key={phase.kind} className="anim-step space-y-4 px-5 pt-2.5" style={backwards ? { ['--step-from' as string]: '-16px' } : undefined}>
         {phase.kind === 'choose' && (
           <>
             <p className="font-display text-[20px] leading-[1.35]">Bring back a Folio export: your books, reading history, lists and notes.</p>
@@ -84,7 +95,7 @@ export default function RestoreScreen() {
               <li>Restoring the same file twice adds nothing the second time.</li>
               <li>Your copies come back with their places. Bookcases aren’t in the export, so build them again under Bookshelves (copies whose place is a shelf’s name go on it).</li>
             </ul>
-            <label className="tap mt-2 flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-[18px] bg-accent px-5 text-[16px] font-semibold text-accent-ink focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
+            <label ref={picker} className="tap mt-2 flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-[18px] bg-accent px-5 text-[16px] font-semibold text-accent-ink focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-paper">
               <UploadIcon />
               Choose the .json export
               <input
@@ -99,7 +110,7 @@ export default function RestoreScreen() {
               />
             </label>
             {phase.error && (
-              <p className="text-center text-[15px] text-danger" role="alert">
+              <p key={phase.error} className="anim-fade text-center text-[15px] text-danger" role="alert">
                 {phase.error}
               </p>
             )}
@@ -116,7 +127,7 @@ export default function RestoreScreen() {
                 This export belongs to {phase.plan.from.displayName || phase.plan.from.username}, not you. Their reading history would become yours. Only go on if that’s what you want.
               </p>
             )}
-            <dl className="divide-y divide-line rounded-[20px] bg-surface px-4">
+            <dl className="stagger divide-y divide-line rounded-[20px] bg-surface px-4">
               {(
                 [
                   ['Books', phase.plan.totals.books],
@@ -126,8 +137,8 @@ export default function RestoreScreen() {
                   ['Notes and quotes', phase.plan.totals.notes],
                   ['Reading sessions', phase.plan.totals.sessions],
                 ] as [string, number][]
-              ).map(([label, n]) => (
-                <div key={label} className="flex min-h-12 items-center justify-between text-[15px]">
+              ).map(([label, n], i) => (
+                <div key={label} style={{ ['--i' as string]: i }} className="flex min-h-12 items-center justify-between text-[15px]">
                   <dt>{label}</dt>
                   <dd className="text-ink-soft tabular-nums">{n.toLocaleString()}</dd>
                 </div>
@@ -136,7 +147,7 @@ export default function RestoreScreen() {
             <Button size="lg" className="w-full" onClick={() => void run(phase.plan)}>
               Restore
             </Button>
-            <Button variant="secondary" size="lg" className="w-full" onClick={() => setPhase({ kind: 'choose' })}>
+            <Button variant="secondary" size="lg" className="w-full" onClick={() => setPhase({ kind: 'choose' }, true)}>
               Choose another file
             </Button>
           </>
@@ -146,7 +157,7 @@ export default function RestoreScreen() {
           <>
             <p className="font-display text-[20px]">Restoring…</p>
             <div className="h-2 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={phase.plan.books.length} aria-valuenow={phase.done}>
-              <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: `${(phase.done / phase.plan.books.length) * 100}%` }} />
+              <div className="h-full rounded-full bg-accent transition-[width] duration-[700ms] ease-[var(--ease-out-soft)]" style={{ width: `${(phase.done / phase.plan.books.length) * 100}%` }} />
             </div>
             <p className="text-[14px] text-ink-muted">
               {phase.done.toLocaleString()} of {plural(phase.plan.books.length, 'book')}
@@ -166,15 +177,25 @@ export default function RestoreScreen() {
 
         {phase.kind === 'done' && (
           <>
-            <p className="font-display text-[20px]">{phase.stopped ? 'Partly restored' : 'Restored'}</p>
-            {phase.stopped && <p className="text-[14px] text-danger">{phase.stopped}</p>}
+            {phase.stopped ? (
+              <p className="font-display text-[20px]">Partly restored</p>
+            ) : (
+              // The moment it's all back: a tick pops in beside the word.
+              <p className="font-display flex items-center gap-2.5 text-[20px]">
+                <span className="anim-pop flex size-9 items-center justify-center rounded-full bg-good/15 text-good" style={{ animationDelay: '120ms' }} aria-hidden="true">
+                  <CheckIcon className="anim-tick size-5" style={{ animationDelay: '260ms' }} strokeWidth={2.6} />
+                </span>
+                Restored
+              </p>
+            )}
+            {phase.stopped && <p className={`text-[14px] text-danger ${phase.failed ? 'anim-shake' : ''}`}>{phase.stopped}</p>}
             <RestoreSummary counts={counts} />
             {phase.stopped && (
               <Button size="lg" className="w-full" onClick={() => void run(phase.plan)}>
                 Carry on restoring
               </Button>
             )}
-            <Link to="/" className="flex min-h-12 items-center justify-center text-[15px] font-semibold text-accent">
+            <Link to="/" className="tap flex min-h-12 items-center justify-center text-[15px] font-semibold text-accent">
               Go to the library
             </Link>
           </>
@@ -206,9 +227,9 @@ function RestoreSummary({ counts }: { counts: RestoreCounts }) {
         {counts.created ? `, ${counts.created.toLocaleString()} of them new to Folio` : ''}.
       </p>
       {added.length ? (
-        <ul className="mt-2 list-disc space-y-0.5 pl-[18px] text-ink-soft">
-          {added.map(([label, n]) => (
-            <li key={label}>
+        <ul className="stagger mt-2 list-disc space-y-0.5 pl-[18px] text-ink-soft">
+          {added.map(([label, n], i) => (
+            <li key={label} style={{ ['--i' as string]: i }}>
               {n.toLocaleString()} {label}
             </li>
           ))}

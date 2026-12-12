@@ -27,21 +27,22 @@ export function RelatedBooks({ editionId }: { editionId: string }) {
   // Nothing to show (or still waiting to be scrolled to): keep a marker so it can load.
   if (!books.length) return <section ref={ref} aria-hidden="true" className="h-px" />
   return (
-    <section ref={ref} className="mt-7">
+    <section ref={ref} className="anim-content mt-7">
       <h2 className="px-5 eyebrow">More like this</h2>
-      <ul className="scroll-x mt-2 flex gap-3.5 px-5 pt-1 pb-2">
-        {books.map((b) => (
-          <RelatedTile key={b.editionId ?? b.workId} book={b} />
+      <ul className="scroll-x stagger mt-2 flex gap-3.5 px-5 pt-1 pb-2">
+        {books.map((b, i) => (
+          <RelatedTile key={b.editionId ?? b.workId} book={b} index={i} />
         ))}
       </ul>
     </section>
   )
 }
 
-function RelatedTile({ book: b }: { book: RelatedBook }) {
+function RelatedTile({ book: b, index }: { book: RelatedBook; index: number }) {
   const where = b.editionId ? (b.owned ? 'On your shelf' : 'In your household') : null
   return (
-    <li className="w-[104px] shrink-0">
+    <li className="w-[104px] shrink-0" style={{ ['--i' as string]: index }}>
+
       <Link
         to={b.editionId ? `/book/${b.editionId}` : `/add/work/${b.workId}`}
         className="tap block"

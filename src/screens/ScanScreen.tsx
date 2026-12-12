@@ -8,10 +8,11 @@ import { BarcodeScanner, CameraError, startCamera, stopCamera, type CameraProble
 import { formatIsbn } from '../lib/format'
 import { scanReject, scanSuccess, unlockAudio } from '../lib/feedback'
 import { BookResult, type ResultOutcome } from '../components/BookResult'
-import { Button, Sheet, Spinner } from '../components/ui'
+import { Button, Sheet, Spinner, usePresence } from '../components/ui'
 import { CameraOffIcon, CheckIcon, CloseIcon, KeyboardIcon, PinIcon } from '../components/icons'
 import { LocationField } from '../components/LocationField'
 import { ShelfPicker } from '../components/ShelfPicker'
+import { popElement, reducedMotion, shakeElement } from '../lib/motion'
 
 const SHELF_MODE_KEY = 'folio-shelf-mode'
 const SHELF_PLACE_KEY = 'folio-shelf-place'
@@ -74,6 +75,17 @@ export default function ScanScreen() {
   const [flash, setFlash] = useState<{ message: string; title?: string } | null>(null)
   const [hint, setHint] = useState<string | null>(null)
   const [typing, setTyping] = useState(false)
+  const frameRef = useRef<HTMLDivElement>(null)
+  // The result sheet waits a beat after the lookup, so the viewfinder's tick (or shake) is seen first.
+  const [sheetFor, setSheetFor] = useState<Phase | null>(null)
+  useEffect(() => {
+    if (phase.kind !== 'found' && phase.kind !== 'not-found' && phase.kind !== 'lookup-failed') return
+    const t = setTimeout(() => setSheetFor(phase), reducedMotion() ? 0 : phase.kind === 'found' ? 520 : 380)
+    return () => clearTimeout(t)
+  }, [phase])
+  const sheetOpen = (kind: Phase['kind']) => phase.kind === kind && sheetFor === phase
+  const flashShown = usePresence(flash)
+  const hintShown = usePresence(hint)
 
   const lookUp = useCallback(async (isbn13: string) => {
     scannerRef.current?.stop()
@@ -86,15 +98,18 @@ export default function ScanScreen() {
         await append({ shelfId: scanningShelf, editionId: result.edition.id })
         setAdded((list) => [...list, result.edition.title])
         setFlash({ message: 'On the shelf', title: result.edition.title })
+        popElement(frameRef.current)
         setTimeout(() => setFlash(null), 2200)
         scannerRef.current?.start()
         setPhase({ kind: 'scanning' })
         return
       }
       setPhase({ kind: 'found', result })
+      popElement(frameRef.current)
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) setPhase({ kind: 'not-found', isbn: isbn13 })
       else setPhase({ kind: 'lookup-failed', isbn: isbn13, message: errorMessage(error) })
+      shakeElement(frameRef.current)
     }
   }, [])
 
@@ -213,13 +228,23 @@ export default function ScanScreen() {
       {/* Dim everything except the viewfinder. */}
       {cameraLive && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="relative h-[min(24vh,170px)] w-[72%] max-w-[300px] rounded-[10px] shadow-[0_0_0_200vmax_rgb(11_9_7/0.45)]">
+          <div ref={frameRef} className="relative h-[min(24vh,170px)] w-[72%] max-w-[300px] rounded-[10px] shadow-[0_0_0_200vmax_rgb(11_9_7/0.45)]">
             <Corners />
             {phase.kind === 'scanning' && <span className="scan-sweep absolute inset-x-4 h-0.5 rounded-[1px] bg-[#e0a86a] shadow-[0_0_16px_3px_rgb(224_168_106/0.6)]" />}
             {phase.kind === 'looking-up' && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-[10px] bg-[rgb(11_9_7/0.55)]">
+              <div className="anim-fade absolute inset-0 flex flex-col items-center justify-center gap-2 rounded-[10px] bg-[rgb(11_9_7/0.55)]">
                 <Spinner className="size-7 text-[#e0a86a]" />
                 <span className="text-[15px] font-medium">Finding your book…</span>
+              </div>
+            )}
+            {/* Found: the frame lights up and a tick draws, then the sheet rises. */}
+            {phase.kind === 'found' && (
+              <div className="anim-fade absolute inset-0 flex items-center justify-center rounded-[10px] bg-[rgb(224_168_106/0.16)] ring-2 ring-[#e0a86a]">
+                <span className="anim-tick flex size-14 items-center justify-center rounded-full bg-[#e0a86a] text-[#14110f] shadow-[0_0_24px_4px_rgb(224_168_106/0.45)]">
+                  <svg viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M5 12.5l4.5 4.5L19 7.5" className="anim-draw" style={{ ['--len' as string]: 22, animationDelay: '140ms' }} />
+                  </svg>
+                </span>
               </div>
             )}
           </div>
@@ -260,23 +285,23 @@ export default function ScanScreen() {
           </button>
         )}
         {added.length > 0 && (
-          <p className="text-[13px] text-[#cfc5b8]">
+          <p className="anim-fade text-[13px] text-[#cfc5b8]">
             <span key={added.length} className="anim-tick font-display inline-block text-[17px] text-[#f2ebe1]">
               {added.length}
             </span>{' '}
             added this session
           </p>
         )}
-        {flash && (
-          <p className="anim-toast mt-1.5 flex w-full max-w-sm items-center gap-3 rounded-2xl bg-[rgb(242_235_225/0.96)] px-4 py-3 text-[14px] leading-[1.35] text-[#14110f]" role="status">
+        {flashShown.shown && (
+          <p className={`${flashShown.leaving ? 'anim-toast-out' : 'anim-toast'} mt-1.5 flex w-full max-w-sm items-center gap-3 rounded-2xl bg-[rgb(242_235_225/0.96)] px-4 py-3 text-[14px] leading-[1.35] text-[#14110f]`} role="status">
             <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#2f6b4a] text-white">
               <CheckIcon className="size-3.5" />
             </span>
             <span>
-              {flash.message}
-              {flash.title && (
+              {flashShown.shown.message}
+              {flashShown.shown.title && (
                 <>
-                  : <em className="font-display">{flash.title}</em>
+                  : <em className="font-display">{flashShown.shown.title}</em>
                 </>
               )}
             </span>
@@ -285,7 +310,7 @@ export default function ScanScreen() {
       </div>
 
       {phase.kind === 'needs-tap' && (
-        <div className="absolute inset-0 flex items-center justify-center">
+        <div className="anim-pop absolute inset-0 flex items-center justify-center">
           <Button
             size="lg"
             onClick={() => {
@@ -299,7 +324,7 @@ export default function ScanScreen() {
       )}
 
       {phase.kind === 'camera-problem' && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
+        <div className="anim-rise absolute inset-0 flex flex-col items-center justify-center px-8 text-center">
           <span className="mb-5 flex size-14 items-center justify-center rounded-[18px] bg-[#2a241f]">
             <CameraOffIcon className="size-7 text-[#e0a86a]" />
           </span>
@@ -321,14 +346,14 @@ export default function ScanScreen() {
       {/* Guidance and typing */}
       {phase.kind !== 'camera-problem' && (
         <div className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-3.5 px-6 text-center" style={{ paddingBottom: 'max(var(--safe-bottom), 2.75rem)' }}>
-          {hint ? (
-            <p className="anim-pop max-w-xs rounded-2xl bg-[rgb(20_17_15/0.75)] px-4 py-2.5 text-[15px] backdrop-blur-md" role="status">
-              {hint}
+          {hintShown.shown ? (
+            <p className={`${hintShown.leaving ? 'anim-pop-out' : 'anim-pop'} max-w-xs rounded-2xl bg-[rgb(20_17_15/0.75)] px-4 py-2.5 text-[15px] backdrop-blur-md`} role="status">
+              {hintShown.shown}
             </p>
           ) : phase.kind === 'scanning' ? (
-            <p className="text-[15px]">{shelfMode ? (shelfId && filing ? 'Scan the books from left to right' : 'Scan one book after another') : 'Point at the barcode on the back of a book'}</p>
+            <p className="anim-fade text-[15px]">{shelfMode ? (shelfId && filing ? 'Scan the books from left to right' : 'Scan one book after another') : 'Point at the barcode on the back of a book'}</p>
           ) : phase.kind === 'starting' ? (
-            <p className="text-[15px] text-[#cfc5b8]">Starting camera…</p>
+            <p className="anim-fade text-[15px] text-[#cfc5b8]">Starting camera…</p>
           ) : null}
           <button type="button" onClick={() => setTyping(true)} className="tap flex h-11 items-center rounded-full bg-[rgb(242_235_225/0.14)] px-5 text-[15px] font-medium backdrop-blur-[16px]">
             Type the ISBN
@@ -337,10 +362,10 @@ export default function ScanScreen() {
       )}
 
       {/* Results */}
-      <Sheet open={phase.kind === 'found'} onClose={() => resume()} label="Book found">
+      <Sheet open={sheetOpen('found')} onClose={() => resume()} label="Book found">
         {phase.kind === 'found' && <BookResult result={phase.result} onDone={onResult} onScanAnother={() => resume()} location={filing} />}
       </Sheet>
-      <Sheet open={phase.kind === 'not-found'} onClose={() => resume(true)} label="We couldn’t find this book">
+      <Sheet open={sheetOpen('not-found')} onClose={() => resume(true)} label="We couldn’t find this book">
         {phase.kind === 'not-found' && (
           <div className="pb-2">
             <span className="flex size-14 items-center justify-center rounded-[18px] bg-raised text-accent">
@@ -359,7 +384,7 @@ export default function ScanScreen() {
           </div>
         )}
       </Sheet>
-      <Sheet open={phase.kind === 'lookup-failed'} onClose={() => resume(true)} title="Couldn’t look that up">
+      <Sheet open={sheetOpen('lookup-failed')} onClose={() => resume(true)} title="Couldn’t look that up">
         {phase.kind === 'lookup-failed' && (
           <div className="space-y-2 pt-1 pb-2">
             <p className="pb-2 text-[15px] text-ink-soft">{phase.message}</p>
@@ -429,6 +454,7 @@ function NotFoundIcon() {
 function TypeIsbnSheet({ open, onClose, onSubmit }: { open: boolean; onClose: () => void; onSubmit: (isbn13: string) => void }) {
   const [value, setValue] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const parsed = parseIsbn(value)
@@ -444,6 +470,7 @@ function TypeIsbnSheet({ open, onClose, onSubmit }: { open: boolean; onClose: ()
             ? 'That number isn’t a book ISBN.'
             : 'ISBNs have 10 or 13 digits.',
       )
+      shakeElement(inputRef.current)
     }
   }
   return (
@@ -451,6 +478,7 @@ function TypeIsbnSheet({ open, onClose, onSubmit }: { open: boolean; onClose: ()
       <form onSubmit={submit} className="space-y-3 pt-1 pb-3">
         <p className="text-[15px] text-ink-muted">It’s printed above the barcode, or on the copyright page. 10 or 13 digits.</p>
         <input
+          ref={inputRef}
           autoFocus
           inputMode="numeric"
           enterKeyHint="search"
@@ -465,7 +493,7 @@ function TypeIsbnSheet({ open, onClose, onSubmit }: { open: boolean; onClose: ()
           className="min-h-13 w-full rounded-[14px] border border-line bg-paper px-4 py-3 font-mono text-[20px] tracking-wider outline-none focus:border-accent"
         />
         {error && (
-          <p className="text-[15px] text-danger" role="alert">
+          <p className="anim-fade text-[15px] text-danger" role="alert">
             {error}
           </p>
         )}

@@ -35,13 +35,14 @@ export interface ShelfGroup {
  * top and the author's surname at the foot, standing on dark wooden planks. Rows wrap
  * like a bookcase, under a small label for each group when there are groups.
  */
-export function Shelf({ groups, showKey = true }: { groups: ShelfGroup[]; showKey?: boolean }) {
+export function Shelf({ groups, showKey = true, stagger = true }: { groups: ShelfGroup[]; showKey?: boolean; /** Spines rise in turn (the first time the shelf shows). */ stagger?: boolean }) {
   // Where each group starts in the shelf as a whole, so the rise is staggered across groups.
   const starts = groups.map((_, g) => groups.slice(0, g).reduce((n, x) => n + x.books.length, 0))
   return (
     <div className="px-4">
       {groups.map((group, g) => (
-        <section key={`${group.label ?? ''}-${g}`} className={g ? 'pt-6' : 'pt-2'} aria-label={group.label ?? undefined}>
+        // Keyed by position: a label that counts its books changes as books come and go.
+        <section key={g} className={g ? 'pt-6' : 'pt-2'} aria-label={group.label ?? undefined}>
           {(group.label || group.aside) && (
             <div className="mb-1 flex min-h-6 items-center justify-between gap-3 px-1">
               <p className="eyebrow min-w-0 truncate">{group.label}</p>
@@ -59,7 +60,7 @@ export function Shelf({ groups, showKey = true }: { groups: ShelfGroup[]; showKe
             }}
           >
             {group.books.map((book, i) => (
-              <Spine key={book.copyId ?? book.editionId} book={book} delay={starts[g]! + i < STAGGER ? (starts[g]! + i) * 28 : 0} />
+              <Spine key={book.copyId ?? book.editionId} book={book} rise={stagger} delay={stagger && starts[g]! + i < STAGGER ? (starts[g]! + i) * 28 : 0} />
             ))}
           </ul>
         </section>
@@ -89,7 +90,7 @@ export function ShelfKey() {
   )
 }
 
-const Spine = memo(function Spine({ book, delay }: { book: LibraryBook; delay: number }) {
+const Spine = memo(function Spine({ book, delay, rise }: { book: LibraryBook & { copyId?: string }; delay: number; rise: boolean }) {
   const { me } = useMe()
   const h = hash(book.title)
   const [clothFallback, foilFallback] = CLOTH[h % CLOTH.length]!
@@ -120,11 +121,12 @@ const Spine = memo(function Spine({ book, delay }: { book: LibraryBook; delay: n
     .join(', ')
 
   return (
-    <li className="flex shrink-0 items-end px-px" style={{ height: ROW, paddingBottom: PLANK + SHADOW }}>
+    <li data-flip={book.copyId ?? book.editionId} className="flex shrink-0 items-end px-px" style={{ height: ROW, paddingBottom: PLANK + SHADOW }}>
       <Link
         to={`/book/${book.editionId}`}
         aria-label={label}
-        className="anim-spine relative block overflow-hidden rounded-[2px_2px_1px_1px] transition-[transform,filter,background-color] duration-[350ms] ease-[var(--ease-out-soft)] hover:-translate-y-2.5 hover:brightness-110 active:-translate-y-2.5"
+        data-cover
+        className={`${rise ? 'anim-spine' : ''} relative block overflow-hidden rounded-[2px_2px_1px_1px] transition-[transform,filter,background-color] duration-[350ms] ease-[var(--ease-out-soft)] hover:-translate-y-2.5 hover:brightness-110 active:-translate-y-2.5`}
         style={{
           width,
           height,

@@ -1,3 +1,4 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { HouseholdPick, NewReleaseBook, RecommendationsResponse, RecommendedBook, SeriesBook, SuggestionCard } from '../../shared/api'
 import { useAddToWishlist, useDismissRecommendation, useDismissSuggestion, useRecommendations, useRefreshRecommendations, useSuggestions, useToggleUpNext, useWantRecommendation } from '../api/queries'
@@ -8,6 +9,8 @@ import { BookCover } from '../components/BookCover'
 import { Button, EmptyState, ErrorNotice, IconButton, NavBar, Spinner } from '../components/ui'
 import { CloseIcon, RefreshIcon, SparkleIcon, StarIcon, WishlistIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
+import { useNewPicks } from '../lib/badges'
+import { DUR, EASE, flipSnapshot, flyToTab, popElement, reducedMotion, shakeElement } from '../lib/motion'
 
 function updatedAgo(ms: number): string {
   const minutes = Math.round((Date.now() - ms) / 60_000)
@@ -23,73 +26,98 @@ export function DiscoverScreen() {
   const refresh = useRefreshRecommendations()
   const toast = useToast()
   const data = recs.data
+  // Seeing Discover counts as seeing the new picks: the Wishlist tab's dot clears.
+  const { unseen, markSeen } = useNewPicks()
+  useEffect(() => {
+    if (data && unseen) markSeen()
+  }, [data, unseen, markSeen])
+  // A dismissed or wanted pick steps out, then the ones below glide up into its place.
+  const picksRef = useRef<HTMLUListElement>(null)
+  const pendingFlip = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    pendingFlip.current?.()
+    pendingFlip.current = null
+  }, [data?.picks])
+  const beforePickLeaves = () => {
+    pendingFlip.current = flipSnapshot(picksRef.current)
+  }
+  const refreshFailed = (e: unknown, button?: HTMLElement) => {
+    toast.show(errorMessage(e), { tone: 'error' })
+    shakeElement(button)
+  }
 
   const refreshButton = (
     <IconButton
       label="Refresh picks"
       className="text-accent"
       disabled={refresh.isPending}
-      onClick={() => refresh.mutate(undefined, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })}
+      onClick={(ev) => {
+        const button = ev.currentTarget
+        refresh.mutate(undefined, { onError: (e) => refreshFailed(e, button) })
+      }}
     >
-      {refresh.isPending ? <Spinner className="size-5" /> : <RefreshIcon />}
+      {refresh.isPending ? (
+        <span key="busy" className="anim-fade inline-flex">
+          <Spinner className="size-5" />
+        </span>
+      ) : (
+        <RefreshIcon />
+      )}
     </IconButton>
   )
 
   return (
     <main className="pb-16">
-      <NavBar right={refreshButton} />
-      <header className="px-5 pb-2">
-        <h1 className="page-title">Discover</h1>
-        <p className="mt-1 text-[15px] text-ink-muted">
-          {data?.refreshing ? 'Finding new picks…' : data?.generatedAt ? updatedAgo(data.generatedAt) : 'Books picked for you'}
-        </p>
-      </header>
+      <NavBar title="Discover" subtitle={data?.refreshing ? 'Finding new picks…' : data?.generatedAt ? updatedAgo(data.generatedAt) : 'Books picked for you'} right={refreshButton} />
 
       <FromHousemates />
 
       {recs.isPending ? (
-        <div className="flex flex-col items-center gap-3 py-20 text-ink-muted">
-          <Spinner />
-          <p className="text-[15px]">Looking through your shelf for ideas…</p>
-        </div>
+        <DiscoverSkeleton label="Looking through your shelf for ideas" />
       ) : recs.isError && !data ? (
         <ErrorNotice message={errorMessage(recs.error)} onRetry={() => void recs.refetch()} />
       ) : data ? (
-        <>
-          <NextInSeries books={data.nextInSeries ?? []} />
-          <NewReleases books={data.newReleases ?? []} />
-          <TogetherSection groups={data.together ?? []} />
-          <HouseholdSection picks={data.fromHousehold} />
+        // Each group rises in turn as the picks arrive.
+        <div className="stagger">
+          <div style={{ ['--i' as string]: 0 }}>
+            <NextInSeries books={data.nextInSeries ?? []} />
+          </div>
+          <div style={{ ['--i' as string]: 1 }}>
+            <NewReleases books={data.newReleases ?? []} />
+          </div>
+          <div style={{ ['--i' as string]: 2 }}>
+            <TogetherSection groups={data.together ?? []} />
+          </div>
+          <div style={{ ['--i' as string]: 3 }}>
+            <HouseholdSection picks={data.fromHousehold} />
+          </div>
 
-          <section className="mt-6">
+          <section className="mt-6" style={{ ['--i' as string]: 4 }}>
             <h2 className="font-display px-5 text-[22px]">Picked for you</h2>
             {!data.personalised && data.picks.length > 0 && (
-              <p className="mx-5 mt-2 rounded-xl bg-accent-tint px-4 py-3 text-[14px]">
+              <p className="anim-fade mx-5 mt-2 rounded-xl bg-accent-tint px-4 py-3 text-[14px]">
                 Mark books as read and give them stars, and these picks will follow your taste. For now, here’s what readers love this week.
               </p>
             )}
             {data.picks.length > 0 ? (
-              <ul className="mt-3 space-y-3 px-5">
-                {data.picks.map((pick) => (
-                  <PickRow key={pick.workId} pick={pick} />
+              <ul ref={picksRef} className="stagger mt-3 space-y-3 px-5">
+                {data.picks.map((pick, i) => (
+                  <PickRow key={pick.workId} pick={pick} index={i} onBeforeLeave={beforePickLeaves} />
                 ))}
               </ul>
             ) : data.refreshing ? (
-              <div className="flex justify-center py-12 text-ink-muted">
-                <Spinner />
-              </div>
+              <PickRowsSkeleton rows={3} label="Finding new picks" />
             ) : data.generatedAt === null ? (
-              <ErrorNotice
-                message="Couldn’t reach Open Library for ideas just now. Try again in a little while."
-                onRetry={() => refresh.mutate(undefined, { onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })}
-              />
+              <ErrorNotice message="Couldn’t reach Open Library for ideas just now. Try again in a little while." onRetry={() => refresh.mutate(undefined, { onError: (e) => refreshFailed(e) })} />
             ) : (
               <EmptyState icon={<SparkleIcon />} title="That’s everything for now" message="Rate a few more books, and new picks will appear here." />
             )}
           </section>
 
-          <p className="mt-8 px-8 text-center text-[13px] text-ink-faint">Picks use your ratings, what you’ve read and your wishlist (and, for books you’d both like, your housemate’s), with book details from Open Library.</p>
-        </>
+          <p className="mt-8 px-8 text-center text-[13px] text-ink-faint" style={{ ['--i' as string]: 5 }}>
+            Picks use your ratings, what you’ve read and your wishlist (and, for books you’d both like, your housemate’s), with book details from Open Library.
+          </p>
+        </div>
       ) : null}
     </main>
   )
@@ -207,28 +235,103 @@ function HouseholdSection({ picks }: { picks: HouseholdPick[] }) {
   )
 }
 
-function PickRow({ pick }: { pick: RecommendedBook }) {
+/** The shape of Discover while it thinks: a row of covers, then a few recommendation cards. */
+function DiscoverSkeleton({ label }: { label: string }) {
+  return (
+    <div className="anim-fade pt-2" role="status" aria-label={label} style={{ animationDelay: '120ms' }}>
+      <div className="skeleton mx-5 h-5 w-1/2 rounded" />
+      <div className="mt-3 flex gap-4 overflow-hidden px-5 pt-1 pb-2">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="w-[100px] shrink-0 space-y-1.5">
+            <div className="skeleton aspect-[2/3] rounded-[4px_8px_8px_4px]" />
+            <div className="skeleton h-3 w-2/3 rounded" />
+            <div className="skeleton h-3.5 w-11/12 rounded" />
+          </div>
+        ))}
+      </div>
+      <div className="skeleton mx-5 mt-6 h-5 w-2/5 rounded" />
+      <PickRowsSkeleton rows={3} />
+    </div>
+  )
+}
+
+/** Cards shaped like PickRow: cover, title, reason and the two buttons. */
+function PickRowsSkeleton({ rows, label }: { rows: number; label?: string }) {
+  return (
+    <div className="anim-fade mt-3 space-y-3 px-5" {...(label ? { role: 'status', 'aria-label': label } : {})}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex gap-3.5 rounded-[20px] bg-surface p-3">
+          <div className="skeleton aspect-[2/3] w-[68px] shrink-0 self-start rounded-[4px_8px_8px_4px]" />
+          <div className="flex min-w-0 flex-1 flex-col gap-2 pt-0.5">
+            <div className="skeleton h-4 rounded" style={{ width: `${78 - ((i * 17) % 30)}%` }} />
+            <div className="skeleton h-3.5 w-1/2 rounded" />
+            <div className="skeleton h-3 w-4/5 rounded" />
+            <div className="mt-auto flex gap-1 pt-2">
+              <div className="skeleton h-10 flex-1 rounded-[14px]" />
+              <div className="skeleton size-10 rounded-full" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PickRow({ pick, index, onBeforeLeave }: { pick: RecommendedBook; index: number; onBeforeLeave: () => void }) {
   const navigate = useNavigate()
   const toast = useToast()
   const want = useWantRecommendation()
   const dismiss = useDismissRecommendation()
   const workLink = `/add/work/${pick.workId}`
+  const rowRef = useRef<HTMLLIElement>(null)
+  const coverRef = useRef<HTMLAnchorElement>(null)
+  const [leaving, setLeaving] = useState(false)
 
-  const addToWishlist = () => {
+  /**
+   * The row steps out (after `wait`, so a pop can be seen), then the change runs. Both
+   * mutations take the pick out of the list straight away, and the rows below glide up.
+   */
+  const leave = (run: () => void, wait = 0) => {
+    if (leaving) return
+    setLeaving(true)
+    const go = () => {
+      onBeforeLeave()
+      run()
+    }
+    if (reducedMotion()) return go()
+    setTimeout(() => {
+      rowRef.current?.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.94)' }], { duration: DUR.short, easing: EASE.exit, fill: 'forwards' })
+      setTimeout(go, DUR.short)
+    }, wait)
+  }
+  // Put back (the change failed and the pick returned): visible again.
+  const comeBack = () => {
+    setLeaving(false)
+    rowRef.current?.getAnimations().forEach((a) => a.cancel())
+  }
+
+  const addToWishlist = (button: HTMLElement) => {
     // Without a known edition, let them choose one.
     if (!pick.openLibraryEditionId) return navigate(workLink)
-    want.mutate(pick, {
-      onSuccess: () => toast.show(`Added ${pick.title} to your wishlist`, { action: { label: 'View', onClick: () => navigate('/wishlist') } }),
-      onError: (e) => {
-        const known = e instanceof ApiError && (e.code === 'already_owned' || e.code === 'already_on_wishlist')
-        toast.show(known ? errorMessage(e) : 'Couldn’t add that one. Try choosing an edition instead.', { tone: 'error' })
-      },
-    })
+    popElement(button)
+    flyToTab(coverRef.current?.querySelector('[data-cover]'), 'wishlist')
+    leave(
+      () =>
+        want.mutate(pick, {
+          onSuccess: () => toast.show(`Added ${pick.title} to your wishlist`, { action: { label: 'View', onClick: () => navigate('/wishlist') } }),
+          onError: (e) => {
+            comeBack()
+            const known = e instanceof ApiError && (e.code === 'already_owned' || e.code === 'already_on_wishlist')
+            toast.show(known ? errorMessage(e) : 'Couldn’t add that one. Try choosing an edition instead.', { tone: 'error' })
+          },
+        }),
+      DUR.base,
+    )
   }
 
   return (
-    <li className="anim-fade flex gap-3.5 rounded-[20px] bg-surface p-3">
-      <Link to={workLink} className="tap w-[68px] shrink-0 self-start" aria-label={`Choose an edition of ${pick.title}`}>
+    <li ref={rowRef} data-flip={pick.workId} className="flex gap-3.5 rounded-[20px] bg-surface p-3" style={{ ['--i' as string]: index }}>
+      <Link ref={coverRef} to={workLink} className="tap w-[68px] shrink-0 self-start" aria-label={`Choose an edition of ${pick.title}`}>
         <BookCover title={pick.title} authors={pick.authors} coverUrl={pick.coverUrl} />
       </Link>
       <div className="flex min-w-0 flex-1 flex-col">
@@ -248,17 +351,30 @@ function PickRow({ pick }: { pick: RecommendedBook }) {
           </span>
         )}
         <div className="mt-auto flex items-center gap-1 pt-2">
-          <Button variant="secondary" className="min-h-10 flex-1 !px-3 text-[14px]" icon={<WishlistIcon className="size-4" />} busy={want.isPending} onClick={addToWishlist}>
+          <Button
+            variant="secondary"
+            className="min-h-10 flex-1 !px-3 text-[14px]"
+            icon={<WishlistIcon className="size-4" />}
+            busy={want.isPending}
+            disabled={leaving}
+            onClick={(e) => addToWishlist(e.currentTarget)}
+          >
             Want to read
           </Button>
           <IconButton
             label={`Not for me: ${pick.title}`}
             className="text-ink-faint"
+            disabled={leaving}
             onClick={() =>
-              dismiss.mutate(pick.workId, {
-                onSuccess: () => toast.show('Got it, we won’t suggest that again'),
-                onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
-              })
+              leave(() =>
+                dismiss.mutate(pick.workId, {
+                  onSuccess: () => toast.show('Got it, we won’t suggest that again'),
+                  onError: (e) => {
+                    comeBack()
+                    toast.show(errorMessage(e), { tone: 'error' })
+                  },
+                }),
+              )
             }
           >
             <CloseIcon className="size-5" />
@@ -277,15 +393,15 @@ function FromHousemates() {
   const received = suggestions.data?.received ?? []
   if (!received.length) return null
   return (
-    <section aria-label="Suggested for you" className="mt-3 space-y-3 px-5">
-      {received.map((s) => (
-        <SuggestionRow key={s.id} card={s} />
+    <section aria-label="Suggested for you" className="stagger mt-3 space-y-3 px-5">
+      {received.map((s, i) => (
+        <SuggestionRow key={s.id} card={s} index={i} />
       ))}
     </section>
   )
 }
 
-function SuggestionRow({ card }: { card: SuggestionCard }) {
+function SuggestionRow({ card, index }: { card: SuggestionCard; index: number }) {
   const { nameOf } = useMe()
   const toast = useToast()
   const dismiss = useDismissSuggestion()
@@ -293,19 +409,37 @@ function SuggestionRow({ card }: { card: SuggestionCard }) {
   const wishlist = useAddToWishlist()
   const from = nameOf(card.fromUserId)
   const busy = dismiss.isPending || upNext.isPending || wishlist.isPending
-  const fail = (e: unknown) => toast.show(errorMessage(e), { tone: 'error' })
+  // The card is found from the pressed button: to shake it, or to fly its cover.
+  const fail = (button: HTMLElement) => (e: unknown) => {
+    toast.show(errorMessage(e), { tone: 'error' })
+    shakeElement(button.closest('article'))
+  }
   // Taking it up (Up Next or the wishlist) answers the suggestion, so it leaves Discover.
-  const accept = (done: string) => dismiss.mutate({ suggestionId: card.id, editionId: card.editionId }, { onSuccess: () => toast.show(done), onError: fail })
+  const accept = (done: string, button: HTMLElement) =>
+    dismiss.mutate({ suggestionId: card.id, editionId: card.editionId }, { onSuccess: () => toast.show(done), onError: fail(button) })
+  // It went somewhere: the button pops and the cover flies to that tab.
+  const landed = (button: HTMLElement, tab: 'reading' | 'wishlist', done: string) => {
+    popElement(button)
+    flyToTab(button.closest('article')?.querySelector('[data-cover]'), tab)
+    accept(done, button)
+  }
   const action = card.owned
     ? card.inMyUpNext
       ? null
-      : { label: 'Add to Up Next', run: () => upNext.mutate({ editionId: card.editionId, add: true }, { onSuccess: () => accept('Added to Up Next'), onError: fail }) }
+      : {
+          label: 'Add to Up Next',
+          run: (button: HTMLElement) =>
+            upNext.mutate({ editionId: card.editionId, add: true }, { onSuccess: () => landed(button, 'reading', 'Added to Up Next'), onError: fail(button) }),
+        }
     : card.onMyWishlist
       ? null
-      : { label: 'Add to wishlist', run: () => wishlist.mutate(card.editionId, { onSuccess: () => accept('Added to your wishlist'), onError: fail }) }
+      : {
+          label: 'Add to wishlist',
+          run: (button: HTMLElement) => wishlist.mutate(card.editionId, { onSuccess: () => landed(button, 'wishlist', 'Added to your wishlist'), onError: fail(button) }),
+        }
 
   return (
-    <article className="anim-rise rounded-[22px] border border-accent/40 bg-gradient-to-br from-accent-tint to-surface p-4">
+    <article style={{ ['--i' as string]: index }} className="rounded-[22px] border border-accent/40 bg-gradient-to-br from-accent-tint to-surface p-4">
       <div className="flex items-center gap-2">
         <OwnerDot userId={card.fromUserId} size="sm" />
         <p className="eyebrow">From {from}</p>
@@ -324,11 +458,11 @@ function SuggestionRow({ card }: { card: SuggestionCard }) {
       </Link>
       <div className="mt-3.5 flex gap-2">
         {action && (
-          <Button size="sm" className="flex-1" disabled={busy} busy={upNext.isPending || wishlist.isPending} onClick={action.run}>
+          <Button size="sm" className="flex-1" disabled={busy} busy={upNext.isPending || wishlist.isPending} onClick={(e) => action.run(e.currentTarget)}>
             {action.label}
           </Button>
         )}
-        <Button variant="secondary" size="sm" className={action ? '' : 'flex-1'} disabled={busy} onClick={() => accept('Suggestion dismissed')}>
+        <Button variant="secondary" size="sm" className={action ? '' : 'flex-1'} disabled={busy} onClick={(e) => accept('Suggestion dismissed', e.currentTarget)}>
           {action ? 'Not for me' : 'Dismiss'}
         </Button>
       </div>

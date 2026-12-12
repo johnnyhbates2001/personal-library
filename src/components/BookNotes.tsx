@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { MAX_NOTE_LENGTH, type BookDetail, type BookNote, type NoteKind } from '../../shared/api'
 import { useEditNotes } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { formatDate } from '../lib/format'
+import { flipSnapshot, shakeElement } from '../lib/motion'
 import { OwnerDot } from './BookGrid'
 import { PencilIcon, PlusIcon } from './icons'
 import { Button, Segmented, Sheet } from './ui'
@@ -17,6 +18,13 @@ export function BookNotes({ book }: { book: BookDetail }) {
   const { me, nameOf, others } = useMe()
   const [editing, setEditing] = useState<BookNote | 'new' | null>(null)
   const notes = book.notes
+  // A note added, changed or deleted: the others glide to their new places.
+  const list = useRef<HTMLUListElement>(null)
+  const glide = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    glide.current?.()
+    glide.current = null
+  }, [notes])
   return (
     <section aria-labelledby="notes-h" className="mx-5 mt-[30px]">
       <div className="mb-2.5 flex items-center justify-between">
@@ -33,11 +41,11 @@ export function BookNotes({ book }: { book: BookDetail }) {
           Jot down what you think, or a line you loved.{others.length ? ` ${others.map((m) => m.displayName).join(' and ')} can read your notes, not change them.` : ''}
         </p>
       ) : (
-        <ul className="space-y-2.5">
-          {notes.map((note) => {
+        <ul ref={list} className="stagger space-y-2.5">
+          {notes.map((note, i) => {
             const mine = note.userId === me.id
             return (
-              <li key={note.id} className="rounded-[18px] bg-surface p-4">
+              <li key={note.id} data-flip={note.id} className="rounded-[18px] bg-surface p-4" style={{ ['--i' as string]: i }}>
                 {note.kind === 'quote' ? (
                   <blockquote className="font-display border-l-2 border-accent pl-3 text-[17px] leading-snug whitespace-pre-line italic">“{note.body}”</blockquote>
                 ) : (
@@ -61,12 +69,21 @@ export function BookNotes({ book }: { book: BookDetail }) {
           })}
         </ul>
       )}
-      {editing && <NoteSheet book={book} note={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <NoteSheet
+          book={book}
+          note={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onChanging={(going) => {
+            glide.current = going ? flipSnapshot(list.current) : null
+          }}
+        />
+      )}
     </section>
   )
 }
 
-function NoteSheet({ book, note, onClose }: { book: BookDetail; note: BookNote | null; onClose: () => void }) {
+function NoteSheet({ book, note, onClose, onChanging }: { book: BookDetail; note: BookNote | null; onClose: () => void; onChanging: (going: boolean) => void }) {
   const toast = useToast()
   const edit = useEditNotes(book.edition.id)
   const [kind, setKind] = useState<NoteKind>(note?.kind ?? 'note')
@@ -75,15 +92,22 @@ function NoteSheet({ book, note, onClose }: { book: BookDetail; note: BookNote |
   const text = body.trim()
   const pageNumber = page.trim() ? Number(page) : null
   const badPage = pageNumber !== null && (!Number.isInteger(pageNumber) || pageNumber < 1)
-  const fail = (e: unknown) => toast.show(errorMessage(e), { tone: 'error' })
+  const form = useRef<HTMLFormElement>(null)
+  const fail = (e: unknown) => {
+    onChanging(false)
+    shakeElement(form.current)
+    toast.show(errorMessage(e), { tone: 'error' })
+  }
   return (
     <Sheet open onClose={onClose} title={note ? (note.kind === 'quote' ? 'Edit quote' : 'Edit note') : 'Add to your notes'}>
       <form
+        ref={form}
         className="space-y-4 pt-1 pb-3"
         onSubmit={(e) => {
           e.preventDefault()
           if (!text || badPage) return
           const p = kind === 'quote' ? pageNumber : null
+          onChanging(true)
           edit.mutate(note ? { kind: 'update', noteId: note.id, body: text, page: p } : { kind: 'add', note: { kind, body: text, page: p } }, { onSuccess: onClose, onError: fail })
         }}
       >
@@ -130,7 +154,11 @@ function NoteSheet({ book, note, onClose }: { book: BookDetail; note: BookNote |
             size="lg"
             className="w-full !text-danger"
             busy={edit.isPending && edit.variables?.kind === 'delete'}
-            onClick={() => edit.mutate({ kind: 'delete', noteId: note.id }, { onSuccess: onClose, onError: fail })}
+            onClick={() => {
+              onChanging(true)
+              edit.mutate({ kind: 'delete', noteId: note.id }, { onSuccess: onClose, onError: fail })
+            }}
+
           >
             Delete
           </Button>

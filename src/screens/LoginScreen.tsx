@@ -1,6 +1,7 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { Button } from '../components/ui'
+import { shakeElement } from '../lib/motion'
 
 export function LoginScreen() {
   const { login, sessionExpired } = useAuth()
@@ -8,16 +9,20 @@ export function LoginScreen() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!username.trim() || !password) {
       setError('Enter your username and password.')
+      shakeElement(formRef.current)
       return
     }
     setBusy(true)
-    setError(await login(username.trim(), password))
+    const failed = await login(username.trim(), password)
+    setError(failed)
     setBusy(false)
+    if (failed) shakeElement(formRef.current)
   }
 
   return (
@@ -40,12 +45,13 @@ export function LoginScreen() {
           <div className="h-2 rounded-[2px] bg-plank" />
         </div>
 
-        <div className="anim-rise mt-10 text-center">
+        {/* The shelf fills first, then the name rises, then the form: a calm first look. */}
+        <div className="anim-rise mt-10 text-center" style={{ animationDelay: '220ms' }}>
           <h1 className="font-display text-[58px] leading-none font-[350] italic">Folio</h1>
           <p className="font-display mt-2 text-[18px] text-ink-soft">Your books. Your stories.</p>
         </div>
 
-        <form onSubmit={submit} className="anim-rise mt-8" style={{ animationDelay: '150ms' }} noValidate>
+        <form ref={formRef} onSubmit={submit} className="anim-rise mt-8" style={{ animationDelay: '380ms' }} noValidate>
           {sessionExpired && !error && (
             <p className="mb-3.5 rounded-[14px] bg-accent-tint px-3.5 py-3 text-[14px] leading-[1.4] text-brass" role="status">
               You’ve been signed out. Please sign in again.
@@ -67,7 +73,7 @@ export function LoginScreen() {
             <input name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={INPUT} />
           </LoginField>
           {error && (
-            <p className="mx-1 mt-2.5 text-[14px] text-danger" role="alert">
+            <p className="anim-fade mx-1 mt-2.5 text-[14px] text-danger" role="alert">
               {error}
             </p>
           )}
@@ -76,7 +82,7 @@ export function LoginScreen() {
           </Button>
         </form>
       </div>
-      <p className="relative px-3 pb-4 text-center text-[13px] leading-normal text-ink-faint">Accounts are made by whoever runs this Folio. Ask them if you need one.</p>
+      <p className="anim-fade relative px-3 pb-4 text-center text-[13px] leading-normal text-ink-faint" style={{ animationDelay: '560ms' }}>Accounts are made by whoever runs this Folio. Ask them if you need one.</p>
     </main>
   )
 }

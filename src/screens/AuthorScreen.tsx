@@ -1,14 +1,16 @@
+import { useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { AuthorBook, AuthorWork } from '../../shared/api'
 import { useAuthor, useWishlistWork } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
-import { BookGrid } from '../components/BookGrid'
-import { Button, EmptyState, ErrorNotice, NavBar, PageSpinner } from '../components/ui'
+import { BookGrid, GridSkeleton } from '../components/BookGrid'
+import { Button, EmptyState, ErrorNotice, NavBar } from '../components/ui'
 import { CheckIcon, PeopleIcon, PlusIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
 import { STATUS_LABEL } from '../lib/format'
+import { shakeElement } from '../lib/motion'
 
 /** An author: what you both have by them, who's read what, and their other books. */
 export default function AuthorScreen() {
@@ -16,7 +18,21 @@ export default function AuthorScreen() {
   const author = useAuthor(authorId)
   const { me, others, nameOf } = useMe()
 
-  if (author.isPending) return <PageSpinner />
+  if (author.isPending) {
+    // Shaped like the page to come: a title, a line about them, then their covers.
+    return (
+      <main className="pb-16">
+        <NavBar />
+        <div className="anim-fade [animation-delay:120ms]" role="status" aria-label="Loading">
+          <div className="px-5 pt-2 pb-6">
+            <div className="skeleton h-9 w-2/3 rounded-lg" />
+            <div className="skeleton mt-3 h-4 w-1/2 rounded" />
+          </div>
+          <GridSkeleton count={6} />
+        </div>
+      </main>
+    )
+  }
   if (author.isError) {
     const gone = author.error instanceof ApiError && author.error.status === 404
     return (
@@ -38,48 +54,51 @@ export default function AuthorScreen() {
 
   return (
     <main className="pb-16">
-      <NavBar />
-      <header className="px-5 pb-1">
-        <p className="eyebrow">Author</p>
-        <h1 className="page-title">{name}</h1>
-        <p className="mt-1.5 text-[15px] text-ink-muted">
-          {[country && `From ${country.name}`, `${owned} on your shelf`].filter(Boolean).join(' · ')}
-        </p>
-        <p className="mt-1 text-[14px] text-ink-soft">
-          {readers
-            .map((r) => `${r.id === me.id ? 'You’ve' : `${nameOf(r.id)} has`} read ${r.count === 0 ? 'none' : r.count === books.length && books.length > 1 ? `all ${r.count}` : r.count}`)
-            .join(' · ')}
-        </p>
-      </header>
+      <NavBar
+        title={name}
+        subtitle={
+          <>
+            <span className="block">{['Author', country && `from ${country.name}`, `${owned} on your shelf`].filter(Boolean).join(' · ')}</span>
+            <span className="mt-1 block text-ink-soft">
+              {readers
+                .map((r) => `${r.id === me.id ? 'You’ve' : `${nameOf(r.id)} has`} read ${r.count === 0 ? 'none' : r.count === books.length && books.length > 1 ? `all ${r.count}` : r.count}`)
+                .join(' · ')}
+            </span>
+          </>
+        }
+      />
 
-      <h2 className="eyebrow mx-5 mt-6 mb-3">In your household</h2>
-      <BookGrid>
-        {books.map((book) => (
-          <HouseholdTile key={book.editionId} book={book} />
-        ))}
-      </BookGrid>
+      <div className="anim-content">
+        <h2 className="eyebrow mx-5 mt-6 mb-3">In your household</h2>
+        <BookGrid>
+          {books.map((book, i) => (
+            <HouseholdTile key={book.editionId} book={book} i={i} />
+          ))}
+        </BookGrid>
 
-      {works && works.length > 0 && (
-        <section className="mt-8" aria-labelledby="more-by">
-          <h2 id="more-by" className="eyebrow mx-5 mb-2.5">
-            More by {name}
-          </h2>
-          <ul className="mx-3 overflow-hidden rounded-[20px] bg-surface">
-            {works.map((work, i) => (
-              <WorkRow key={work.workId} work={work} first={i === 0} />
-            ))}
-          </ul>
-          <p className="mx-5 mt-2.5 text-[12px] text-ink-faint">From Open Library, most-published first.</p>
-        </section>
-      )}
+        {works && works.length > 0 && (
+          <section className="mt-8" aria-labelledby="more-by">
+            <h2 id="more-by" className="eyebrow mx-5 mb-2.5">
+              More by {name}
+            </h2>
+            <ul className="stagger mx-3 overflow-hidden rounded-[20px] bg-surface">
+              {works.map((work, i) => (
+                <WorkRow key={work.workId} work={work} i={i} />
+              ))}
+            </ul>
+            <p className="mx-5 mt-2.5 text-[12px] text-ink-faint">From Open Library, most-published first.</p>
+          </section>
+        )}
+      </div>
     </main>
   )
 }
 
-function HouseholdTile({ book }: { book: AuthorBook }) {
+function HouseholdTile({ book, i }: { book: AuthorBook; i: number }) {
   const mark = book.myStatus !== 'unread' ? STATUS_LABEL[book.myStatus] : book.owned ? 'On your shelf' : book.onMyWishlist ? 'On your wishlist' : book.readBy.length ? 'Read in your household' : null
   return (
-    <li className="anim-fade">
+    // BookGrid's list isn't ours to mark as a stagger, so each cover keeps its own turn (38ms apart, as `stagger` does).
+    <li className="anim-rise" style={{ animationDelay: `${Math.min(i, 10) * 38}ms` }}>
       <Link to={`/book/${book.editionId}`} className="tap block" aria-label={book.title}>
         <div className={`relative ${book.owned ? '' : 'opacity-75'}`}>
           <BookCover title={book.title} authors={null} coverUrl={book.coverUrl} />
@@ -96,12 +115,15 @@ function HouseholdTile({ book }: { book: AuthorBook }) {
   )
 }
 
-function WorkRow({ work, first }: { work: AuthorWork; first: boolean }) {
+function WorkRow({ work, i }: { work: AuthorWork; i: number }) {
   const toast = useToast()
   const wish = useWishlistWork()
+  const row = useRef<HTMLLIElement>(null)
+  // Only a book added just now pops its tick; ones already on the wishlist simply show it.
+  const [added, setAdded] = useState(false)
   return (
-    <li className={`flex items-center gap-3 py-2.5 pr-3 pl-3 ${first ? '' : 'border-t border-line'}`}>
-      <Link to={`/add/work/${work.workId}`} className="flex min-w-0 flex-1 items-center gap-3">
+    <li ref={row} className={`flex items-center gap-3 py-2.5 pr-3 pl-3 ${i === 0 ? '' : 'border-t border-line'}`} style={{ ['--i' as string]: i }}>
+      <Link to={`/add/work/${work.workId}`} className="tap flex min-w-0 flex-1 items-center gap-3">
         <span className="w-10 shrink-0">
           <BookCover title={work.title} authors={null} coverUrl={work.coverUrl} />
         </span>
@@ -111,7 +133,7 @@ function WorkRow({ work, first }: { work: AuthorWork; first: boolean }) {
         </span>
       </Link>
       {work.onMyWishlist ? (
-        <span className="flex shrink-0 items-center gap-1 text-[13px] text-ink-muted">
+        <span className={`flex shrink-0 items-center gap-1 text-[13px] text-ink-muted ${added ? 'anim-pop' : ''}`}>
           <CheckIcon className="size-3.5" /> Wishlist
         </span>
       ) : (
@@ -120,7 +142,18 @@ function WorkRow({ work, first }: { work: AuthorWork; first: boolean }) {
           variant="secondary"
           icon={<PlusIcon />}
           busy={wish.isPending}
-          onClick={() => wish.mutate(work.workId, { onSuccess: () => toast.show(`${work.title} is on your wishlist`), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })}
+          onClick={() =>
+            wish.mutate(work.workId, {
+              onSuccess: () => {
+                setAdded(true)
+                toast.show(`${work.title} is on your wishlist`)
+              },
+              onError: (e) => {
+                shakeElement(row.current)
+                toast.show(errorMessage(e), { tone: 'error' })
+              },
+            })
+          }
         >
           Wishlist
         </Button>

@@ -6,6 +6,7 @@ import { BookCover } from './BookCover'
 import { Button, Sheet, Spinner } from './ui'
 import { SearchIcon } from './icons'
 import { useToast } from './Toast'
+import { shakeElement } from '../lib/motion'
 
 /**
  * For a book typed in by hand: find it on Open Library and link it, so it gets
@@ -49,29 +50,43 @@ function LinkSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
           />
         </div>
         {search.isPending && q.trim().length >= 2 ? (
-          <div className="flex justify-center py-8">
-            <Spinner />
-          </div>
+          // Shimmering rows shaped like the results on their way.
+          <ul className="mt-3 divide-y divide-line" aria-busy="true" aria-label="Searching">
+            {[0, 1, 2, 3].map((i) => (
+              <li key={i} className="flex items-center gap-3 py-2.5">
+                <div className="skeleton aspect-[2/3] w-10 shrink-0 rounded-[3px_5px_5px_3px]" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <div className="skeleton h-4 w-3/5 rounded" />
+                  <div className="skeleton h-3 w-2/5 rounded" />
+                </div>
+              </li>
+            ))}
+          </ul>
         ) : search.isError ? (
           <p className="py-6 text-center text-[14px] text-danger">{errorMessage(search.error)}</p>
         ) : results.length === 0 ? (
           <p className="py-6 text-center text-[14px] text-ink-muted">No matches. Try fewer words, or just the title.</p>
         ) : (
-          <ul className="mt-3 divide-y divide-line">
-            {results.slice(0, 12).map((r) => (
-              <li key={r.openLibraryWorkId}>
+          <ul className="stagger mt-3 divide-y divide-line">
+            {results.slice(0, 12).map((r, i) => (
+              <li key={r.openLibraryWorkId} style={{ ['--i' as string]: i }}>
                 <button
                   type="button"
                   disabled={link.isPending}
-                  onClick={() =>
+                  onClick={(e) => {
+                    const row = e.currentTarget
                     link.mutate(r.openLibraryWorkId, {
                       onSuccess: () => {
                         toast.show('Linked to Open Library')
                         onClose()
                       },
-                      onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+                      onError: (err) => {
+                        shakeElement(row)
+                        toast.show(errorMessage(err), { tone: 'error' })
+                      },
                     })
-                  }
+                  }}
+
                   className="tap flex w-full items-center gap-3 py-2.5 text-left disabled:opacity-60"
                 >
                   <div className="w-10 shrink-0">

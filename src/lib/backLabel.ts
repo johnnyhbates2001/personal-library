@@ -4,9 +4,9 @@ import { useLocation } from 'react-router-dom'
 /** What each screen is called on a back button ("‹ Library"). */
 export function screenName(pathname: string): string | null {
   if (pathname === '/') return 'Library'
-  if (pathname === '/up-next') return 'Up Next'
+  if (pathname === '/reading') return 'Reading'
   if (pathname === '/wishlist') return 'Wishlist'
-  if (pathname === '/settings') return 'You'
+  if (pathname === '/explore') return 'Explore'
   if (pathname === '/discover') return 'Discover'
   if (pathname === '/pick') return 'Pick'
   if (pathname === '/stats') return 'Year'

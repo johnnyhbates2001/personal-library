@@ -11,9 +11,12 @@ import { PageSpinner } from './components/ui'
 import { LoginScreen } from './screens/LoginScreen'
 import { LibraryScreen } from './screens/LibraryScreen'
 import { BookScreen } from './screens/BookScreen'
-import { UpNextScreen } from './screens/UpNextScreen'
+import { ReadingScreen } from './screens/ReadingScreen'
 import { WishlistScreen } from './screens/WishlistScreen'
-import { SettingsScreen } from './screens/SettingsScreen'
+import { ExploreScreen } from './screens/ExploreScreen'
+import { ProfileProvider } from './components/ProfileSheet'
+import { CelebrationHost } from './components/Celebrate'
+import { enableNavTransitions, isTabRoot, playLaunch } from './lib/motion'
 import { NotFoundScreen, RouteErrorScreen } from './screens/ErrorScreens'
 import { unlockAudio } from './lib/feedback'
 import { useRememberScreens } from './lib/backLabel'
@@ -41,8 +44,6 @@ const LentScreen = lazy(() => import('./screens/LentScreen'))
 const TagsScreen = lazy(() => import('./screens/TagsScreen'))
 const TagScreen = lazy(() => import('./screens/TagsScreen').then((m) => ({ default: m.TagScreen })))
 
-const TAB_PATHS = new Set(['/', '/up-next', '/wishlist', '/settings'])
-
 function SignedInLayout() {
   const { status } = useAuth()
   const location = useLocation()
@@ -51,15 +52,18 @@ function SignedInLayout() {
   if (status === 'signedOut') return <Navigate to="/login" replace state={{ from: location.pathname }} />
   return (
     <OfflineCache>
-      <ScrollRestoration />
-      {/* Translucent strip behind the status bar, so content scrolls under it as on iOS. */}
-      <div className="glass fixed inset-x-0 top-0 z-[45]" style={{ height: "var(--safe-top)" }} aria-hidden="true" />
-      <OfflineBanner />
-      <UpdatePrompt />
-      <Suspense fallback={<PageSpinner />}>
-        <Outlet />
-      </Suspense>
-      {TAB_PATHS.has(location.pathname) && <TabBar />}
+      <ProfileProvider>
+        <ScrollRestoration />
+        {/* Translucent strip behind the status bar, so content scrolls under it as on iOS. */}
+        <div className="glass fixed inset-x-0 top-0 z-[45]" style={{ height: 'var(--safe-top)' }} aria-hidden="true" />
+        <OfflineBanner />
+        <UpdatePrompt />
+        <Suspense fallback={<PageSpinner />}>
+          <Outlet />
+        </Suspense>
+        {isTabRoot(location.pathname) && <TabBar />}
+        <CelebrationHost />
+      </ProfileProvider>
     </OfflineCache>
   )
 }
@@ -107,9 +111,12 @@ const router = createBrowserRouter([
     errorElement: <RouteErrorScreen />,
     children: [
       { path: '/', element: <LibraryScreen /> },
-      { path: '/up-next', element: <UpNextScreen /> },
+      { path: '/reading', element: <ReadingScreen /> },
       { path: '/wishlist', element: <WishlistScreen /> },
-      { path: '/settings', element: <SettingsScreen /> },
+      { path: '/explore', element: <ExploreScreen /> },
+      // Old addresses, from bookmarks and the home screen.
+      { path: '/up-next', element: <Navigate to="/reading" replace /> },
+      { path: '/settings', element: <Navigate to="/explore" replace /> },
       { path: '/scan', element: <ScanScreen /> },
       { path: '/book/:editionId', element: <BookScreen /> },
       { path: '/add', element: <AddBookScreen /> },
@@ -135,6 +142,10 @@ const router = createBrowserRouter([
     ],
   },
 ])
+
+// Every move between screens animates (see lib/motion.ts).
+enableNavTransitions(router)
+playLaunch()
 
 export function App() {
   // Unlock Web Audio on the first tap anywhere, so the scan chime can play later.

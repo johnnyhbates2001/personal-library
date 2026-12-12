@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { BookDetail, Borrowing } from '../../shared/api'
 import { errorMessage } from '../api/client'
 import { useBorrowing, useLenders } from '../api/queries'
 import { useMe } from '../auth/AuthProvider'
 import { DUE_TONE, dueLabel, formatDate, localDay } from '../lib/format'
+import { shakeElement } from '../lib/motion'
 import { OwnerDot } from './BookGrid'
 import { Button, ConfirmSheet, Sheet, TextField } from './ui'
 import { HandoffIcon } from './icons'
@@ -20,6 +21,11 @@ export function BorrowingPanel({ book, owned }: { book: BookDetail; owned: boole
   const change = useBorrowing()
   const [editing, setEditing] = useState<Borrowing | 'new' | null>(null)
   const [deleting, setDeleting] = useState<Borrowing | null>(null)
+  const card = useRef<HTMLDivElement>(null)
+  const fail = (e: unknown) => {
+    shakeElement(card.current)
+    toast.show(errorMessage(e), { tone: 'error' })
+  }
   const open = book.borrowings.filter((b) => b.returnedAt === null)
   const mine = open.find((b) => b.userId === me.id)
   const theirs = open.filter((b) => b.userId !== me.id)
@@ -32,7 +38,7 @@ export function BorrowingPanel({ book, owned }: { book: BookDetail; owned: boole
   return (
     <section aria-label="Borrowed" className="mx-5 mt-5">
       {mine && (
-        <div className="rounded-[20px] bg-surface p-[18px]">
+        <div ref={card} className="anim-rise rounded-[20px] bg-surface p-[18px]">
           <div className="flex items-start gap-3">
             <span className="mt-0.5 text-accent">
               <HandoffIcon className="size-5" strokeWidth={1.6} />
@@ -62,7 +68,7 @@ export function BorrowingPanel({ book, owned }: { book: BookDetail; owned: boole
               onClick={() =>
                 change.mutate(
                   { kind: 'return', editionId, borrowingId: mine.id },
-                  { onSuccess: () => toast.show(`Given back to ${mine.lender}`), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) },
+                  { onSuccess: () => toast.show(`Given back to ${mine.lender}`), onError: fail },
                 )
               }
             >
@@ -76,7 +82,7 @@ export function BorrowingPanel({ book, owned }: { book: BookDetail; owned: boole
       )}
 
       {theirs.map((b) => (
-        <div key={b.id} className="mt-3 flex items-center gap-3 px-1">
+        <div key={b.id} className="anim-rise mt-3 flex items-center gap-3 px-1">
           <OwnerDot userId={b.userId} size="md" />
           <p className="text-[14px] text-ink-soft">
             {nameOf(b.userId)} borrowed this from {b.lender}
@@ -86,7 +92,7 @@ export function BorrowingPanel({ book, owned }: { book: BookDetail; owned: boole
       ))}
 
       {before && (
-        <p className="mb-2 px-1 text-[13px] text-ink-muted">
+        <p className="anim-rise mb-2 px-1 text-[13px] text-ink-muted">
           You borrowed this from {before.lender} · given back {formatDate(before.returnedAt!)}
         </p>
       )}
@@ -121,7 +127,7 @@ export function BorrowingPanel({ book, owned }: { book: BookDetail; owned: boole
                 setDeleting(null)
                 setEditing(null)
               },
-              onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+              onError: fail,
             },
           )
         }
@@ -140,10 +146,12 @@ export function BorrowSheet({ editionId, borrowing, onClose, onDelete, onDone }:
   const [note, setNote] = useState(borrowing?.note ?? '')
   const [today] = useState(() => localDay())
   const name = lender.trim()
+  const form = useRef<HTMLFormElement>(null)
 
   return (
     <Sheet open onClose={onClose} title={borrowing ? 'Borrowed' : 'Who did you borrow it from?'}>
       <form
+        ref={form}
         className="space-y-4 pt-1 pb-4"
         onSubmit={(e) => {
           e.preventDefault()
@@ -155,7 +163,11 @@ export function BorrowSheet({ editionId, borrowing, onClose, onDelete, onDone }:
               onClose()
               onDone?.()
             },
-            onError: (err) => toast.show(errorMessage(err), { tone: 'error' }),
+            onError: (err) => {
+              shakeElement(form.current)
+              toast.show(errorMessage(err), { tone: 'error' })
+            },
+
           })
         }}
       >

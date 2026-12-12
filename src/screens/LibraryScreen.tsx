@@ -1,15 +1,20 @@
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { MAX_RATING, NO_LOCATION, type LibraryBook, type LibrarySort, type OwnerFilter, type StatusFilter } from '../../shared/api'
-import { useLibrary, useLoans, useLocations, useNewReleaseCount, useSuggestions, useTags, type LibraryFilters } from '../api/queries'
+import { useLibrary, useLoans, useLocations, useTags, type LibraryFilters } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookGrid, BookTile, GridSkeleton } from '../components/BookGrid'
 import { Shelf, type ShelfGroup } from '../components/Shelf'
 import { RoomsView } from '../components/RoomsView'
 import { BulkBar } from '../components/BulkEdit'
-import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Sheet, Spinner } from '../components/ui'
-import { CheckIcon, ChevronDownIcon, CloseIcon, GridIcon, HouseIcon, PinIcon, PlusIcon, RosetteIcon, ScanIcon, SearchIcon, ShelfIcon, SparkleIcon, TagIcon } from '../components/icons'
+import { Button, Chip, EmptyState, ErrorNotice, IconButton, PageHeader, Segmented, Sheet, Spinner, usePresence } from '../components/ui'
+import { CheckIcon, ChevronDownIcon, CloseIcon, GridIcon, PinIcon, PlusIcon, RosetteIcon, ScanIcon, SearchIcon, ShelfIcon, TagIcon } from '../components/icons'
+import { CollectionsList } from './TagsScreen'
+import { useLongLoans } from '../lib/badges'
+import { DUR, withTransition } from '../lib/motion'
+import { useFlipOnChange } from '../lib/useFlip'
 
 const SORT_LABEL: Record<LibrarySort, string> = {
   author: 'Author',
@@ -27,25 +32,27 @@ function sortNote(sort: LibrarySort, book: LibraryBook): string | null {
   return null
 }
 
-type LibraryView = 'grid' | 'shelf' | 'rooms'
+/** Books: covers in a grid, or spines on a shelf. Rooms: where they stand at home. Collections: your tags. */
+type Section = 'books' | 'rooms' | 'collections'
+type Look = 'grid' | 'shelf'
 const VIEW_KEY = 'folio-library-view'
+const SECTION_KEY = 'folio-library-section'
 
-/** Covers, spines, or the rooms at home: remembered on this phone. The shelf comes first. */
-function useLibraryView(): [LibraryView, (view: LibraryView) => void] {
-  const [view, setView] = useState<LibraryView>(() => {
+/** A choice remembered on this phone. */
+function useRemembered<T extends string>(key: string, read: (saved: string | null) => T): [T, (value: T) => void] {
+  const [value, setValue] = useState<T>(() => {
     try {
-      const saved = localStorage.getItem(VIEW_KEY)
-      return saved === 'grid' || saved === 'rooms' ? saved : 'shelf'
+      return read(localStorage.getItem(key))
     } catch {
-      return 'shelf'
+      return read(null)
     }
   })
   return [
-    view,
+    value,
     (next) => {
-      setView(next)
+      setValue(next)
       try {
-        localStorage.setItem(VIEW_KEY, next)
+        localStorage.setItem(key, next)
       } catch {
         // Private browsing: just don't remember it.
       }
@@ -76,11 +83,14 @@ export function LibraryScreen() {
   const [tagOpen, setTagOpen] = useState(false)
   const places = useLocations()
   const tags = useTags()
-  const newReleases = useNewReleaseCount().data?.count ?? 0
-  // Books a housemate suggested: they wait at the top of Discover.
-  const suggested = useSuggestions().data?.received.length ?? 0
-  const [view, setView] = useLibraryView()
+  const [section, setSection] = useRemembered<Section>(SECTION_KEY, (saved) => (saved === 'rooms' || saved === 'collections' ? saved : 'books'))
+  // Covers or spines: an older choice of "rooms" here now opens the Rooms section instead.
+  const [look, setLook] = useRemembered<Look>(VIEW_KEY, (saved) => (saved === 'grid' ? 'grid' : 'shelf'))
   const loans = useLoans()
+  const longLoans = useLongLoans().length
+  const results = useRef<HTMLDivElement>(null)
+  // Covers rise in turn the first time the shelf appears; after that, filters and searches glide them.
+  const [risen, setRisen] = useState(false)
   // Selecting books for a bulk edit (null when not selecting).
   const [selected, setSelected] = useState<string[] | null>(null)
   const toggle = (editionId: string) => setSelected((s) => (s === null ? s : s.includes(editionId) ? s.filter((id) => id !== editionId) : [...s, editionId]))
@@ -130,10 +140,44 @@ export function LibraryScreen() {
 
   // The rooms view places every matching book, so it needs the whole list, not a page.
   useEffect(() => {
-    if (view === 'rooms' && query.hasNextPage && !query.isFetchingNextPage && !query.isError) void query.fetchNextPage()
-  }, [view, query])
+    if (section === 'rooms' && query.hasNextPage && !query.isFetchingNextPage && !query.isError) void query.fetchNextPage()
+  }, [section, query])
+
+  useEffect(() => {
+    if (!books.length || risen) return
+    const t = setTimeout(() => setRisen(true), 1200)
+    return () => clearTimeout(t)
+  }, [books.length, risen])
+  useFlipOnChange(results, `${section}:${look}:${selected !== null}:${books.map((b) => b.editionId).join(',')}`)
+  const bulk = usePresence(selected !== null)
+
+  /** Covers ⇄ spines: each book on screen turns into its other self, in place. */
+  const changeLook = (next: Look) => {
+    if (next === look) return
+    const visible = (root: HTMLElement | null) => {
+      const named: HTMLElement[] = []
+      root?.querySelectorAll<HTMLElement>('[data-flip]').forEach((el) => {
+        if (named.length >= 60) return
+        const r = el.getBoundingClientRect()
+        if (r.bottom < 0 || r.top > window.innerHeight) return
+        const cover = el.querySelector<HTMLElement>('[data-cover]')
+        if (!cover) return
+        cover.style.viewTransitionName = `lb-${el.dataset.flip!.replace(/[^a-zA-Z0-9_-]/g, '')}`
+        named.push(cover)
+      })
+      return named
+    }
+    let named = visible(results.current)
+    withTransition('morph', () => {
+      named.forEach((el) => (el.style.viewTransitionName = ''))
+      flushSync(() => setLook(next))
+      named = visible(results.current)
+      setTimeout(() => named.forEach((el) => (el.style.viewTransitionName = '')), DUR.long + 200)
+    })
+  }
 
   const count = query.isPending ? '' : total === 1 ? '1 book' : `${total.toLocaleString()} books`
+  const lentCount = loans.data?.active.length ?? 0
   const showOwners = others.length > 0 && filters.owner === 'all'
   const groups: ShelfGroup[] =
     filters.sort === 'series' ? groupBy(books, (b) => b.series ?? 'Not in a series') : [{ label: null, books }]
@@ -145,29 +189,34 @@ export function LibraryScreen() {
         title="Library"
         eyebrow={eyebrow}
         actions={
-          <>
-            <IconButton
-              raised
-              label={
-                suggested
-                  ? `Discover books: ${suggested === 1 ? 'a book' : `${suggested} books`} suggested for you`
-                  : newReleases
-                    ? `Discover books: ${newReleases === 1 ? 'a new release' : `${newReleases} new releases`} by authors you like`
-                    : 'Discover books'
-              }
-              onClick={() => navigate('/discover')}
-              className="relative"
-            >
-              <SparkleIcon strokeWidth={1.6} />
-              {(newReleases > 0 || suggested > 0) && <span className="anim-pulse absolute top-[9px] right-[9px] size-2 rounded-full bg-accent" aria-hidden="true" />}
-            </IconButton>
-            <IconButton raised label="Add a book" onClick={() => navigate('/add')}>
-              <PlusIcon strokeWidth={1.6} />
-            </IconButton>
-          </>
+          <IconButton raised label="Add a book" onClick={() => navigate('/add')}>
+            <PlusIcon strokeWidth={1.6} />
+          </IconButton>
         }
       />
 
+      <div className="px-5 pb-1">
+        <Segmented<Section>
+          label="Library view"
+          value={section}
+          onChange={(next) => {
+            setSelected(null)
+            setSection(next)
+          }}
+          options={[
+            { value: 'books', label: 'Books' },
+            { value: 'rooms', label: 'Rooms' },
+            { value: 'collections', label: 'Collections' },
+          ]}
+        />
+      </div>
+
+      {section === 'collections' ? (
+        <div key="collections" className="anim-content pt-3">
+          <CollectionsList />
+        </div>
+      ) : (
+      <div key="books" className="anim-content">
       <div className="glass sticky top-[var(--safe-top)] z-20 space-y-3 px-5 pt-3 pb-2">
         <div className="relative">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-ink-muted" strokeWidth={1.8} />
@@ -213,9 +262,12 @@ export function LibraryScreen() {
               {label}
             </Chip>
           ))}
-          {(filters.owner === 'lent' || !!loans.data?.active.length) && (
+          {(filters.owner === 'lent' || lentCount > 0) && (
             <Chip active={filters.owner === 'lent'} onClick={() => setParam('owner', filters.owner === 'lent' ? 'all' : 'lent', 'all')}>
-              Lent out{loans.data?.active.length ? ` · ${loans.data.active.length}` : ''}
+              <span className="flex items-center gap-1.5">
+                {longLoans > 0 && <span className="anim-badge size-2 rounded-full bg-accent" aria-label={`${longLoans} out a long while`} />}
+                Lent out{lentCount ? ` · ${lentCount}` : ''}
+              </span>
             </Chip>
           )}
           <Chip active={filters.special} onClick={() => setParam('special', filters.special ? '' : '1', '')}>
@@ -259,29 +311,35 @@ export function LibraryScreen() {
             {selected === null ? 'Select' : 'Done'}
           </button>
         )}
-        <div role="group" aria-label="Show books as" className={`flex shrink-0 rounded-xl bg-surface p-[3px] ${selected !== null ? 'hidden' : ''}`}>
-          {(
-            [
-              ['grid', 'Covers', <GridIcon key="g" />],
-              ['shelf', 'Shelf', <ShelfIcon key="s" />],
-              ['rooms', 'Rooms', <HouseIcon key="r" />],
-            ] as const
-          ).map(([value, label, icon]) => (
-            <button
-              key={value}
-              type="button"
-              aria-label={label}
-              aria-pressed={view === value}
-              onClick={() => setView(value)}
-              className={`flex h-[34px] w-10 items-center justify-center rounded-[9px] transition-colors [&_svg]:size-[18px] ${view === value ? 'bg-thumb text-ink' : 'text-ink-faint'}`}
-            >
-              {icon}
-            </button>
-          ))}
-        </div>
+        {section === 'books' && selected === null && (
+          <div role="group" aria-label="Show books as" className="relative flex shrink-0 rounded-xl bg-surface p-[3px]">
+            <span
+              aria-hidden="true"
+              className="absolute top-[3px] left-[3px] h-[34px] w-10 rounded-[9px] bg-thumb transition-transform duration-[420ms] ease-[var(--ease-land)]"
+              style={{ transform: `translateX(${look === 'grid' ? 0 : 40}px)` }}
+            />
+            {(
+              [
+                ['grid', 'Covers', <GridIcon key="g" />],
+                ['shelf', 'Spines on a shelf', <ShelfIcon key="s" />],
+              ] as const
+            ).map(([value, label, icon]) => (
+              <button
+                key={value}
+                type="button"
+                aria-label={label}
+                aria-pressed={look === value}
+                onClick={() => changeLook(value)}
+                className={`relative flex h-[34px] w-10 items-center justify-center rounded-[9px] transition-colors duration-[var(--dur-short)] [&_svg]:size-[18px] ${look === value ? 'text-ink' : 'text-ink-faint'}`}
+              >
+                {icon}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      <div className="pt-2">
+      <div ref={results} className="pt-2">
         {query.isPending ? (
           <GridSkeleton />
         ) : query.isError && books.length === 0 ? (
@@ -296,19 +354,19 @@ export function LibraryScreen() {
           // Selecting: covers you tap to tick, in the library's order.
           <BookGrid>
             {books.map((book) => (
-              <BookTile key={book.editionId} book={book} showOwners={showOwners} note={sortNote(filters.sort, book)} selected={selected.includes(book.editionId)} onToggle={toggle} />
+              <BookTile key={book.editionId} book={book} showOwners={showOwners} note={sortNote(filters.sort, book)} selected={selected.includes(book.editionId)} onToggle={toggle} rise={false} />
             ))}
           </BookGrid>
-        ) : filters.sort === 'series' && view === 'grid' ? (
-          <SeriesGroups books={books} showOwners={showOwners} />
-        ) : view === 'rooms' ? (
+        ) : section === 'rooms' ? (
           <RoomsView books={books} filtered={filtered} />
-        ) : view === 'shelf' ? (
-          <Shelf groups={groups} />
+        ) : filters.sort === 'series' && look === 'grid' ? (
+          <SeriesGroups books={books} showOwners={showOwners} />
+        ) : look === 'shelf' ? (
+          <Shelf groups={groups} stagger={!risen} />
         ) : (
           <BookGrid>
             {books.map((book, i) => (
-              <BookTile key={book.editionId} book={book} showOwners={showOwners} note={sortNote(filters.sort, book)} delay={i < 30 ? i * 35 : 0} />
+              <BookTile key={book.editionId} book={book} showOwners={showOwners} note={sortNote(filters.sort, book)} delay={!risen && i < 30 ? i * 35 : 0} rise={!risen} />
             ))}
           </BookGrid>
         )}
@@ -316,11 +374,14 @@ export function LibraryScreen() {
           {query.isFetchingNextPage && <Spinner />}
         </div>
       </div>
+      </div>
+      )}
 
-      {selected !== null && (
+      {bulk.shown && (
         <BulkBar
-          editionIds={selected}
+          editionIds={selected ?? []}
           loaded={books.length}
+          leaving={bulk.leaving}
           onSelectAll={() => setSelected(books.map((b) => b.editionId))}
           onDone={() => setSelected(null)}
         />
@@ -370,9 +431,16 @@ export function LibraryScreen() {
             </li>
           ))}
         </ul>
-        <Link to="/tags" className="flex min-h-13 items-center justify-center pb-3 text-[15px] font-semibold text-accent">
+        <button
+          type="button"
+          onClick={() => {
+            setTagOpen(false)
+            setSection('collections')
+          }}
+          className="flex min-h-13 w-full items-center justify-center pb-3 text-[15px] font-semibold text-accent"
+        >
           Browse collections
-        </Link>
+        </button>
       </Sheet>
 
       <Sheet open={sortOpen} onClose={() => setSortOpen(false)} title="Sort by">

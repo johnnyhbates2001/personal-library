@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import type { CountriesResponse, CountryBasis, CountryBooks, CountryToRead, CountryToReadBook } from '../../shared/api'
 import { useCountries } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
-import { EmptyState, ErrorNotice, NavBar, PageSpinner, Segmented } from '../components/ui'
+import { Collapse, EmptyState, ErrorNotice, NavBar, PageSpinner, Segmented, usePresence } from '../components/ui'
 import { ChevronDownIcon, GlobeIcon } from '../components/icons'
 import { MapLegend, WorldMap } from '../components/WorldMap'
 import { fillFor } from '../lib/mapScale'
+import { countTo, DUR, reducedMotion } from '../lib/motion'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 
@@ -23,6 +24,9 @@ export function WorldScreen() {
   const [scope, setScope] = useState('me')
   const [basis, setBasis] = useState<CountryBasis>('authors')
   const countries = useCountries(scope, basis)
+  // While another map loads, the old one stays (dimmed); the new one fades up in its place when it lands.
+  const [shown, setShown] = useState({ scope, basis })
+  if (countries.data && !countries.isPlaceholderData && (shown.scope !== scope || shown.basis !== basis)) setShown({ scope, basis })
 
   const scopes = [
     { value: 'me', label: others.length ? 'I’ve read' : 'Read' },
@@ -32,10 +36,7 @@ export function WorldScreen() {
 
   return (
     <main className="pb-16">
-      <NavBar />
-      <header className="px-5 pb-1">
-        <h1 className="page-title">Around the world</h1>
-      </header>
+      <NavBar title="Around the world" />
       <div className="space-y-2 px-5 pt-2">
         <Segmented label="Whose books" value={scope} onChange={setScope} options={scopes} />
         <Segmented<CountryBasis>
@@ -49,11 +50,11 @@ export function WorldScreen() {
         />
       </div>
       {countries.isPending ? (
-        <PageSpinner />
+        <PageSpinner variant="cards" rows={2} />
       ) : countries.isError && !countries.data ? (
         <ErrorNotice message={errorMessage(countries.error)} onRetry={() => void countries.refetch()} />
       ) : (
-        <WorldView key={`${scope}-${basis}`} data={countries.data!} scope={scope} loading={countries.isPlaceholderData} />
+        <WorldView key={`${shown.scope}-${shown.basis}`} data={countries.data!} scope={shown.scope} loading={countries.isPlaceholderData} />
       )}
     </main>
   )
@@ -90,9 +91,11 @@ function WorldView({ data, scope, loading }: { data: CountriesResponse; scope: s
   const max = Math.max(1, ...mapped.map((c) => c.count))
 
   return (
-    <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
+    <div className={`anim-content transition-opacity duration-[var(--dur-short)] ${loading ? 'opacity-60' : ''}`}>
       <section className="px-5 pt-5">
-        <p className="font-display text-[44px] leading-none tabular-nums">{data.countries.length}</p>
+        <p className="font-display text-[44px] leading-none tabular-nums">
+          <CountUp value={data.countries.length} />
+        </p>
         <p className="mt-1.5 text-[15px] text-ink-muted">
           {data.countries.length === 1 ? 'country' : 'countries'} {settings ? 'where' : 'in'} the {plural(data.total, 'book')} {who}
           {settings ? ' are set' : ''}
@@ -124,10 +127,11 @@ function WorldView({ data, scope, loading }: { data: CountriesResponse; scope: s
       {data.countries.length > 0 && (
         <section className="mt-8 px-5">
           <h2 className="font-display text-[22px]">By country</h2>
-          <ol ref={listRef} className="mt-2">
-            {data.countries.map((c) => (
+          <ol ref={listRef} className="stagger mt-2">
+            {data.countries.map((c, i) => (
               <CountryRow
                 key={c.code}
+                i={i}
                 country={c}
                 toRead={toRead.get(c.code) ?? null}
                 max={max}
@@ -145,9 +149,9 @@ function WorldView({ data, scope, loading }: { data: CountriesResponse; scope: s
           <p className="mt-1 text-[14px] text-ink-muted">
             {settings ? 'Stories set in countries you haven’t read about yet' : 'Authors from countries you haven’t read yet'}, from your shelf{settings ? ' and wishlist' : ', wishlist and Discover'}.
           </p>
-          <ol className="mt-2">
-            {somewhereNew.map((c) => (
-              <NewCountryRow key={c.code} country={c} open={selected === c.code} onToggle={() => setSelected(selected === c.code ? null : c.code)} />
+          <ol className="stagger mt-2">
+            {somewhereNew.map((c, i) => (
+              <NewCountryRow key={c.code} i={i} country={c} open={selected === c.code} onToggle={() => setSelected(selected === c.code ? null : c.code)} />
             ))}
           </ol>
         </section>
@@ -170,52 +174,61 @@ function WorldView({ data, scope, loading }: { data: CountriesResponse; scope: s
   )
 }
 
-function CountryRow({ country, toRead, max, open, onToggle }: { country: CountryBooks; toRead: CountryToRead | null; max: number; open: boolean; onToggle: () => void }) {
+function CountryRow({ country, toRead, max, open, onToggle, i }: { country: CountryBooks; toRead: CountryToRead | null; max: number; open: boolean; onToggle: () => void; i: number }) {
   const n = country.books.length
+  // Covers are only put in while the row is open (or closing), so a long list doesn't fetch them all.
+  const { shown } = usePresence(open, DUR.base)
+  const panel = `country-${country.code}`
   return (
-    <li data-code={country.code} className="border-b border-line last:border-0">
-      <button type="button" onClick={onToggle} aria-expanded={open} className="tap flex min-h-13 w-full items-center gap-3 py-2.5 text-left">
+    <li data-code={country.code} className="border-b border-line last:border-0" style={{ ['--i' as string]: i }}>
+      <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={panel} className="tap flex min-h-13 w-full items-center gap-3 py-2.5 text-left">
         <span className="size-3 shrink-0 rounded-[3px]" style={{ background: fillFor(n) }} aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[16px] font-medium">{country.name}</span>
           <span className="mt-1 block h-1 overflow-hidden rounded-full bg-sunken" aria-hidden="true">
-            <span className="block h-full rounded-full bg-accent" style={{ width: `${(n / max) * 100}%` }} />
+            <span className="anim-grow-x block h-full rounded-full bg-accent" style={{ width: `${(n / max) * 100}%`, animationDelay: `${120 + Math.min(i, 10) * 35}ms` }} />
           </span>
         </span>
         <span className="min-w-14 shrink-0 text-right text-[15px] whitespace-nowrap text-ink-muted tabular-nums">{plural(n, 'book')}</span>
-        <ChevronDownIcon className={`size-4.5 shrink-0 text-ink-faint transition-transform ${open ? 'rotate-180' : ''}`} />
+        <ChevronDownIcon className={`size-4.5 shrink-0 text-ink-faint transition-transform duration-[var(--dur-base)] ease-[var(--ease-nav)] ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && (
-        <div className="pb-4">
-          <CoverStrip
-            books={country.books.map((b) => ({ key: b.editionId, to: `/book/${b.editionId}`, title: b.title, authors: b.authors, coverUrl: b.coverUrl, note: b.place && b.place !== country.name ? b.place : null }))}
-          />
-          {toRead && toRead.books.length > 0 && (
-            <>
-              <h3 className="eyebrow mt-3">To read from here</h3>
-              <CoverStrip books={toRead.books.map(toReadTile)} />
-            </>
-          )}
-        </div>
-      )}
+      <Collapse open={open} id={panel}>
+        {shown && (
+          <div className="pb-4">
+            <CoverStrip
+              books={country.books.map((b) => ({ key: b.editionId, to: `/book/${b.editionId}`, title: b.title, authors: b.authors, coverUrl: b.coverUrl, note: b.place && b.place !== country.name ? b.place : null }))}
+            />
+            {toRead && toRead.books.length > 0 && (
+              <>
+                <h3 className="eyebrow mt-3">To read from here</h3>
+                <CoverStrip books={toRead.books.map(toReadTile)} />
+              </>
+            )}
+          </div>
+        )}
+      </Collapse>
     </li>
   )
 }
 
-function NewCountryRow({ country, open, onToggle }: { country: CountryToRead; open: boolean; onToggle: () => void }) {
+function NewCountryRow({ country, open, onToggle, i }: { country: CountryToRead; open: boolean; onToggle: () => void; i: number }) {
+  const { shown } = usePresence(open, DUR.base)
+  const panel = `new-country-${country.code}`
   return (
-    <li data-code={country.code} className="border-b border-line last:border-0">
-      <button type="button" onClick={onToggle} aria-expanded={open} className="tap flex min-h-13 w-full items-center gap-3 py-2.5 text-left">
+    <li data-code={country.code} className="border-b border-line last:border-0" style={{ ['--i' as string]: i }}>
+      <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={panel} className="tap flex min-h-13 w-full items-center gap-3 py-2.5 text-left">
         <span className="size-3 shrink-0 rounded-[3px] border border-dashed border-ink-faint" aria-hidden="true" />
         <span className="min-w-0 flex-1 truncate text-[16px] font-medium">{country.name}</span>
         <span className="shrink-0 text-right text-[14px] text-ink-muted">{plural(country.books.length, 'book')} to try</span>
-        <ChevronDownIcon className={`size-4.5 shrink-0 text-ink-faint transition-transform ${open ? 'rotate-180' : ''}`} />
+        <ChevronDownIcon className={`size-4.5 shrink-0 text-ink-faint transition-transform duration-[var(--dur-base)] ease-[var(--ease-nav)] ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && (
-        <div className="pb-4">
-          <CoverStrip books={country.books.map(toReadTile)} />
-        </div>
-      )}
+      <Collapse open={open} id={panel}>
+        {shown && (
+          <div className="pb-4">
+            <CoverStrip books={country.books.map(toReadTile)} />
+          </div>
+        )}
+      </Collapse>
     </li>
   )
 }
@@ -233,9 +246,9 @@ const toReadTile = (b: CountryToReadBook) => ({
 
 function CoverStrip({ books }: { books: { key: string; to: string; title: string; authors: string | null; coverUrl: string | null; note: string | null }[] }) {
   return (
-    <ul className="scroll-x -mx-5 mt-2 flex gap-3 px-5">
-      {books.map((b) => (
-        <li key={b.key} className="w-[76px] shrink-0">
+    <ul className="stagger scroll-x -mx-5 mt-2 flex gap-3 px-5">
+      {books.map((b, i) => (
+        <li key={b.key} className="w-[76px] shrink-0" style={{ ['--i' as string]: i }}>
           <Link to={b.to} className="tap block">
             <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
             <p className="mt-1.5 line-clamp-2 text-[12px] leading-tight">{b.title}</p>
@@ -245,6 +258,18 @@ function CoverStrip({ books }: { books: { key: string; to: string; title: string
       ))}
     </ul>
   )
+}
+
+/** A number that counts up from 0 when it first shows. */
+function CountUp({ value }: { value: number }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (!reducedMotion()) el.textContent = '0'
+    return countTo(el, 0, value)
+  }, [value])
+  return <span ref={ref}>{value.toLocaleString()}</span>
 }
 
 export default WorldScreen

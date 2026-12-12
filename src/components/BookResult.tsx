@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import type { LookupResponse, OwnerChoice } from '../../shared/api'
 import { useAddToLibrary, useAddToWishlist, useBorrowing, useLenders, useMoveToLibrary, useSetStatus } from '../api/queries'
 import { ApiError, errorMessage } from '../api/client'
@@ -7,6 +7,7 @@ import { BookCover } from './BookCover'
 import { OwnerPicker } from './OwnerPicker'
 import { Button, TextField } from './ui'
 import { editionLine, formatIsbn, localDay } from '../lib/format'
+import { flyToTab, popElement, shakeElement } from '../lib/motion'
 
 export type ResultOutcome = { kind: 'library' | 'wishlist' | 'view'; editionId: string; title: string }
 
@@ -45,8 +46,25 @@ export function BookResult({
   const lenders = useLenders(borrowing)
   const busy = addToLibrary.isPending || addToWishlist.isPending || moveToLibrary.isPending || markRead.isPending || borrow.isPending
 
-  const fail = (e: unknown) => setError(errorMessage(e))
-  const done = (kind: ResultOutcome['kind']) => onDone({ kind, editionId: edition.id, title: edition.title })
+  const coverRef = useRef<HTMLDivElement>(null)
+  const actionsRef = useRef<HTMLDivElement>(null)
+  const fail = (e: unknown) => {
+    setError(errorMessage(e))
+    shakeElement(actionsRef.current)
+  }
+  /**
+   * Finished: a book that went somewhere flies to its tab (the tab hops later if the tab bar
+   * isn't on screen, as in the scanner) and the button that did it gives a little pop.
+   */
+  const done = (kind: ResultOutcome['kind'], button?: Element | null) => {
+    if (kind !== 'view') {
+      popElement(button)
+      flyToTab(coverRef.current?.querySelector('[data-cover]'), kind)
+    }
+    onDone({ kind, editionId: edition.id, title: edition.title })
+  }
+  // The pressed button, kept for the pop once the request comes back.
+  const pressed = (e: MouseEvent<HTMLElement>) => e.currentTarget
 
   const owned = presence.copies.length > 0
   const iOwnIt = presence.copies.some((c) => c.ownerUserId === me.id || c.ownerUserId === null)
@@ -79,15 +97,21 @@ export function BookResult({
       className={primary ? 'w-full' : 'flex-1 !px-3 !text-[14px] whitespace-nowrap'}
       disabled={busy}
       busy={addToLibrary.isPending}
-      onClick={() =>
+      onClick={(e) => {
+        const button = pressed(e)
         addToLibrary.mutate(
           { editionId: edition.id, owner, location },
           {
-            onSuccess: () => done('library'),
-            onError: (e) => (e instanceof ApiError && e.code === 'already_owned' ? setError('Someone just added this book.') : fail(e)),
+            onSuccess: () => done('library', button),
+            onError: (err) => {
+              if (err instanceof ApiError && err.code === 'already_owned') {
+                setError('Someone just added this book.')
+                shakeElement(actionsRef.current)
+              } else fail(err)
+            },
           },
         )
-      }
+      }}
     >
       Add to library
     </Button>
@@ -100,7 +124,10 @@ export function BookResult({
       className={primary ? 'w-full' : 'flex-1 !px-3 !text-[14px] whitespace-nowrap'}
       disabled={busy}
       busy={addToWishlist.isPending}
-      onClick={() => addToWishlist.mutate(edition.id, { onSuccess: () => done('wishlist'), onError: fail })}
+      onClick={(e) => {
+        const button = pressed(e)
+        addToWishlist.mutate(edition.id, { onSuccess: () => done('wishlist', button), onError: fail })
+      }}
     >
       Add to wishlist
     </Button>
@@ -109,7 +136,7 @@ export function BookResult({
   return (
     <div className="pb-2">
       <div className="flex gap-3.5">
-        <div className="w-[70px] shrink-0">
+        <div ref={coverRef} className="w-[70px] shrink-0">
           <BookCover title={edition.title} authors={edition.authors} coverUrl={edition.coverUrl} eager />
         </div>
         <div className="min-w-0 flex-1">
@@ -128,7 +155,7 @@ export function BookResult({
         </p>
       )}
 
-      <div className="mt-4 space-y-2">
+      <div ref={actionsRef} className="mt-4 space-y-2">
         {owned ? (
           <>
             <Button size="lg" className="w-full" onClick={() => done('view')}>
@@ -140,9 +167,10 @@ export function BookResult({
                 size="md"
                 className="w-full"
                 busy={addToLibrary.isPending}
-                onClick={() =>
-                  addToLibrary.mutate({ editionId: edition.id, owner: 'me', allowAnotherCopy: true, location }, { onSuccess: () => done('library'), onError: fail })
-                }
+                onClick={(e) => {
+                  const button = pressed(e)
+                  addToLibrary.mutate({ editionId: edition.id, owner: 'me', allowAnotherCopy: true, location }, { onSuccess: () => done('library', button), onError: fail })
+                }}
               >
                 I have my own copy
               </Button>
@@ -157,14 +185,17 @@ export function BookResult({
               size="lg"
               className="w-full"
               busy={moveToLibrary.isPending}
-              onClick={() => moveToLibrary.mutate({ itemId: presence.myWishlistItemId!, owner, location }, { onSuccess: () => done('library'), onError: fail })}
+              onClick={(e) => {
+                const button = pressed(e)
+                moveToLibrary.mutate({ itemId: presence.myWishlistItemId!, owner, location }, { onSuccess: () => done('library', button), onError: fail })
+              }}
             >
               Move to library
             </Button>
           </>
         ) : borrowing ? (
           <form
-            className="space-y-3"
+            className="anim-fade space-y-3"
             onSubmit={(e) => {
               e.preventDefault()
               if (!lender.trim()) return
@@ -228,7 +259,7 @@ export function BookResult({
           </button>
         )}
         {error && (
-          <p className="pt-1 text-center text-[15px] text-danger" role="alert">
+          <p className="anim-fade pt-1 text-center text-[15px] text-danger" role="alert">
             {error}
           </p>
         )}

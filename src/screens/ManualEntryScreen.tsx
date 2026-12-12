@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { LookupResponse } from '../../shared/api'
 import { parseIsbn } from '../../shared/isbn'
@@ -6,8 +6,9 @@ import { createManualBook } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { BookResult } from '../components/BookResult'
 import { BookCover } from '../components/BookCover'
-import { Button, Sheet } from '../components/ui'
+import { Button, NavBar, Sheet } from '../components/ui'
 import { useResultHandler } from '../lib/useResultHandler'
+import { markBack, shakeElement } from '../lib/motion'
 
 /** For books no database knows: only the title is required. */
 export default function ManualEntryScreen() {
@@ -17,7 +18,10 @@ export default function ManualEntryScreen() {
   const [form, setForm] = useState({ title: '', authors: '', isbn: params.get('isbn') ?? '', publisher: '', publishedDate: '', pageCount: '', description: '' })
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [shake, setShake] = useState(0)
+  const titleRef = useRef<HTMLInputElement>(null)
+  const isbnRef = useRef<HTMLInputElement>(null)
+  const pagesRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
   const navigate = useNavigate()
   const [result, setResult] = useState<LookupResponse | null>(null)
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value }))
@@ -25,11 +29,17 @@ export default function ManualEntryScreen() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!form.title.trim()) {
-      setShake((n) => n + 1)
+      shakeElement(titleRef.current)
       return setError(TITLE_MISSING)
     }
-    if (form.isbn.trim() && !parseIsbn(form.isbn).ok) return setError('That ISBN doesn’t look right. Check it, or leave it blank.')
-    if (form.pageCount.trim() && !/^\d+$/.test(form.pageCount.trim())) return setError('Pages should be a number.')
+    if (form.isbn.trim() && !parseIsbn(form.isbn).ok) {
+      shakeElement(isbnRef.current)
+      return setError('That ISBN doesn’t look right. Check it, or leave it blank.')
+    }
+    if (form.pageCount.trim() && !/^\d+$/.test(form.pageCount.trim())) {
+      shakeElement(pagesRef.current)
+      return setError('Pages should be a number.')
+    }
     setError(null)
     setBusy(true)
     try {
@@ -47,6 +57,7 @@ export default function ManualEntryScreen() {
       )
     } catch (err) {
       setError(errorMessage(err))
+      shakeElement(formRef.current)
     } finally {
       setBusy(false)
     }
@@ -57,22 +68,24 @@ export default function ManualEntryScreen() {
 
   return (
     <main className="pb-36">
-      <div className="px-3" style={{ paddingTop: 'max(var(--safe-top), 0.75rem)' }}>
-        <button type="button" onClick={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/add'))} className="tap flex h-11 items-center rounded-full bg-raised px-3.5 text-[15px]">
-          Cancel
-        </button>
-      </div>
-      <div className="flex items-center gap-4 px-5 pt-4">
+      <NavBar
+        title="Enter details by hand"
+        back="Cancel"
+        onBack={() => {
+          markBack()
+          if (window.history.state?.idx > 0) navigate(-1)
+          else navigate('/add')
+        }}
+      />
+      {/* The cover Folio will make, drawn live from what's typed. */}
+      <div className="flex items-center gap-4 px-5 pt-2">
         <div className="w-[74px] shrink-0" aria-hidden="true">
           <BookCover title={form.title.trim() || 'Your title'} authors={form.authors.trim() || null} coverUrl={null} />
         </div>
-        <div className="min-w-0">
-          <h1 className="font-display text-[30px] leading-[1.05] font-[350]">Enter details by hand</h1>
-          <p className="mt-1.5 text-[13px] leading-[1.45] text-ink-muted">No cover? Folio makes one from the title. You can add a real one later.</p>
-        </div>
+        <p className="min-w-0 text-[13px] leading-[1.45] text-ink-muted">No cover? Folio makes one from the title. You can add a real one later.</p>
       </div>
 
-      <form id="manual" onSubmit={submit} className="px-5 pt-1.5" noValidate>
+      <form ref={formRef} id="manual" onSubmit={submit} className="px-5 pt-1.5" noValidate>
         <Field
           label={
             <>
@@ -81,7 +94,7 @@ export default function ManualEntryScreen() {
           }
         >
           <input
-            key={shake}
+            ref={titleRef}
             value={form.title}
             onChange={(e) => {
               set('title')(e)
@@ -90,11 +103,11 @@ export default function ManualEntryScreen() {
             autoCapitalize="words"
             aria-invalid={titleMissing}
             aria-describedby={titleMissing ? 'title-error' : undefined}
-            className={`${INPUT} ${shake ? 'anim-shake' : ''}`}
+            className={INPUT}
           />
         </Field>
         {titleMissing && (
-          <p id="title-error" role="alert" className="mx-1 mt-1.5 text-[13px] text-danger">
+          <p id="title-error" role="alert" className="anim-fade mx-1 mt-1.5 text-[13px] text-danger">
             {TITLE_MISSING}
           </p>
         )}
@@ -108,7 +121,7 @@ export default function ManualEntryScreen() {
             </>
           }
         >
-          <input value={form.isbn} onChange={set('isbn')} inputMode="numeric" className={`${INPUT} tabular-nums`} />
+          <input ref={isbnRef} value={form.isbn} onChange={set('isbn')} inputMode="numeric" className={`${INPUT} tabular-nums`} />
         </Field>
         <div className="grid grid-cols-2 gap-2.5">
           <Field label="Publisher">
@@ -119,21 +132,22 @@ export default function ManualEntryScreen() {
           </Field>
         </div>
         <Field label="Pages">
-          <input value={form.pageCount} onChange={set('pageCount')} inputMode="numeric" placeholder="Number of pages" className={INPUT} />
+          <input ref={pagesRef} value={form.pageCount} onChange={set('pageCount')} inputMode="numeric" placeholder="Number of pages" className={INPUT} />
         </Field>
         <Field label="Description">
           <textarea value={form.description} onChange={set('description')} placeholder="Optional" rows={4} className={`${INPUT} h-24 resize-none py-3`} />
         </Field>
         {error && !titleMissing && (
-          <p className="mt-4 text-[14px] text-danger" role="alert">
+          <p className="anim-fade mt-4 text-[14px] text-danger" role="alert">
             {error}
           </p>
         )}
       </form>
 
+      {/* Rises in a moment after the page arrives, so it doesn't ride along with the slide. */}
       <div
-        className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-lg bg-[linear-gradient(transparent,var(--paper)_35%)] px-5 pt-3.5"
-        style={{ paddingBottom: 'max(var(--safe-bottom), 1.25rem)' }}
+        className="anim-rise fixed inset-x-0 bottom-0 z-20 mx-auto max-w-lg bg-[linear-gradient(transparent,var(--paper)_35%)] px-5 pt-3.5"
+        style={{ paddingBottom: 'max(var(--safe-bottom), 1.25rem)', animationDelay: '160ms' }}
       >
         <Button type="submit" form="manual" size="lg" className="w-full" busy={busy}>
           Continue

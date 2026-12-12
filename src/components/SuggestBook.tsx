@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { BookDetail, Member } from '../../shared/api'
 import { errorMessage } from '../api/client'
 import { useDismissSuggestion, useSuggestBook } from '../api/queries'
 import { useMe } from '../auth/AuthProvider'
+import { shakeElement } from '../lib/motion'
 import { OwnerDot } from './BookGrid'
 import { Button, Sheet } from './ui'
 import { SparkleIcon } from './icons'
@@ -24,8 +25,18 @@ export function SuggestBook({ book }: { book: BookDetail }) {
   const candidates = others.filter((m) => !sent.some((s) => s.toUserId === m.id) && !received.some((s) => s.fromUserId === m.id) && !book.readers.some((r) => r.userId === m.id && (r.status === 'read' || r.status === 'did_not_finish')))
   if (!received.length && !sent.length && !candidates.length) return null
 
-  const remove = (suggestionId: string, done: string) =>
-    dismiss.mutate({ suggestionId, editionId }, { onSuccess: () => toast.show(done), onError: (e) => toast.show(errorMessage(e), { tone: 'error' }) })
+  // A failed dismiss shakes the suggestion it was for.
+  const remove = (suggestionId: string, done: string, row: Element | null) =>
+    dismiss.mutate(
+      { suggestionId, editionId },
+      {
+        onSuccess: () => toast.show(done),
+        onError: (e) => {
+          shakeElement(row)
+          toast.show(errorMessage(e), { tone: 'error' })
+        },
+      },
+    )
 
   return (
     <div className="mt-3 space-y-3">
@@ -38,16 +49,16 @@ export function SuggestBook({ book }: { book: BookDetail }) {
             </p>
           </div>
           {s.message && <p className="font-display mt-2 text-[17px] leading-snug italic">“{s.message}”</p>}
-          <button type="button" disabled={dismiss.isPending} onClick={() => remove(s.id, 'Suggestion dismissed')} className="tap -mb-2 min-h-11 text-[13px] text-ink-muted">
+          <button type="button" disabled={dismiss.isPending} onClick={(e) => remove(s.id, 'Suggestion dismissed', e.currentTarget.parentElement)} className="tap -mb-2 min-h-11 text-[13px] text-ink-muted">
             Dismiss
           </button>
         </div>
       ))}
       {sent.map((s) => (
-        <div key={s.id} className="flex items-center gap-3 px-1">
+        <div key={s.id} className="anim-rise flex items-center gap-3 px-1">
           <OwnerDot userId={s.toUserId} size="md" />
           <p className="flex-1 text-[14px] text-ink-soft">You suggested this to {nameOf(s.toUserId)}</p>
-          <button type="button" disabled={dismiss.isPending} onClick={() => remove(s.id, 'Suggestion taken back')} className="tap -my-2 min-h-11 text-[13px] text-accent">
+          <button type="button" disabled={dismiss.isPending} onClick={(e) => remove(s.id, 'Suggestion taken back', e.currentTarget.parentElement)} className="tap -my-2 min-h-11 text-[13px] text-accent">
             Take back
           </button>
         </div>
@@ -66,9 +77,11 @@ function SuggestSheet({ editionId, title, to, onClose }: { editionId: string; ti
   const toast = useToast()
   const suggest = useSuggestBook(editionId)
   const [message, setMessage] = useState('')
+  const form = useRef<HTMLFormElement>(null)
   return (
     <Sheet open onClose={onClose} title={`Suggest to ${to.displayName}`}>
       <form
+        ref={form}
         className="space-y-4 pt-1 pb-4"
         onSubmit={(e) => {
           e.preventDefault()
@@ -79,7 +92,11 @@ function SuggestSheet({ editionId, title, to, onClose }: { editionId: string; ti
                 toast.show(`Suggested to ${to.displayName}`)
                 onClose()
               },
-              onError: (err) => toast.show(errorMessage(err), { tone: 'error' }),
+              onError: (err) => {
+                shakeElement(form.current)
+                toast.show(errorMessage(err), { tone: 'error' })
+              },
+
             },
           )
         }}

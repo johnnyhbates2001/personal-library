@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { SHELF_NAME_MAX, type Bookcase, type Room, type ShelfRow, type ShelvedBook } from '../../shared/api'
 import { useEditShelves, useLibrary, useSetShelfBooks, useShelveCopy, useShelves, type ShelfChange } from '../api/queries'
@@ -12,6 +12,7 @@ import { CheckIcon, ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, MinusIcon,
 import { useToast } from '../components/Toast'
 import { CLOTH, hash } from '../lib/cloth'
 import { spineWidth } from '../lib/spine'
+import { DUR, EASE, flipSnapshot, popElement, reducedMotion } from '../lib/motion'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 const countBooks = (shelves: ShelfRow[]) => shelves.reduce((n, s) => n + s.books.length, 0)
@@ -25,29 +26,76 @@ function useShelfEdit() {
   return { run, busy: edit.isPending }
 }
 
+/**
+ * Shows the shelves as they change: things that went fade out first, then the rest glide
+ * to their new places and new ones grow in (see flipSnapshot). The moving parts carry
+ * data-flip, or are found with `selector` and named with `key`. Undefined is still loading:
+ * the first data arrives with the page's own entrance.
+ */
+function useGlide<T, E extends HTMLElement = HTMLDivElement>(
+  data: T | undefined,
+  keysOf: (d: T) => string[],
+  selector = '[data-flip]',
+  key: (el: HTMLElement) => string | null = (el) => el.dataset.flip ?? null,
+) {
+  const ref = useRef<E>(null)
+  const [shown, setShown] = useState(data)
+  const play = useRef<(() => void) | null>(null)
+  if (!shown && data) setShown(data)
+  useEffect(() => {
+    if (data === shown || !shown || !data) return
+    const swap = () => {
+      play.current = flipSnapshot(ref.current, selector, key)
+      setShown(data)
+    }
+    const next = new Set(keysOf(data))
+    const gone = new Set(keysOf(shown).filter((k) => !next.has(k)))
+    const leaving = gone.size && ref.current && !reducedMotion() ? [...ref.current.querySelectorAll<HTMLElement>(selector)].filter((el) => gone.has(key(el) ?? '')) : []
+    if (!leaving.length) return swap()
+    const anims = leaving.map((el) => {
+      el.style.pointerEvents = 'none'
+      return el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }], { duration: DUR.short, easing: EASE.exit, fill: 'forwards' })
+    })
+    const t = setTimeout(swap, DUR.short)
+    return () => {
+      clearTimeout(t)
+      anims.forEach((a) => a.cancel())
+      leaving.forEach((el) => (el.style.pointerEvents = ''))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data])
+  useLayoutEffect(() => {
+    play.current?.()
+    play.current = null
+  }, [shown])
+  return { ref, shown: shown ?? data }
+}
+
 // ─── All rooms ───────────────────────────────────────────────────────────────────
 
 /** The house: each room with its bookcases drawn small, and typed places waiting to become shelves. */
 export default function ShelvesScreen() {
   const shelves = useShelves()
+  const { ref, shown } = useGlide<ShelvesData, HTMLElement>(shelves.data, houseKeys)
   const [adding, setAdding] = useState<'room' | { roomId: string } | null>(null)
   const [editingRoom, setEditingRoom] = useState<Room | null>(null)
 
-  if (shelves.isPending) return <PageSpinner />
-  if (shelves.isError) {
+  if (!shown) {
     return (
       <main className="pb-16">
-        <NavBar />
-        <ErrorNotice message={errorMessage(shelves.error)} onRetry={() => void shelves.refetch()} />
+        <NavBar title="Bookshelves" />
+        {shelves.isError ? <ErrorNotice message={errorMessage(shelves.error)} onRetry={() => void shelves.refetch()} /> : <PageSpinner variant="cards" rows={4} />}
       </main>
     )
   }
-  const { rooms, places } = shelves.data
+  const { rooms, places } = shown
   const onShelves = rooms.reduce((n, r) => n + r.bookcases.reduce((m, b) => m + countBooks(b.shelves), 0), 0)
 
   return (
-    <main className="pb-16">
+    <main ref={ref} className="pb-16">
       <NavBar
+        title="Bookshelves"
+        subtitle={rooms.length ? `${plural(rooms.length, 'room')} · ${plural(onShelves, 'book')} on shelves` : 'Your rooms, bookcases and shelves'}
         right={
           rooms.length > 0 && (
             <IconButton label="Add a room" onClick={() => setAdding('room')} className="text-accent">
@@ -56,12 +104,6 @@ export default function ShelvesScreen() {
           )
         }
       />
-      <header className="px-5 pb-1">
-        <h1 className="page-title">Bookshelves</h1>
-        <p className="mt-1.5 text-[14px] text-ink-muted">
-          {rooms.length ? `${plural(rooms.length, 'room')} · ${plural(onShelves, 'book')} on shelves` : 'Your rooms, bookcases and shelves'}
-        </p>
-      </header>
 
       {rooms.length === 0 ? (
         <EmptyState
@@ -75,9 +117,10 @@ export default function ShelvesScreen() {
           }
         />
       ) : (
-        rooms.map((room, r) => (
-          <section key={room.id} className="anim-rise px-5 pt-6" style={{ animationDelay: `${r * 50}ms` }} aria-label={room.name}>
-            <div className="mb-2.5 flex items-center justify-between gap-3">
+        <div className="stagger">
+          {rooms.map((room, r) => (
+          <section key={room.id} className="px-5 pt-6" style={{ ['--i' as string]: r }} aria-label={room.name}>
+            <div data-flip={`r:${room.id}`} className="mb-2.5 flex items-center justify-between gap-3">
               <h2 className="font-display truncate text-[24px] leading-tight">{room.name}</h2>
               <IconButton label={`Rename or remove ${room.name}`} onClick={() => setEditingRoom(room)} className="-mr-2 text-ink-muted">
                 <MoreIcon />
@@ -87,7 +130,7 @@ export default function ShelvesScreen() {
               {room.bookcases.map((bookcase) => (
                 <BookcaseCard key={bookcase.id} bookcase={bookcase} />
               ))}
-              <li>
+              <li data-flip={`add:${room.id}`}>
                 <button
                   type="button"
                   onClick={() => setAdding({ roomId: room.id })}
@@ -99,7 +142,8 @@ export default function ShelvesScreen() {
               </li>
             </ul>
           </section>
-        ))
+          ))}
+        </div>
       )}
 
       {places.length > 0 && <TypedPlaces places={places} hasShelves={rooms.some((r) => r.bookcases.some((b) => b.shelves.length))} />}
@@ -118,20 +162,31 @@ export default function ShelvesScreen() {
   )
 }
 
+type ShelvesData = NonNullable<ReturnType<typeof useShelves>['data']>
+
+/** Every room, bookcase and typed place on the page, so ones that go can fade and the rest glide. */
+const houseKeys = (d: ShelvesData) => [
+  ...d.rooms.flatMap((r) => [`r:${r.id}`, `add:${r.id}`, ...r.bookcases.map((b) => `b:${b.id}`)]),
+  ...(d.places.length ? ['places'] : []),
+  ...d.places.map((p) => `p:${p.name}`),
+]
+
 /** A bookcase drawn small: a wooden frame, its shelves, a few spines on each. */
 function BookcaseCard({ bookcase }: { bookcase: Bookcase }) {
   const shown = bookcase.shelves.slice(0, 6)
+  // Where each shelf's spines start in the case, so they rise in turn from the top shelf down.
+  const starts = shown.map((_, i) => shown.slice(0, i).reduce((n, s) => n + Math.min(18, s.books.length), 0))
   return (
-    <li>
+    <li data-flip={`b:${bookcase.id}`}>
       <Link
         to={`/shelves/bookcase/${bookcase.id}`}
-        className="tap block rounded-[20px] bg-surface p-3 transition-transform duration-300 ease-[var(--ease-spring)] hover:-translate-y-1"
+        className="tap block rounded-[20px] bg-surface p-3 transition-transform duration-300 ease-[var(--ease-land)] hover:-translate-y-1"
       >
         <span aria-hidden="true" className="block rounded-[6px] bg-plank p-[5px]">
-          {shown.map((shelf) => (
+          {shown.map((shelf, s) => (
             <span key={shelf.id} className="mb-[5px] flex h-[22px] items-end gap-px overflow-hidden rounded-[2px] bg-[rgb(0_0_0/0.35)] px-1 last:mb-0">
-              {shelf.books.slice(0, 18).map((book) => (
-                <MiniSpine key={book.copyId} book={book} />
+              {shelf.books.slice(0, 18).map((book, i) => (
+                <MiniSpine key={book.copyId} book={book} delay={120 + Math.min(starts[s]! + i, 40) * 12} />
               ))}
             </span>
           ))}
@@ -146,12 +201,12 @@ function BookcaseCard({ bookcase }: { bookcase: Bookcase }) {
   )
 }
 
-function MiniSpine({ book }: { book: ShelvedBook }) {
+function MiniSpine({ book, delay }: { book: ShelvedBook; delay: number }) {
   const h = hash(book.title)
   return (
     <span
-      className="block shrink-0 rounded-[1px]"
-      style={{ width: Math.max(3, Math.round(spineWidth(book.pageCount) / 6)), height: 13 + (h % 6), background: CLOTH[h % CLOTH.length]![0] }}
+      className="anim-spine block shrink-0 rounded-[1px]"
+      style={{ width: Math.max(3, Math.round(spineWidth(book.pageCount) / 6)), height: 13 + (h % 6), background: CLOTH[h % CLOTH.length]![0], animationDelay: `${delay}ms` }}
     />
   )
 }
@@ -170,14 +225,16 @@ function TypedPlaces({ places, hasShelves }: { places: { name: string; count: nu
     })
   }
   return (
-    <section className="px-5 pt-8" aria-labelledby="typed-places">
-      <h2 id="typed-places" className="eyebrow">
-        Places you’ve typed
-      </h2>
-      <p className="mt-1 mb-2.5 text-[14px] text-ink-muted">Make each one a shelf to see it here and arrange its books.</p>
-      <ul className="overflow-hidden rounded-[20px] bg-surface">
+    <section className="anim-rise px-5 pt-8" aria-labelledby="typed-places">
+      <div data-flip="places">
+        <h2 id="typed-places" className="eyebrow">
+          Places you’ve typed
+        </h2>
+        <p className="mt-1 mb-2.5 text-[14px] text-ink-muted">Make each one a shelf to see it here and arrange its books.</p>
+      </div>
+      <ul className="rounded-[20px] bg-surface">
         {places.map((place, i) => (
-          <li key={place.name} className={`flex items-center gap-3 px-4 py-3 ${i ? 'border-t border-line' : ''}`}>
+          <li key={place.name} data-flip={`p:${place.name}`} className={`flex items-center gap-3 px-4 py-3 ${i ? 'border-t border-line' : ''}`}>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[16px]">{place.name}</span>
               <span className="block text-[13px] text-ink-muted">{plural(place.count, 'book')}</span>
@@ -356,10 +413,19 @@ function useBookcase(bookcaseId: string) {
 export function BookcaseScreen() {
   const { bookcaseId = '' } = useParams()
   const { shelves, found } = useBookcase(bookcaseId)
+  // Shelf draws each shelf as a section; it's named by its Arrange link.
+  const { ref, shown } = useGlide(found?.bookcase, (b) => b.shelves.map((s) => `s:${s.id}`), 'section, [data-flip]', shelfKey)
   const { run, busy } = useShelfEdit()
   const [editing, setEditing] = useState(false)
 
-  if (shelves.isPending) return <PageSpinner />
+  if (shelves.isPending) {
+    return (
+      <main className="pb-16">
+        <NavBar title="Bookcase" />
+        <PageSpinner variant="cards" rows={4} />
+      </main>
+    )
+  }
   if (shelves.isError || !found) {
     return (
       <main className="pb-16">
@@ -374,27 +440,23 @@ export function BookcaseScreen() {
   }
   const { room, bookcase } = found
   const books = countBooks(bookcase.shelves)
+  const view = shown ?? bookcase
 
   return (
-    <main className="pb-16">
+    <main ref={ref} className="pb-16">
       <NavBar
+        title={bookcase.name}
+        subtitle={`${room.name} · ${plural(bookcase.shelves.length, 'shelf', 'shelves')} · ${plural(books, 'book')}`}
         right={
           <IconButton label="Rename, move or remove this bookcase" onClick={() => setEditing(true)} className="text-accent">
             <PencilIcon />
           </IconButton>
         }
       />
-      <header className="px-5 pb-1">
-        <p className="eyebrow">{room.name}</p>
-        <h1 className="page-title">{bookcase.name}</h1>
-        <p className="mt-1 text-[15px] text-ink-muted">
-          {plural(bookcase.shelves.length, 'shelf', 'shelves')} · {plural(books, 'book')}
-        </p>
-      </header>
-      {bookcase.shelves.length > 0 && (
-        <div className="pt-3">
+      {view.shelves.length > 0 && (
+        <div className="pt-1">
           <Shelf
-            groups={bookcase.shelves.map((shelf) => ({
+            groups={view.shelves.map((shelf) => ({
               label: `Shelf ${shelf.number}${shelf.books.length ? ` · ${plural(shelf.books.length, 'book')}` : ' · empty'}`,
               aside: (
                 <Link to={`/shelves/shelf/${shelf.id}`} className="flex min-h-11 shrink-0 items-center gap-0.5 text-[14px] font-semibold text-accent">
@@ -407,7 +469,7 @@ export function BookcaseScreen() {
           />
         </div>
       )}
-      <div className="px-5 pt-6">
+      <div data-flip="add" className="px-5 pt-6">
         <Button variant="secondary" icon={<PlusIcon />} busy={busy} onClick={() => run({ kind: 'add-shelf', bookcaseId: bookcase.id })}>
           Add a shelf at the bottom
         </Button>
@@ -415,6 +477,13 @@ export function BookcaseScreen() {
       {editing && <EditBookcaseSheet room={room} bookcase={bookcase} rooms={shelves.data.rooms} onClose={() => setEditing(false)} />}
     </main>
   )
+}
+
+/** A shelf's section in the drawn bookcase, known by its Arrange link; other moving parts by data-flip. */
+function shelfKey(el: HTMLElement) {
+  if (el.dataset.flip) return el.dataset.flip
+  const id = el.querySelector('a[href^="/shelves/shelf/"]')?.getAttribute('href')?.split('/').pop()
+  return id ? `s:${id}` : null
 }
 
 function EditBookcaseSheet({ room, bookcase, rooms, onClose }: { room: Room; bookcase: Bookcase; rooms: Room[]; onClose: () => void }) {
@@ -448,7 +517,7 @@ function EditBookcaseSheet({ room, bookcase, rooms, onClose }: { room: Room; boo
                     type="button"
                     aria-pressed={roomId === r.id}
                     onClick={() => setRoomId(r.id)}
-                    className={`tap min-h-10 rounded-full px-4 text-[15px] ${roomId === r.id ? 'bg-accent text-accent-ink' : 'bg-raised text-ink'}`}
+                    className={`tap min-h-10 rounded-full px-4 text-[15px] transition-colors duration-[var(--dur-short)] ${roomId === r.id ? 'bg-accent text-accent-ink' : 'bg-raised text-ink'}`}
                   >
                     {r.name}
                   </button>
@@ -512,8 +581,17 @@ export function ArrangeShelfScreen() {
   const [adding, setAdding] = useState(false)
   const [moving, setMoving] = useState<ShelvedBook | null>(null)
   const [removing, setRemoving] = useState(false)
+  // Moving a book along glides it (and its neighbours) to its new place; one taken off fades first.
+  const { ref, shown: listed } = useGlide<ShelvedBook[], HTMLDivElement>(found?.shelf.books, (books) => books.map((b) => b.copyId))
 
-  if (shelves.isPending) return <PageSpinner />
+  if (shelves.isPending) {
+    return (
+      <main className="pb-16">
+        <NavBar title="Shelf" />
+        <PageSpinner />
+      </main>
+    )
+  }
   if (shelves.isError || !found) {
     return (
       <main className="pb-16">
@@ -533,24 +611,25 @@ export function ArrangeShelfScreen() {
       onSuccess: () => message && toast.show(message),
       onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
     })
-  const move = (from: number, to: number) => {
+  // By copy, not position: while a book that went is fading out, the list on show still has it.
+  const move = (copyId: string, by: number) => {
+    const from = ids.indexOf(copyId)
+    const to = from + by
+    if (from < 0 || to < 0 || to >= ids.length) return
     const next = [...ids]
-    const [copy] = next.splice(from, 1)
-    next.splice(to, 0, copy!)
+    next.splice(from, 1)
+    next.splice(to, 0, copyId)
     save(next)
   }
+  const books = listed ?? shelf.books
 
   return (
     <main className="pb-16">
-      <NavBar />
-      <header className="px-5 pb-1">
-        <p className="eyebrow">
-          {room.name} · {bookcase.name}
-        </p>
-        <h1 className="page-title">Shelf {shelf.number}</h1>
-        <p className="mt-1 text-[15px] text-ink-muted">{shelf.books.length ? `${plural(shelf.books.length, 'book')}, left to right` : 'Nothing on it yet'}</p>
-      </header>
-      <div className="flex gap-2 px-5 pt-3">
+      <NavBar
+        title={`Shelf ${shelf.number}`}
+        subtitle={`${room.name} · ${bookcase.name} · ${shelf.books.length ? `${plural(shelf.books.length, 'book')}, left to right` : 'nothing on it yet'}`}
+      />
+      <div className="flex gap-2 px-5 pt-1">
         <Button className="flex-1" icon={<PlusIcon />} onClick={() => setAdding(true)}>
           Add books
         </Button>
@@ -558,13 +637,14 @@ export function ArrangeShelfScreen() {
           Scan shelf
         </Button>
       </div>
-      {shelf.books.length > 0 ? (
-        <>
+      {books.length > 0 ? (
+        // Not staggered: the rows reorder in place, and glide instead.
+        <div ref={ref} className="anim-content">
           <p className="px-5 pt-4 pb-2 text-[13px] text-ink-muted">The top of the list is the left end of the shelf.</p>
-          <ol className="mx-3 overflow-hidden rounded-[20px] bg-surface">
-            {shelf.books.map((book, i) => (
-              <li key={book.copyId} className={`flex items-center gap-2 py-2 pl-3 ${i ? 'border-t border-line' : ''}`}>
-                                <Link to={`/book/${book.editionId}`} className="flex min-w-0 flex-1 items-center gap-3">
+          <ol className="mx-3 rounded-[20px] bg-surface">
+            {books.map((book, i) => (
+              <li key={book.copyId} data-flip={book.copyId} className={`flex items-center gap-2 bg-surface py-2 pl-3 ${i ? 'border-t border-line' : ''} first:rounded-t-[20px] last:rounded-b-[20px]`}>
+                <Link to={`/book/${book.editionId}`} className="tap flex min-w-0 flex-1 items-center gap-3">
                   <span className="w-9 shrink-0">
                     <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
                   </span>
@@ -573,10 +653,10 @@ export function ArrangeShelfScreen() {
                     {book.authors && <span className="block truncate text-[13px] text-ink-muted">{book.authors}</span>}
                   </span>
                 </Link>
-                <IconButton label={`Move ${book.title} left`} disabled={i === 0 || setBooks.isPending} onClick={() => move(i, i - 1)} className="!w-9 text-ink-muted disabled:opacity-30">
+                <IconButton label={`Move ${book.title} left`} disabled={i === 0 || setBooks.isPending} onClick={() => move(book.copyId, -1)} className="!w-9 text-ink-muted disabled:opacity-30">
                   <ChevronUpIcon />
                 </IconButton>
-                <IconButton label={`Move ${book.title} right`} disabled={i === ids.length - 1 || setBooks.isPending} onClick={() => move(i, i + 1)} className="!w-9 text-ink-muted disabled:opacity-30">
+                <IconButton label={`Move ${book.title} right`} disabled={i === books.length - 1 || setBooks.isPending} onClick={() => move(book.copyId, 1)} className="!w-9 text-ink-muted disabled:opacity-30">
                   <ChevronDownIcon />
                 </IconButton>
                 <IconButton label={`More for ${book.title}`} onClick={() => setMoving(book)} className="!w-9 text-ink-muted">
@@ -585,9 +665,9 @@ export function ArrangeShelfScreen() {
               </li>
             ))}
           </ol>
-        </>
+        </div>
       ) : (
-        <p className="px-5 pt-6 text-[15px] leading-relaxed text-ink-soft">
+        <p className="anim-rise px-5 pt-6 text-[15px] leading-relaxed text-ink-soft">
           Add books from your library, or stand at the shelf and scan each book from left to right: they’ll go on in that order.
         </p>
       )}
@@ -739,9 +819,17 @@ function AddFromLibrarySheet({ shelf, onAdd, onClose }: { shelf: ShelfRow; onAdd
         />
       </label>
       {library.isPending ? (
-        <div className="flex justify-center py-6">
-          <PageSpinner />
-        </div>
+        <ul className="anim-fade pb-3" role="status" aria-label="Loading your library">
+          {[64, 48, 72, 56].map((w) => (
+            <li key={w} className="flex items-center gap-3 py-2">
+              <span className="skeleton block h-[54px] w-9 shrink-0 rounded-[3px]" />
+              <span className="min-w-0 flex-1 space-y-2">
+                <span className="skeleton block h-3.5 rounded" style={{ width: `${w}%` }} />
+                <span className="skeleton block h-3 w-2/5 rounded" />
+              </span>
+            </li>
+          ))}
+        </ul>
       ) : books.length === 0 ? (
         <p className="py-4 text-[15px] text-ink-muted">{q ? 'Nothing in the library matches that.' : 'Your library is empty.'}</p>
       ) : (
@@ -754,7 +842,10 @@ function AddFromLibrarySheet({ shelf, onAdd, onClose }: { shelf: ShelfRow; onAdd
                   <button
                     type="button"
                     disabled={on}
-                    onClick={() => onAdd(copy.id, book.title)}
+                    onClick={(e) => {
+                      popElement(e.currentTarget)
+                      onAdd(copy.id, book.title)
+                    }}
                     className="tap flex w-full items-center gap-3 rounded-2xl py-2 text-left disabled:opacity-60"
                   >
                     <span className="w-9 shrink-0">

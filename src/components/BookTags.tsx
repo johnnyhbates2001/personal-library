@@ -1,27 +1,35 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { MAX_TAG_LENGTH, MAX_TAGS_PER_BOOK, type BookDetail } from '../../shared/api'
 import { useSetBookTags, useTags } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { tagPath } from '../lib/tags'
+import { flipSnapshot, shakeElement } from '../lib/motion'
 import { Button, Sheet } from './ui'
 import { CloseIcon, TagIcon } from './icons'
 
 /** The household's tags on a book, each opening its collection, and a way to change them. */
 export function BookTags({ book }: { book: BookDetail }) {
   const [editing, setEditing] = useState(false)
+  // After saving, tags that stay glide along and new ones pop in.
+  const row = useRef<HTMLDivElement>(null)
+  const glide = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    glide.current?.()
+    glide.current = null
+  }, [book.tags])
   return (
     <section aria-label="Tags" className="mx-5 mt-6">
-      <div className="flex flex-wrap items-center gap-2">
+      <div ref={row} className="flex flex-wrap items-center gap-2">
         {book.tags.map((tag) => (
-          <Link key={tag} to={tagPath(tag)} className="tap flex min-h-[34px] items-center rounded-full bg-raised px-3.5 text-[13px] text-ink">
+          <Link key={tag} data-flip={tag} to={tagPath(tag)} className="tap flex min-h-[34px] items-center rounded-full bg-raised px-3.5 text-[13px] text-ink">
             <span className="mr-1 text-ink-faint" aria-hidden="true">
               #
             </span>
             {tag}
           </Link>
         ))}
-        <button type="button" onClick={() => setEditing(true)} className="tap flex min-h-[34px] items-center gap-1.5 rounded-full border border-dashed border-line-strong px-3.5 text-[13px] text-ink-muted">
+        <button type="button" data-flip="edit" onClick={() => setEditing(true)} className="tap flex min-h-[34px] items-center gap-1.5 rounded-full border border-dashed border-line-strong px-3.5 text-[13px] text-ink-muted">
           {book.tags.length ? (
             'Edit tags'
           ) : (
@@ -32,17 +40,37 @@ export function BookTags({ book }: { book: BookDetail }) {
           )}
         </button>
       </div>
-      {editing && <TagsSheet book={book} onClose={() => setEditing(false)} />}
+      {editing && (
+        <TagsSheet
+          book={book}
+          onClose={() => setEditing(false)}
+          onChanging={(going) => {
+            glide.current = going ? flipSnapshot(row.current) : null
+          }}
+        />
+      )}
     </section>
   )
 }
 
-function TagsSheet({ book, onClose }: { book: BookDetail; onClose: () => void }) {
+function TagsSheet({ book, onClose, onChanging }: { book: BookDetail; onClose: () => void; onChanging: (going: boolean) => void }) {
   const all = useTags()
   const save = useSetBookTags(book.edition.id)
   const [chosen, setChosen] = useState(book.tags)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const errorLine = useRef<HTMLParagraphElement>(null)
+  // Chips added or taken off here glide into place too.
+  const chips = useRef<HTMLUListElement>(null)
+  const glide = useRef<(() => void) | null>(null)
+  useLayoutEffect(() => {
+    glide.current?.()
+    glide.current = null
+  }, [chosen])
+  const choose = (next: string[]) => {
+    glide.current = flipSnapshot(chips.current)
+    setChosen(next)
+  }
 
   const has = (name: string) => chosen.some((t) => t.toLowerCase() === name.toLowerCase())
   const full = chosen.length >= MAX_TAGS_PER_BOOK
@@ -50,7 +78,7 @@ function TagsSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
     const name = raw.replace(/\s+/g, ' ').trim()
     if (!name || has(name) || full) return
     // A name the household already uses keeps its spelling.
-    setChosen([...chosen, all.data?.tags.find((t) => t.name.toLowerCase() === name.toLowerCase())?.name ?? name])
+    choose([...chosen, all.data?.tags.find((t) => t.name.toLowerCase() === name.toLowerCase())?.name ?? name])
     setDraft('')
   }
   const typed = draft.trim().toLowerCase()
@@ -62,12 +90,12 @@ function TagsSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
         <p className="text-[15px] text-ink-muted">Your own labels, shared with your household. Each tag is also a collection you can browse.</p>
 
         {chosen.length > 0 && (
-          <ul className="flex flex-wrap gap-2" aria-label="Tags on this book">
+          <ul ref={chips} className="flex flex-wrap gap-2" aria-label="Tags on this book">
             {chosen.map((tag) => (
-              <li key={tag}>
+              <li key={tag} data-flip={tag}>
                 <button
                   type="button"
-                  onClick={() => setChosen(chosen.filter((t) => t !== tag))}
+                  onClick={() => choose(chosen.filter((t) => t !== tag))}
                   aria-label={`Remove ${tag}`}
                   className="tap flex min-h-10 items-center gap-1 rounded-full bg-accent pr-2.5 pl-3.5 text-[14px] font-medium text-accent-ink"
                 >
@@ -122,7 +150,7 @@ function TagsSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
         )}
 
         {error && (
-          <p className="text-[15px] text-danger" role="alert">
+          <p ref={errorLine} className="text-[15px] text-danger" role="alert">
             {error}
           </p>
         )}
@@ -134,7 +162,16 @@ function TagsSheet({ book, onClose }: { book: BookDetail; onClose: () => void })
             setError(null)
             // A typed name not yet added counts too.
             const tags = draft.trim() && !has(draft) && !full ? [...chosen, draft] : chosen
-            save.mutate(tags, { onSuccess: onClose, onError: (e) => setError(errorMessage(e)) })
+            onChanging(true)
+            save.mutate(tags, {
+              onSuccess: onClose,
+              onError: (e) => {
+                onChanging(false)
+                setError(errorMessage(e))
+                requestAnimationFrame(() => shakeElement(errorLine.current))
+              },
+            })
+
           }}
         >
           Save

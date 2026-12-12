@@ -24,7 +24,7 @@ export const BookCover = memo(function BookCover({ title, authors, coverUrl, siz
   const [cloth, foil] = CLOTH[hash(title) % CLOTH.length]
 
   return (
-    <div className={`relative aspect-[2/3] overflow-hidden rounded-[4px_8px_8px_4px] shadow-cover ${className}`} style={{ backgroundColor: cloth, containerType: 'inline-size' }}>
+    <div data-cover className={`relative aspect-[2/3] overflow-hidden rounded-[4px_8px_8px_4px] shadow-cover ${className}`} style={{ backgroundColor: cloth, containerType: 'inline-size' }}>
       {(!src || failed || !loaded) && (
         <div className="absolute inset-0 flex flex-col justify-between p-[9%] text-left" style={{ color: foil }} aria-hidden={!!src && !failed}>
           <span className="absolute inset-y-0 left-[6%] w-px opacity-25" style={{ background: foil }} />

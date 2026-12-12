@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { PickLength, PickResponse } from '../../shared/api'
 import { pickNextRead, useLocations, useSetStatus, useToggleUpNext, type PickFilters } from '../api/queries'
@@ -9,6 +9,7 @@ import { Button, NavBar, Spinner } from '../components/ui'
 import { useToast } from '../components/Toast'
 import { CLOTH, hash } from '../lib/cloth'
 import { useSpineColour } from '../lib/useSpineColour'
+import { DUR, flyToTab, popElement, reducedMotion } from '../lib/motion'
 
 const LENGTHS: { value: PickLength; label: string; hint: string }[] = [
   { value: 'any', label: 'Any', hint: 'Any length.' },
@@ -41,10 +42,16 @@ export default function PickScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [round, setRound] = useState(0)
+  // The shown pick steps out while the next is fetched, then the new one comes in.
+  const [swapping, setSwapping] = useState(false)
 
   const pick = async (next: PickFilters, exclude: string[]) => {
     setBusy(true)
     setError(null)
+    const swap = !!result?.book
+    if (swap) setSwapping(true)
+    // Let the old card finish leaving before the new one arrives, however quick the answer.
+    const exited = new Promise((r) => setTimeout(r, swap && !reducedMotion() ? DUR.short : 0))
     try {
       let res = await pickNextRead(next, exclude)
       // Seen every match: start again from the top.
@@ -52,12 +59,15 @@ export default function PickScreen() {
         exclude = []
         res = await pickNextRead(next, [])
       }
+      await exited
       setResult(res)
       setSeen(res.book ? [...exclude, res.book.editionId] : exclude)
       setRound((r) => r + 1)
     } catch (e) {
+      await exited
       setError(errorMessage(e))
     } finally {
+      setSwapping(false)
       setBusy(false)
     }
   }
@@ -113,22 +123,26 @@ export default function PickScreen() {
       <LitShelf book={result?.book ?? null} round={round} />
 
       {error && (
-        <p className="mx-5 mt-5 text-[15px] text-danger" role="alert">
+        <p className="anim-fade mx-5 mt-5 text-[15px] text-danger" role="alert">
           {error}
         </p>
       )}
 
       {result === null ? (
-        <div className="flex h-40 items-center justify-center text-ink-faint">{busy && <Spinner />}</div>
+        busy ? <PickSkeleton /> : <div className="h-40" />
       ) : result.book ? (
-        <PickedCard key={round} result={result} busy={busy} onAnother={() => void pick(filters, seen)} />
+        <PickedCard key={round} result={result} busy={busy} leaving={swapping} onAnother={() => void pick(filters, seen)} />
       ) : (
-        <div className="mx-5 mt-[22px] rounded-[22px] bg-surface p-[22px]">
+        <div key={round} className="anim-content mx-5 mt-[22px] rounded-[22px] bg-surface p-[22px]">
           <p className="font-display text-[21px]">Nothing matches</p>
           <p className="mt-1.5 text-[14px] leading-[1.45] text-ink-soft">
             {filters.who === 'both' ? 'Everything like that has been read or started by one of you.' : 'You’ve read or started everything like that.'} Try fewer filters.
           </p>
-          {busy && <Spinner className="mt-3 size-5" />}
+          {busy && (
+            <span className="anim-fade mt-3 inline-flex">
+              <Spinner className="size-5" />
+            </span>
+          )}
         </div>
       )}
 
@@ -197,7 +211,25 @@ function LitShelf({ book, round }: { book: PickResponse['book']; round: number }
   )
 }
 
-function PickedCard({ result, busy, onAnother }: { result: PickResponse; busy: boolean; onAnother: () => void }) {
+/** The picked card's shape while the first pick comes. */
+function PickSkeleton() {
+  return (
+    <div className="anim-fade mx-5 mt-[22px] flex gap-4 rounded-[22px] bg-surface p-[18px]" role="status" aria-label="Picking a book" style={{ animationDelay: '120ms' }}>
+      <div className="skeleton aspect-[2/3] w-[76px] shrink-0 rounded-[4px_8px_8px_4px]" />
+      <div className="min-w-0 flex-1 space-y-2.5 pt-1">
+        <div className="skeleton h-2.5 w-1/3 rounded" />
+        <div className="skeleton h-5 w-4/5 rounded" />
+        <div className="skeleton h-3.5 w-1/2 rounded" />
+        <div className="skeleton mt-3 h-3 w-2/3 rounded" />
+      </div>
+    </div>
+  )
+}
+
+/** Delays for the reveal: the card arrives, the cover lifts out, then the words rise after it. */
+const after = (ms: number) => ({ animationDelay: `${ms}ms` })
+
+function PickedCard({ result, busy, leaving, onAnother }: { result: PickResponse; busy: boolean; leaving: boolean; onAnother: () => void }) {
   const book = result.book!
   const { me } = useMe()
   const navigate = useNavigate()
@@ -205,20 +237,37 @@ function PickedCard({ result, busy, onAnother }: { result: PickResponse; busy: b
   const upNext = useToggleUpNext()
   const start = useSetStatus(book.editionId, me.id)
   const [added, setAdded] = useState(book.inMyUpNext)
+  const coverRef = useRef<HTMLDivElement>(null)
   const fail = (e: unknown) => toast.show(errorMessage(e), { tone: 'error' })
   const facts = [book.series && (book.seriesNumber ? `${book.series} #${book.seriesNumber}` : book.series), book.pageCount && `${book.pageCount} pages`, book.locations.join(', ')].filter(Boolean)
 
   return (
     <>
-      <Link to={`/book/${book.editionId}`} aria-live="polite" className="anim-rise tap mx-5 mt-[22px] flex gap-4 rounded-[22px] bg-surface p-[18px]">
-        <div className="w-[76px] shrink-0">
+      <Link
+        to={`/book/${book.editionId}`}
+        aria-live="polite"
+        className={`${leaving ? 'anim-pop-out' : 'anim-pop'} tap mx-5 mt-[22px] flex gap-4 rounded-[22px] bg-surface p-[18px]`}
+      >
+        <div ref={coverRef} className="anim-lift w-[76px] shrink-0" style={after(60)}>
           <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] tracking-[0.14em] text-accent uppercase">{result.matches === 1 ? 'The only match' : `One of ${result.matches} matches`}</p>
-          <p className="font-display mt-1.5 text-[23px] leading-[1.1]">{book.title}</p>
-          {book.authors && <p className="mt-1 truncate text-[14px] text-ink-soft">{book.authors}</p>}
-          {facts.length > 0 && <p className="mt-2.5 text-[13px] text-ink-muted">{facts.join(' · ')}</p>}
+          <p className="anim-rise text-[11px] tracking-[0.14em] text-accent uppercase" style={after(200)}>
+            {result.matches === 1 ? 'The only match' : `One of ${result.matches} matches`}
+          </p>
+          <p className="anim-rise font-display mt-1.5 text-[23px] leading-[1.1]" style={after(260)}>
+            {book.title}
+          </p>
+          {book.authors && (
+            <p className="anim-rise mt-1 truncate text-[14px] text-ink-soft" style={after(320)}>
+              {book.authors}
+            </p>
+          )}
+          {facts.length > 0 && (
+            <p className="anim-rise mt-2.5 text-[13px] text-ink-muted" style={after(380)}>
+              {facts.join(' · ')}
+            </p>
+          )}
         </div>
       </Link>
       <div className="mx-5 mt-3 flex gap-2">
@@ -230,18 +279,21 @@ function PickedCard({ result, busy, onAnother }: { result: PickResponse; busy: b
           className="h-[50px] flex-1 !rounded-2xl !font-normal"
           disabled={added}
           busy={upNext.isPending}
-          onClick={() =>
+          onClick={(e) => {
+            const button = e.currentTarget
             upNext.mutate(
               { editionId: book.editionId, add: true },
               {
                 onSuccess: () => {
                   setAdded(true)
+                  popElement(button)
+                  flyToTab(coverRef.current?.querySelector('[data-cover]'), 'reading')
                   toast.show('Added to your Up Next')
                 },
                 onError: fail,
               },
             )
-          }
+          }}
         >
           {added ? 'In Up Next' : 'Add to Up Next'}
         </Button>

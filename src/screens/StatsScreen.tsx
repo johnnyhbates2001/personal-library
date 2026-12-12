@@ -1,15 +1,16 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigationType } from 'react-router-dom'
 import { CHALLENGES, MAX_RATING, type ActivityDay, type ChallengeProgress, type LibraryGlance, type OnThisDay, type StatsBook, type StatsResponse, type TasteYear } from '../../shared/api'
 import { useSetChallenge, useSetGoal, useStats } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
-import { Button, Chip, EmptyState, ErrorNotice, NavBar, PageSpinner, Sheet, TextField } from '../components/ui'
+import { Button, Chip, Collapse, EmptyState, ErrorNotice, NavBar, PageSpinner, Sheet, TextField } from '../components/ui'
 import { ChartIcon, StarIcon } from '../components/icons'
 import { CLOTH } from '../lib/cloth'
 import { useToast } from '../components/Toast'
 import { formatDate, formatMinutes } from '../lib/format'
+import { countTo, DUR, popElement, reducedMotion, shakeElement } from '../lib/motion'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
@@ -18,30 +19,42 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 export function StatsScreen() {
   const [year, setYear] = useState<number | null>(null)
   const stats = useStats(year)
+  const { hash } = useLocation()
+  const navType = useNavigationType()
+  const ready = !!stats.data
+
+  // Explore links straight to On this day. The section only exists once the stats are in,
+  // so scroll to it then (not on Back, where the old place is put back instead).
+  const jumped = useRef(false)
+  useEffect(() => {
+    if (!ready || jumped.current || hash !== '#on-this-day' || navType === 'POP') return
+    jumped.current = true
+    const raf = requestAnimationFrame(() => document.getElementById('on-this-day')?.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' }))
+    return () => cancelAnimationFrame(raf)
+  }, [ready, hash, navType])
 
   return (
     <main className="relative overflow-x-clip pb-16">
       <div aria-hidden="true" className="pointer-events-none absolute top-[60px] left-1/2 -ml-[250px] size-[500px] rounded-full bg-[radial-gradient(circle,var(--glow),transparent_65%)]" />
-      <NavBar />
-      <h1 className="sr-only">Year in Books</h1>
+      <NavBar title="Year in Books" />
       {stats.isPending ? (
-        <PageSpinner />
+        <PageSpinner variant="cards" rows={6} />
       ) : stats.isError && !stats.data ? (
         <ErrorNotice message={errorMessage(stats.error)} onRetry={() => void stats.refetch()} />
       ) : (
-        <StatsView stats={stats.data!} onYear={setYear} loading={stats.isPlaceholderData} />
+        <StatsView stats={stats.data!} onYear={setYear} loading={stats.isPlaceholderData} showMemories={hash === '#on-this-day'} />
       )}
     </main>
   )
 }
 
-function StatsView({ stats, onYear, loading }: { stats: StatsResponse; onYear: (year: number) => void; loading: boolean }) {
+function StatsView({ stats, onYear, loading, showMemories }: { stats: StatsResponse; onYear: (year: number) => void; loading: boolean; showMemories: boolean }) {
   const [thisYear] = useState(() => new Date().getFullYear())
   const isThisYear = stats.year === thisYear
   return (
-    <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`}>
+    <div className={`transition-opacity duration-[var(--dur-short)] ${loading ? 'opacity-60' : ''}`}>
       {stats.years.length > 1 && (
-        <div className="scroll-x relative flex gap-1.5 px-5 pt-1" role="group" aria-label="Year">
+        <div className="anim-fade scroll-x relative flex gap-1.5 px-5 pt-1" role="group" aria-label="Year">
           {stats.years.map((y) => (
             <Chip key={y} active={y === stats.year} onClick={() => onYear(y)}>
               {y}
@@ -50,47 +63,50 @@ function StatsView({ stats, onYear, loading }: { stats: StatsResponse; onYear: (
         </div>
       )}
 
-      {isThisYear && <OnThisDayCard memories={stats.onThisDay ?? []} />}
-      <Hero stats={stats} isThisYear={isThisYear} />
-      <Challenges year={stats.year} challenges={stats.challenges} canChoose={isThisYear} />
+      {/* A new year's figures arrive as a whole: they fade up, count up and grow again. */}
+      <div key={stats.year} className="anim-content">
+        {isThisYear && <OnThisDayCard memories={stats.onThisDay ?? []} always={showMemories} />}
+        <Hero stats={stats} isThisYear={isThisYear} />
+        <Challenges year={stats.year} challenges={stats.challenges} canChoose={isThisYear} />
 
-      {stats.booksRead === 0 && stats.sessions.days === 0 ? (
-        <EmptyState
-          icon={<ChartIcon />}
-          title={isThisYear ? 'Your year starts with one book' : `Nothing marked read in ${stats.year}`}
-          message="Mark books as read (or import your Goodreads or StoryGraph history) and your year will fill in here."
-          action={
-            <Link to="/import" className="min-h-11 content-center text-[15px] font-semibold text-accent">
-              Import reading history
-            </Link>
-          }
-        />
-      ) : (
-        <>
-          <Tiles stats={stats} />
-          {stats.booksRead > 0 && <MonthChart stats={stats} />}
-          <ReadingCalendar year={stats.year} days={stats.activity} />
-          {stats.booksRead > 0 && (
-            <>
-              <Highlights stats={stats} />
-              <RatingBars stats={stats} />
-              <TopLists stats={stats} />
-              <CoverWall books={stats.books} year={stats.year} />
-            </>
-          )}
-        </>
-      )}
+        {stats.booksRead === 0 && stats.sessions.days === 0 ? (
+          <EmptyState
+            icon={<ChartIcon />}
+            title={isThisYear ? 'Your year starts with one book' : `Nothing marked read in ${stats.year}`}
+            message="Mark books as read (or import your Goodreads or StoryGraph history) and your year will fill in here."
+            action={
+              <Link to="/import" className="min-h-11 content-center text-[15px] font-semibold text-accent">
+                Import reading history
+              </Link>
+            }
+          />
+        ) : (
+          <>
+            <Tiles stats={stats} />
+            {stats.booksRead > 0 && <MonthChart stats={stats} />}
+            <ReadingCalendar year={stats.year} days={stats.activity} />
+            {stats.booksRead > 0 && (
+              <>
+                <Highlights stats={stats} />
+                <RatingBars stats={stats} />
+                <TopLists stats={stats} />
+                <CoverWall books={stats.books} year={stats.year} />
+              </>
+            )}
+          </>
+        )}
 
-      {stats.tastes.filter((t) => t.booksRead > 0).length > 1 && <TastesOverTime tastes={stats.tastes} current={stats.year} />}
+        {stats.tastes.filter((t) => t.booksRead > 0).length > 1 && <TastesOverTime tastes={stats.tastes} current={stats.year} />}
 
-      {stats.library.books > 0 && <LibraryAtAGlance library={stats.library} year={stats.year} />}
-      {stats.growth.length > 1 && <LibraryGrowth growth={stats.growth} />}
+        {stats.library.books > 0 && <LibraryAtAGlance library={stats.library} year={stats.year} />}
+        {stats.growth.length > 1 && <LibraryGrowth growth={stats.growth} />}
 
-      <p className="mt-6 px-5 text-[12px] text-ink-faint">
-        All time: {plural(stats.allTime.booksRead, 'book')} read
-        {stats.allTime.pagesRead ? `, ${plural(stats.allTime.pagesRead, 'page')}` : ''}.
-        {stats.undated.length > 0 && ` ${plural(stats.undated.length, 'book')} without a finish date ${stats.undated.length === 1 ? 'isn’t' : 'aren’t'} in any year.`}
-      </p>
+        <p className="mt-6 px-5 text-[12px] text-ink-faint">
+          All time: {plural(stats.allTime.booksRead, 'book')} read
+          {stats.allTime.pagesRead ? `, ${plural(stats.allTime.pagesRead, 'page')}` : ''}.
+          {stats.undated.length > 0 && ` ${plural(stats.undated.length, 'book')} without a finish date ${stats.undated.length === 1 ? 'isn’t' : 'aren’t'} in any year.`}
+        </p>
+      </div>
     </div>
   )
 }
@@ -119,7 +135,9 @@ function Hero({ stats, isThisYear }: { stats: StatsResponse; isThisYear: boolean
 
   return (
     <section aria-label={`Books read in ${stats.year}`} className="relative px-5 pt-[26px] text-center">
-      <p className="font-display text-[96px] leading-[0.9] font-light">{stats.booksRead.toLocaleString()}</p>
+      <p className="font-display text-[96px] leading-[0.9] font-light tabular-nums">
+        <CountUp value={stats.booksRead} />
+      </p>
       <p className="font-display mt-1.5 text-[20px]">
         {stats.booksRead === 1 ? 'book' : 'books'} read in {stats.year}
       </p>
@@ -128,7 +146,13 @@ function Hero({ stats, isThisYear }: { stats: StatsResponse; isThisYear: boolean
         <>
           <GoalShelf read={stats.booksRead} goal={goal} />
           <p className="mt-3.5 text-[14px] text-ink-soft">
-            {stats.booksRead >= goal ? `Goal reached: ${plural(goal, 'book')}` : `${stats.booksRead} of ${goal} · ${Math.round(share * 100)}%`}
+            {stats.booksRead >= goal ? (
+              `Goal reached: ${plural(goal, 'book')}`
+            ) : (
+              <>
+                {stats.booksRead} of {goal} · <CountUp value={Math.round(share * 100)} />%
+              </>
+            )}
             {schedule && (
               <>
                 {' · '}
@@ -176,8 +200,24 @@ function GoalSheet({ open, year, current, onClose }: { open: boolean; year: numb
   const setGoal = useSetGoal()
   const toast = useToast()
   const [value, setValue] = useState(current ? String(current) : '')
+  const field = useRef<HTMLDivElement>(null)
   const target = Number(value)
   const valid = Number.isInteger(target) && target >= 1 && target <= 1000
+  // A quick pick runs the number up (or down) to it, rather than swapping it in one go.
+  const tween = useRef(0)
+  useEffect(() => () => cancelAnimationFrame(tween.current), [])
+  const runTo = (to: number) => {
+    cancelAnimationFrame(tween.current)
+    const from = Number(value) || 0
+    if (reducedMotion() || from === to) return setValue(String(to))
+    const start = performance.now()
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / DUR.long)
+      setValue(String(Math.round(from + (to - from) * (1 - Math.pow(1 - t, 3)))))
+      if (t < 1) tween.current = requestAnimationFrame(step)
+    }
+    tween.current = requestAnimationFrame(step)
+  }
   const save = (t: number | null) =>
     setGoal.mutate(
       { year, target: t },
@@ -186,7 +226,10 @@ function GoalSheet({ open, year, current, onClose }: { open: boolean; year: numb
           toast.show(t ? `Goal set: ${plural(t, 'book')} in ${year}` : 'Goal cleared')
           onClose()
         },
-        onError: (e) => toast.show(errorMessage(e), { tone: 'error' }),
+        onError: (e) => {
+          shakeElement(field.current)
+          toast.show(errorMessage(e), { tone: 'error' })
+        },
       },
     )
   return (
@@ -198,10 +241,22 @@ function GoalSheet({ open, year, current, onClose }: { open: boolean; year: numb
           if (valid) save(target)
         }}
       >
-        <TextField label="Books to read" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))} autoFocus />
+        <div ref={field}>
+          <TextField
+            label="Books to read"
+            inputMode="numeric"
+            className="[&_input]:tabular-nums"
+            value={value}
+            onChange={(e) => {
+              cancelAnimationFrame(tween.current)
+              setValue(e.target.value.replace(/\D/g, ''))
+            }}
+            autoFocus
+          />
+        </div>
         <div className="flex flex-wrap gap-2">
           {[12, 24, 36, 52].map((n) => (
-            <Chip key={n} active={value === String(n)} onClick={() => setValue(String(n))}>
+            <Chip key={n} active={value === String(n)} onClick={() => runTo(n)}>
               {n}
             </Chip>
           ))}
@@ -251,9 +306,9 @@ function Challenges({ year, challenges, canChoose }: { year: number; challenges:
               </button>
             )}
           </div>
-          <ul className="space-y-2">
-            {chosen.map((c) => (
-              <ChallengeCard key={c.id} challenge={c} />
+          <ul className="stagger space-y-2">
+            {chosen.map((c, i) => (
+              <ChallengeCard key={c.id} challenge={c} i={i} />
             ))}
           </ul>
         </>
@@ -263,16 +318,17 @@ function Challenges({ year, challenges, canChoose }: { year: number; challenges:
   )
 }
 
-function ChallengeCard({ challenge: c }: { challenge: ChallengeProgress }) {
+function ChallengeCard({ challenge: c, i }: { challenge: ChallengeProgress; i: number }) {
   const info = CHALLENGES[c.id]
   const done = c.progress >= c.target
   const shown = Math.min(c.progress, c.target)
+  const swept = useSwept()
   return (
-    <li className="rounded-[18px] bg-surface p-3.5">
+    <li className="rounded-[18px] bg-surface p-3.5" style={{ ['--i' as string]: i }}>
       <div className="flex items-baseline justify-between gap-3">
         <p className="font-display text-[18px]">
           {info.title}
-          {done && <span className="ml-2 align-middle text-[12px] font-semibold text-accent">Done ✓</span>}
+          {done && <span className="anim-pop ml-2 inline-block align-middle text-[12px] font-semibold text-accent">Done ✓</span>}
         </p>
         <p className="text-[13px] text-ink-muted tabular-nums">
           {shown} of {c.target}
@@ -287,7 +343,10 @@ function ChallengeCard({ challenge: c }: { challenge: ChallengeProgress }) {
         aria-valuenow={shown}
         aria-label={`${info.title}: ${shown} of ${c.target}`}
       >
-        <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${(shown / c.target) * 100}%` }} />
+        <div
+          className="h-full rounded-full bg-accent transition-[width] duration-[700ms] ease-[var(--ease-out-soft)]"
+          style={{ width: swept ? `${(shown / c.target) * 100}%` : 0, transitionDelay: swept ? `${120 + i * 35}ms` : undefined }}
+        />
       </div>
       {c.books.length > 0 && (
         <ul className="scroll-x -mx-3.5 mt-2.5 flex gap-2 px-3.5">
@@ -309,7 +368,8 @@ function ChallengeSheet({ year, challenges, onClose }: { year: number; challenge
   const toast = useToast()
   // Ticks change straight away; the stats catch up behind.
   const [picked, setPicked] = useState(() => new Set(challenges.filter((c) => c.chosen).map((c) => c.id)))
-  const toggle = (id: ChallengeProgress['id'], chosen: boolean) => {
+  const toggle = (id: ChallengeProgress['id'], chosen: boolean, row: HTMLElement | null) => {
+    if (chosen) popElement(row)
     setPicked((p) => {
       const next = new Set(p)
       if (chosen) next.add(id)
@@ -326,6 +386,7 @@ function ChallengeSheet({ year, challenges, onClose }: { year: number; challenge
             else back.add(id)
             return back
           })
+          shakeElement(row)
           toast.show(errorMessage(err), { tone: 'error' })
         },
       },
@@ -351,7 +412,7 @@ function ChallengeSheet({ year, challenges, onClose }: { year: number; challenge
                   type="checkbox"
                   className="size-5 shrink-0 accent-[var(--accent)]"
                   checked={picked.has(c.id)}
-                  onChange={(e) => toggle(c.id, e.target.checked)}
+                  onChange={(e) => toggle(c.id, e.target.checked, e.currentTarget.closest('label'))}
                 />
               </label>
             </li>
@@ -367,34 +428,41 @@ function ChallengeSheet({ year, challenges, onClose }: { year: number; challenge
 function Tiles({ stats }: { stats: StatsResponse }) {
   const { nameOf } = useMe()
   const ratings = stats.ratings.reduce((a, b) => a + b, 0)
+  const minutes = stats.sessions.minutes
+  const household = stats.household.length
   return (
-    <dl className="mx-5 mt-[18px] grid grid-cols-3 gap-2">
-      <Tile label="Pages" value={stats.pagesRead.toLocaleString()} />
-      <Tile label="Rating" value={stats.averageRating === null ? '–' : stats.averageRating.toFixed(1)} note={ratings ? `from ${ratings}` : undefined} />
-      {stats.household.map((h) => (
-        <Tile key={h.memberId} label={nameOf(h.memberId)} value={h.booksRead.toLocaleString()} note={h.booksRead === 1 ? 'book' : 'books'} />
+    <dl className="stagger mx-5 mt-[18px] grid grid-cols-3 gap-2">
+      <Tile i={0} label="Pages" value={stats.pagesRead} />
+      <Tile i={1} label="Rating" value={stats.averageRating ?? '–'} decimals={1} note={ratings ? `from ${ratings}` : undefined} />
+      {stats.household.map((h, i) => (
+        <Tile key={h.memberId} i={2 + i} label={nameOf(h.memberId)} value={h.booksRead} note={h.booksRead === 1 ? 'book' : 'books'} />
       ))}
-      {stats.sessions.days > 0 && <Tile label="Days read" value={stats.sessions.days.toLocaleString()} note={stats.sessions.days === 1 ? 'day' : 'days'} />}
-      {stats.sessions.minutes > 0 && (
+      {stats.sessions.days > 0 && <Tile i={2 + household} label="Days read" value={stats.sessions.days} note={stats.sessions.days === 1 ? 'day' : 'days'} />}
+      {minutes > 0 && (
         <Tile
+          i={3 + household}
           label="Time read"
-          value={stats.sessions.minutes < 60 ? String(stats.sessions.minutes) : (stats.sessions.minutes / 60).toFixed(stats.sessions.minutes < 600 ? 1 : 0)}
-          note={stats.sessions.minutes < 60 ? 'min' : 'hours'}
+          value={minutes < 60 ? minutes : minutes / 60}
+          decimals={minutes < 60 || minutes >= 600 ? 0 : 1}
+          note={minutes < 60 ? 'min' : 'hours'}
         />
       )}
       {stats.booksWithoutPages > 0 && (
-        <p className="col-span-3 px-1 text-[12px] text-ink-faint">Pages leave out {plural(stats.booksWithoutPages, 'book')} without a page count.</p>
+        <p className="col-span-3 px-1 text-[12px] text-ink-faint" style={{ ['--i' as string]: 4 + household }}>
+          Pages leave out {plural(stats.booksWithoutPages, 'book')} without a page count.
+        </p>
       )}
     </dl>
   )
 }
 
-function Tile({ label, value, note }: { label: string; value: string; note?: string }) {
+/** A figure in a box. Numbers count up to themselves; `decimals` keeps a rating or hours to one place. */
+function Tile({ label, value, note, decimals = 0, i = 0 }: { label: string; value: number | string; note?: string; decimals?: number; i?: number }) {
   return (
-    <div className="min-w-0 rounded-[18px] bg-surface px-3 py-3.5">
+    <div className="min-w-0 rounded-[18px] bg-surface px-3 py-3.5" style={{ ['--i' as string]: i }}>
       <dt className="eyebrow truncate">{label}</dt>
       <dd className="font-display mt-1.5 text-[24px] leading-tight">
-        {value}
+        {typeof value === 'number' ? <CountUp value={value} format={decimals ? (n) => n.toFixed(decimals) : undefined} /> : value}
         {note && <span className="font-sans text-[11px] text-ink-faint"> {note}</span>}
       </dd>
     </div>
@@ -431,7 +499,7 @@ function MonthChart({ stats }: { stats: StatsResponse }) {
             >
               <span
                 className={`anim-grow block rounded-[3px] transition-colors duration-200 ${on ? 'bg-accent' : 'bg-line-strong'}`}
-                style={{ height: count ? Math.max(4, (count / max) * (CHART_H - 26)) : 2, animationDelay: `${m * 40}ms` }}
+                style={{ height: count ? Math.max(4, (count / max) * (CHART_H - 26)) : 2, animationDelay: `${120 + m * 35}ms` }}
               />
               <span className={`text-center text-[11px] ${on ? 'font-semibold text-accent' : 'text-ink-faint'}`}>{MONTHS[m][0]}</span>
             </button>
@@ -441,7 +509,10 @@ function MonthChart({ stats }: { stats: StatsResponse }) {
       <p className="font-display mt-3 text-[17px]" aria-live="polite">
         {caption}
       </p>
-      <MonthDetail stats={stats} month={active} />
+      {/* Choosing another month swaps the books beneath with a short fade. */}
+      <div key={active} className="anim-content">
+        <MonthDetail stats={stats} month={active} />
+      </div>
     </section>
   )
 }
@@ -463,9 +534,9 @@ function MonthDetail({ stats, month }: { stats: StatsResponse; month: number }) 
     <div className="mt-2">
       {facts.length > 0 && <p className="text-[13px] text-ink-soft">{facts.join(' · ')}</p>}
       {books.length > 0 && (
-        <ul className="scroll-x -mx-5 mt-2.5 flex gap-2.5 px-5" aria-label={`Finished in ${MONTHS[month]}`}>
+        <ul className="stagger scroll-x -mx-5 mt-2.5 flex gap-2.5 px-5" aria-label={`Finished in ${MONTHS[month]}`}>
           {books.map((b, i) => (
-            <li key={`${b.editionId}-${i}`} className="w-[60px] shrink-0">
+            <li key={`${b.editionId}-${i}`} className="w-[60px] shrink-0" style={{ ['--i' as string]: i }}>
               <Link to={`/book/${b.editionId}`} className="tap block" aria-label={`${b.title}, ${b.reread ? 'read again' : 'finished'} ${formatDate(b.finishedAt!)}`}>
                 <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
               </Link>
@@ -542,14 +613,14 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
           Reading days
         </h2>
         {days.length > 0 && (
-          <button type="button" onClick={() => setList(!list)} aria-expanded={list} className="min-h-11 text-[13px] text-accent">
+          <button type="button" onClick={() => setList(!list)} aria-expanded={list} aria-controls="days-list" className="min-h-11 text-[13px] text-accent">
             {list ? 'Show as a calendar' : 'Show as a list'}
           </button>
         )}
       </div>
-      {!list && (
+      <Collapse open={!list}>
         <>
-          <div className="mt-1 grid grid-flow-col gap-[1.6px]" style={{ gridTemplateRows: 'repeat(7, 5px)', gridAutoColumns: 'minmax(0, 1fr)' }} onPointerLeave={() => setActive(null)}>
+          <div className="anim-fade mt-1 grid grid-flow-col gap-[1.6px]" style={{ gridTemplateRows: 'repeat(7, 5px)', gridAutoColumns: 'minmax(0, 1fr)' }} onPointerLeave={() => setActive(null)}>
             {cells.map((iso, i) => {
               if (!iso) return <span key={i} aria-hidden="true" />
               const d = byDate.get(iso)
@@ -581,11 +652,11 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
             ))}
           </div>
         </>
-      )}
+      </Collapse>
       <p className="mt-2 text-[13px] text-ink-soft" aria-live="polite">
         {caption}
       </p>
-      {list && (
+      <Collapse open={list} id="days-list">
         <div className="mt-2">
           <ul className="divide-y divide-line">
             {[...days].reverse().map((d) => (
@@ -611,7 +682,7 @@ function ReadingCalendar({ year, days }: { year: number; days: ActivityDay[] }) 
             ))}
           </ul>
         </div>
-      )}
+      </Collapse>
     </section>
   )
 }
@@ -628,11 +699,30 @@ function onThisDayLine(m: OnThisDay): string {
   return m.daysOff === 0 ? `${ago} today` : `${ago} this week`
 }
 
-function OnThisDayCard({ memories }: { memories: OnThisDay[] }) {
-  if (!memories.length) return null
+// Clears the sticky NavBar when the page scrolls to the card.
+const UNDER_NAVBAR = 'calc(max(var(--safe-top) + 0.25rem, 0.75rem) + 4.25rem)'
+
+/** `always`: Explore linked here, so say so even when there's nothing from today. */
+function OnThisDayCard({ memories, always }: { memories: OnThisDay[]; always: boolean }) {
+  if (!memories.length) {
+    if (!always) return null
+    return (
+      <section id="on-this-day" aria-labelledby="otd-h" className="relative mx-5 mt-4 rounded-[22px] border border-dashed border-line-strong p-4" style={{ scrollMarginTop: UNDER_NAVBAR }}>
+        <h2 id="otd-h" className="eyebrow">
+          On this day
+        </h2>
+        <p className="mt-1.5 text-[14px] text-ink-soft">Nothing finished around today in earlier years, yet. Check back tomorrow.</p>
+      </section>
+    )
+  }
   const [first, ...rest] = memories
   return (
-    <section aria-labelledby="otd-h" className="relative mx-5 mt-4 rounded-[22px] border border-accent/40 bg-gradient-to-br from-accent-tint to-surface p-4">
+    <section
+      id="on-this-day"
+      aria-labelledby="otd-h"
+      className="relative mx-5 mt-4 rounded-[22px] border border-accent/40 bg-gradient-to-br from-accent-tint to-surface p-4"
+      style={{ scrollMarginTop: UNDER_NAVBAR }}
+    >
       <h2 id="otd-h" className="eyebrow">
         On this day
       </h2>
@@ -653,9 +743,9 @@ function OnThisDayCard({ memories }: { memories: OnThisDay[] }) {
         </span>
       </Link>
       {rest.length > 0 && (
-        <ul className="mt-3 space-y-1 border-t border-line pt-2.5">
-          {rest.map((m) => (
-            <li key={`${m.book.editionId}-${m.yearsAgo}`}>
+        <ul className="stagger mt-3 space-y-1 border-t border-line pt-2.5">
+          {rest.map((m, i) => (
+            <li key={`${m.book.editionId}-${m.yearsAgo}`} style={{ ['--i' as string]: i + 1 }}>
               <Link to={`/book/${m.book.editionId}`} className="tap block truncate py-1 text-[14px] text-ink-soft">
                 {onThisDayLine(m)}: <span className="font-display text-ink italic">{m.book.title}</span>
               </Link>
@@ -682,9 +772,9 @@ function Highlights({ stats }: { stats: StatsResponse }) {
       <h2 id="hl-h" className="eyebrow px-5">
         Highlights
       </h2>
-      <ul className="scroll-x mt-3 flex gap-2.5 px-5 pb-1">
-        {items.map(({ label, book, detail }) => (
-          <li key={label} className="w-[140px] shrink-0">
+      <ul className="stagger scroll-x mt-3 flex gap-2.5 px-5 pb-1">
+        {items.map(({ label, book, detail }, i) => (
+          <li key={label} className="w-[140px] shrink-0" style={{ ['--i' as string]: i }}>
             <Link to={`/book/${book.editionId}`} className="tap block h-full rounded-[18px] bg-surface p-3">
               <p className="eyebrow">{label}</p>
               <div className="mt-2.5 w-[60px]">
@@ -716,7 +806,7 @@ function RatingBars({ stats }: { stats: StatsResponse }) {
     <section className="mx-5 mt-7 rounded-[20px] bg-surface p-4">
       <h2 className="eyebrow">How you rated them</h2>
       <ul className="mt-3 space-y-2">
-        {Array.from({ length: MAX_RATING }, (_, i) => MAX_RATING - i).map((stars) => {
+        {Array.from({ length: MAX_RATING }, (_, i) => MAX_RATING - i).map((stars, row) => {
           const count = stats.ratings[stars - 1]
           return (
             <li key={stars} className="flex items-center gap-3" aria-label={`${stars} stars: ${plural(count, 'book')}`}>
@@ -726,7 +816,10 @@ function RatingBars({ stats }: { stats: StatsResponse }) {
                 ))}
               </span>
               <span className="flex flex-1 items-center gap-2" aria-hidden="true">
-                <span className="h-3.5 rounded-r-[4px] bg-accent transition-[width] duration-500" style={{ width: `${(count / max) * 85}%` }} />
+                <span
+                  className="anim-grow-x h-3.5 rounded-r-[4px] bg-accent transition-[width] duration-[700ms] ease-[var(--ease-out-soft)]"
+                  style={{ width: `${(count / max) * 85}%`, animationDelay: `${120 + row * 35}ms` }}
+                />
                 <span className="text-[13px] text-ink-muted tabular-nums">{count}</span>
               </span>
             </li>
@@ -745,11 +838,11 @@ function TopLists({ stats }: { stats: StatsResponse }) {
       {stats.topAuthors.length > 0 && stats.topAuthors[0].count > 1 && (
         <section className="mx-5 mt-6">
           <h2 className="mb-2 eyebrow">Authors you read most</h2>
-          <ol className="divide-y divide-line rounded-[20px] bg-surface px-4">
+          <ol className="stagger divide-y divide-line rounded-[20px] bg-surface px-4">
             {stats.topAuthors
               .filter((a) => a.count > 1)
               .map((a, i) => (
-                <li key={a.name} className="flex min-h-12 items-center gap-3 py-2.5">
+                <li key={a.name} className="flex min-h-12 items-center gap-3 py-2.5" style={{ ['--i' as string]: i }}>
                   <span className="w-4 text-[13px] text-ink-faint tabular-nums">{i + 1}</span>
                   <span className="min-w-0 flex-1 truncate text-[16px]">{a.name}</span>
                   <span className="text-[14px] text-ink-muted">{plural(a.count, 'book')}</span>
@@ -761,9 +854,9 @@ function TopLists({ stats }: { stats: StatsResponse }) {
       {stats.topSubjects.length > 0 && (
         <section className="mx-5 mt-6">
           <h2 className="mb-2 eyebrow">What you read about</h2>
-          <ul className="flex flex-wrap gap-2">
-            {stats.topSubjects.map((s) => (
-              <li key={s.name} className="rounded-full bg-surface px-3.5 py-1.5 text-[14px] capitalize">
+          <ul className="stagger flex flex-wrap gap-2">
+            {stats.topSubjects.map((s, i) => (
+              <li key={s.name} className="rounded-full bg-surface px-3.5 py-1.5 text-[14px] capitalize" style={{ ['--i' as string]: i }}>
                 {s.name} <span className="text-ink-faint">· {s.count}</span>
               </li>
             ))}
@@ -784,29 +877,32 @@ function LibraryAtAGlance({ library, year }: { library: LibraryGlance; year: num
     <section className="mt-8">
       <h2 className="eyebrow px-5">Your library</h2>
       <div className="mx-5 mt-3 rounded-[20px] bg-surface p-5">
-        <p className="font-display text-[48px] leading-none font-light">{library.books.toLocaleString()}</p>
+        <p className="font-display text-[48px] leading-none font-light tabular-nums">
+          <CountUp value={library.books} />
+        </p>
         <p className="mt-1.5 text-[15px] text-ink-muted">
           {library.books === 1 ? 'book' : 'books'} on the shelf
           {library.copies > library.books && ` · ${plural(library.copies, 'copy', 'copies')}`}
         </p>
         <div className="mt-4 space-y-3">
-          {[you!, ...others].map((r) => (
-            <ShareRead key={r.memberId} who={r.memberId === you!.memberId ? 'You’ve' : `${nameOf(r.memberId)} has`} read={r.read} total={library.books} />
+          {[you!, ...others].map((r, i) => (
+            <ShareRead key={r.memberId} i={i} who={r.memberId === you!.memberId ? 'You’ve' : `${nameOf(r.memberId)} has`} read={r.read} total={library.books} />
           ))}
         </div>
       </div>
-      <dl className="mx-5 mt-2 grid grid-cols-2 gap-2">
-        <Tile label="Unread by you" value={unread.toLocaleString()} note={you!.reading ? `and ${you!.reading} on the go` : undefined} />
-        <Tile label="Special copies" value={library.special.toLocaleString()} note={library.special ? 'signed, firsts and keepsakes' : 'mark one on a book’s page'} />
-        <Tile label="Average length" value={library.averagePages === null ? '–' : `${library.averagePages.toLocaleString()}`} note={library.averagePages === null ? 'no page counts yet' : 'pages'} />
-        <Tile label={`Added in ${year}`} value={library.addedInYear.toLocaleString()} note={library.addedInYear === 1 ? 'book' : 'books'} />
+      <dl className="stagger mx-5 mt-2 grid grid-cols-2 gap-2">
+        <Tile i={0} label="Unread by you" value={unread} note={you!.reading ? `and ${you!.reading} on the go` : undefined} />
+        <Tile i={1} label="Special copies" value={library.special} note={library.special ? 'signed, firsts and keepsakes' : 'mark one on a book’s page'} />
+        <Tile i={2} label="Average length" value={library.averagePages ?? '–'} note={library.averagePages === null ? 'no page counts yet' : 'pages'} />
+        <Tile i={3} label={`Added in ${year}`} value={library.addedInYear} note={library.addedInYear === 1 ? 'book' : 'books'} />
       </dl>
     </section>
   )
 }
 
-function ShareRead({ who, read, total }: { who: string; read: number; total: number }) {
+function ShareRead({ who, read, total, i }: { who: string; read: number; total: number; i: number }) {
   const share = total ? read / total : 0
+  const swept = useSwept()
   return (
     <div>
       <p className="flex items-baseline justify-between gap-3 text-[14px]">
@@ -823,7 +919,10 @@ function ShareRead({ who, read, total }: { who: string; read: number; total: num
         aria-valuenow={read}
         aria-label={`${who} read ${read} of ${total} books on the shelf`}
       >
-        <div className="h-full rounded-full bg-accent transition-[width] duration-700" style={{ width: `${share * 100}%` }} />
+        <div
+          className="h-full rounded-full bg-accent transition-[width] duration-[700ms] ease-[var(--ease-out-soft)]"
+          style={{ width: swept ? `${share * 100}%` : 0, transitionDelay: swept ? `${i * 35}ms` : undefined }}
+        />
       </div>
     </div>
   )
@@ -839,9 +938,9 @@ function TastesOverTime({ tastes, current }: { tastes: TasteYear[]; current: num
       <h2 id="tastes-h" className="eyebrow">
         Your reading over the years
       </h2>
-      <ol className="mt-3 space-y-2">
-        {years.map((t) => (
-          <li key={t.year} className={`rounded-[18px] p-3.5 ${t.year === current ? 'bg-surface ring-1 ring-accent/40' : 'bg-surface'}`}>
+      <ol className="stagger mt-3 space-y-2">
+        {years.map((t, i) => (
+          <li key={t.year} className={`rounded-[18px] p-3.5 ${t.year === current ? 'bg-surface ring-1 ring-accent/40' : 'bg-surface'}`} style={{ ['--i' as string]: i }}>
             <div className="flex items-baseline justify-between gap-3">
               <p className="font-display text-[20px]">{t.year}</p>
               <p className="text-[13px] text-ink-muted">
@@ -851,7 +950,7 @@ function TastesOverTime({ tastes, current }: { tastes: TasteYear[]; current: num
               </p>
             </div>
             <div className="mt-2 h-1 overflow-hidden rounded-full bg-sunken" aria-hidden="true">
-              <div className="h-full rounded-full bg-accent" style={{ width: `${(t.booksRead / maxBooks) * 100}%` }} />
+              <div className="anim-grow-x h-full rounded-full bg-accent" style={{ width: `${(t.booksRead / maxBooks) * 100}%`, animationDelay: `${120 + i * 35}ms` }} />
             </div>
             {(t.topSubjects.length > 0 || t.topAuthor) && (
               <p className="mt-2 text-[13px] leading-[1.45] text-ink-soft">
@@ -894,7 +993,7 @@ function LibraryGrowth({ growth }: { growth: StatsResponse['growth'] }) {
               onClick={() => setActive(g.year)}
               className="flex h-full min-w-0 flex-1 flex-col justify-end gap-1.5 outline-none focus-visible:rounded focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <span className="anim-grow flex flex-col justify-end overflow-hidden rounded-[3px]" style={{ height: Math.max(4, (g.total / max) * (CHART_H - 26)), animationDelay: `${i * 40}ms` }}>
+              <span className="anim-grow flex flex-col justify-end overflow-hidden rounded-[3px]" style={{ height: Math.max(4, (g.total / max) * (CHART_H - 26)), animationDelay: `${120 + i * 35}ms` }}>
                 <span className={`block transition-colors ${on ? 'bg-accent' : 'bg-line-strong'}`} style={{ height: `${(g.added / Math.max(1, g.total)) * 100}%` }} />
                 <span className="block bg-sunken" style={{ height: `${(before / Math.max(1, g.total)) * 100}%` }} />
               </span>
@@ -920,9 +1019,9 @@ function CoverWall({ books, year }: { books: StatsBook[]; year: number }) {
   return (
     <section className="mt-7">
       <h2 className="eyebrow px-5">Your {year} in covers</h2>
-      <ul className="mt-3 grid grid-cols-6 gap-1 px-5 sm:grid-cols-9">
+      <ul className="stagger mt-3 grid grid-cols-6 gap-1 px-5 sm:grid-cols-9">
         {books.map((b, i) => (
-          <li key={`${b.editionId}-${i}`}>
+          <li key={`${b.editionId}-${i}`} style={{ ['--i' as string]: i }}>
             <Link
               to={`/book/${b.editionId}`}
               className="tap relative block"
@@ -940,6 +1039,40 @@ function CoverWall({ books, year }: { books: StatsBook[]; year: number }) {
       </ul>
     </section>
   )
+}
+
+// ─── Motion helpers ──────────────────────────────────────────────────────────────
+
+/** True a frame after mounting, so a bar or meter can transition from 0 to its value. */
+function useSwept() {
+  const [swept, setSwept] = useState(false)
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setSwept(true))
+    return () => cancelAnimationFrame(raf)
+  }, [])
+  return swept
+}
+
+/** A number that counts up from 0 when it first shows, and from where it was when it changes. */
+function CountUp({ value, format = (n: number) => Math.round(n).toLocaleString() }: { value: number; format?: (n: number) => string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  // What's on screen now, so a change mid-count carries on from there.
+  const shown = useRef(0)
+  const fmt = useRef(format)
+  useLayoutEffect(() => {
+    fmt.current = format
+  })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const f = fmt.current
+    if (!reducedMotion()) el.textContent = f(shown.current)
+    return countTo(el, shown.current, value, (n) => {
+      shown.current = n
+      return f(n)
+    })
+  }, [value])
+  return <span ref={ref}>{format(value)}</span>
 }
 
 export default StatsScreen

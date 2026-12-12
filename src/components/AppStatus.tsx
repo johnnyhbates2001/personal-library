@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { usePresence } from './ui'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { useOnline } from '../lib/useOnline'
 
@@ -46,10 +47,12 @@ export function UpdatePrompt() {
 /** A small pill under the status bar while there's no connection. */
 export function OfflineBanner() {
   const online = useOnline()
-  if (online) return null
+  // Back online: the pill shrinks away instead of vanishing.
+  const { shown, leaving } = usePresence(!online)
+  if (!shown) return null
   return (
     <div className="pointer-events-none fixed inset-x-0 z-[55] flex justify-center" style={{ top: 'calc(max(var(--safe-top), 0.5rem) + 0.25rem)' }} role="status">
-      <span className="anim-pop rounded-full bg-ink/85 px-3 py-1 text-[12.5px] font-semibold text-paper">Offline · showing saved books</span>
+      <span className={`${leaving ? 'anim-pop-out' : 'anim-pop'} rounded-full bg-ink/85 px-3 py-1 text-[12.5px] font-semibold text-paper`}>Offline · showing saved books</span>
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { DnaComparison, DnaResponse, ReaderDna } from '../../shared/api'
 import { useDna } from '../api/queries'
@@ -6,6 +7,7 @@ import { useMe } from '../auth/AuthProvider'
 import { BookCover } from '../components/BookCover'
 import { EmptyState, ErrorNotice, NavBar, PageSpinner } from '../components/ui'
 import { SparkleIcon } from '../components/icons'
+import { countTo, reducedMotion } from '../lib/motion'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 const pct = (share: number) => `${Math.round(share * 100)}%`
@@ -18,13 +20,9 @@ export function DnaScreen() {
   const dna = useDna()
   return (
     <main className="pb-16">
-      <NavBar />
-      <header className="px-5 pb-1">
-        <h1 className="page-title">Literary DNA</h1>
-        <p className="mt-1 text-[15px] text-ink-muted">Your tastes, from everything you’ve read.</p>
-      </header>
+      <NavBar title="Literary DNA" subtitle="Your tastes, from everything you’ve read." />
       {dna.isPending ? (
-        <PageSpinner />
+        <PageSpinner variant="cards" rows={4} />
       ) : dna.isError && !dna.data ? (
         <ErrorNotice message={errorMessage(dna.error)} onRetry={() => void dna.refetch()} />
       ) : (
@@ -52,7 +50,7 @@ function DnaView({ data }: { data: DnaResponse }) {
     )
   }
   return (
-    <>
+    <div className="anim-content">
       <Profile dna={mine} />
       {data.comparisons.map((c) => {
         const theirs = others.find((o) => o.memberId === c.memberId)
@@ -67,7 +65,7 @@ function DnaView({ data }: { data: DnaResponse }) {
       <p className="mt-8 px-8 text-center text-[12px] leading-[1.5] text-ink-faint">
         Themes come from Open Library’s subjects, which are crowd-sourced, so a few may be off. Length counts short books as under 250 pages and long ones as over 450.
       </p>
-    </>
+    </div>
   )
 }
 
@@ -77,9 +75,9 @@ function Profile({ dna }: { dna: ReaderDna }) {
       <section className="mx-5 mt-5 rounded-[22px] bg-surface p-5">
         <p className="eyebrow">From {plural(dna.booksRead, 'book')} you’ve read</p>
         {dna.traits.length > 0 ? (
-          <ul className="mt-3 flex flex-wrap gap-2">
-            {dna.traits.map((t) => (
-              <li key={t} className="font-display rounded-full bg-accent-tint px-3.5 py-1.5 text-[16px] text-accent">
+          <ul className="stagger mt-3 flex flex-wrap gap-2">
+            {dna.traits.map((t, i) => (
+              <li key={t} className="font-display rounded-full bg-accent-tint px-3.5 py-1.5 text-[16px] text-accent" style={{ ['--i' as string]: i }}>
                 {t}
               </li>
             ))}
@@ -88,9 +86,9 @@ function Profile({ dna }: { dna: ReaderDna }) {
           <p className="font-display mt-2 text-[18px]">A few more books and your traits will show.</p>
         )}
         <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
-          <Fact label="Authors" value={dna.authors.distinct.toLocaleString()} />
-          <Fact label="Countries" value={dna.countries.toLocaleString()} />
-          <Fact label="Rating" value={dna.ratings.average === null ? '–' : `★ ${dna.ratings.average.toFixed(1)}`} />
+          <Fact label="Authors" value={<CountUp value={dna.authors.distinct} />} />
+          <Fact label="Countries" value={<CountUp value={dna.countries} />} />
+          <Fact label="Rating" value={dna.ratings.average === null ? '–' : <CountUp value={dna.ratings.average} format={(n) => `★ ${n.toFixed(1)}`} />} />
         </dl>
         {dna.authors.favourite && <p className="mt-3 text-[13px] text-ink-soft">The author you return to most: {dna.authors.favourite}</p>}
       </section>
@@ -108,7 +106,7 @@ function Profile({ dna }: { dna: ReaderDna }) {
                   <span className="text-ink-muted tabular-nums">{pct(t.share)}</span>
                 </p>
                 <div className="mt-1 h-2 overflow-hidden rounded-full bg-sunken" aria-hidden="true">
-                  <div className="anim-grow-x h-full rounded-full bg-accent" style={{ width: pct(t.share), animationDelay: `${i * 50}ms` }} />
+                  <div className="anim-grow-x h-full rounded-full bg-accent" style={{ width: pct(t.share), animationDelay: `${120 + Math.min(i, 10) * 35}ms` }} />
                 </div>
               </li>
             ))}
@@ -140,7 +138,7 @@ function Profile({ dna }: { dna: ReaderDna }) {
   )
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+function Fact({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="rounded-[14px] bg-paper px-2 py-2.5">
       <dt className="eyebrow truncate">{label}</dt>
@@ -159,7 +157,7 @@ function Strip({ title, note, parts }: { title: string; note: string | null; par
     <section className="mx-5 mt-7">
       <h2 className="eyebrow">{title}</h2>
       <div
-        className="mt-3 flex h-4 overflow-hidden rounded-full"
+        className="anim-grow-x mt-3 flex h-4 overflow-hidden rounded-full [animation-delay:120ms]"
         role="img"
         aria-label={`${title}: ${parts
           .filter(([, c]) => c)
@@ -195,7 +193,9 @@ function Comparison({ mine, theirs, comparison, name }: { mine: ReaderDna; their
         You and {name}
       </h2>
       <div className="mx-5 mt-3 flex items-center gap-4 rounded-[22px] bg-surface p-5">
-        <p className="font-display text-[52px] leading-none font-light tabular-nums">{comparison.similarity}%</p>
+        <p className="font-display text-[52px] leading-none font-light tabular-nums">
+          <CountUp value={comparison.similarity} />%
+        </p>
         <div>
           <p className="font-display text-[18px]">{words}</p>
           <p className="text-[13px] text-ink-muted">How alike the subjects of your books are</p>
@@ -215,12 +215,16 @@ function Comparison({ mine, theirs, comparison, name }: { mine: ReaderDna; their
             </span>
           </div>
           <ul className="mt-2.5 space-y-2.5">
-            {rows.map((r) => (
+            {rows.map((r, i) => (
               <li key={r.name} aria-label={`${r.name}: you ${pct(r.me)}, ${name} ${pct(r.them)}`}>
                 <p className="text-[14px] capitalize">{r.name}</p>
+                {/* Each pair grows in turn, theirs just after yours. */}
                 <div className="mt-1 space-y-[3px]" aria-hidden="true">
-                  <div className="h-1.5 rounded-full bg-accent" style={{ width: `${(r.me / max) * 100}%`, minWidth: r.me ? 4 : 0 }} />
-                  <div className="h-1.5 rounded-full bg-ink-faint" style={{ width: `${(r.them / max) * 100}%`, minWidth: r.them ? 4 : 0 }} />
+                  <div className="anim-grow-x h-1.5 rounded-full bg-accent" style={{ width: `${(r.me / max) * 100}%`, minWidth: r.me ? 4 : 0, animationDelay: `${120 + Math.min(i, 10) * 35}ms` }} />
+                  <div
+                    className="anim-grow-x h-1.5 rounded-full bg-ink-faint"
+                    style={{ width: `${(r.them / max) * 100}%`, minWidth: r.them ? 4 : 0, animationDelay: `${180 + Math.min(i, 10) * 35}ms` }}
+                  />
                 </div>
               </li>
             ))}
@@ -251,9 +255,9 @@ function Comparison({ mine, theirs, comparison, name }: { mine: ReaderDna; their
       {comparison.bothLoved.length > 0 && (
         <div className="mt-6">
           <h3 className="eyebrow px-5">You both loved</h3>
-          <ul className="scroll-x mt-3 flex gap-3 px-5">
-            {comparison.bothLoved.map((b) => (
-              <li key={b.editionId} className="w-[76px] shrink-0">
+          <ul className="stagger scroll-x mt-3 flex gap-3 px-5">
+            {comparison.bothLoved.map((b, i) => (
+              <li key={b.editionId} className="w-[76px] shrink-0" style={{ ['--i' as string]: i }}>
                 <Link to={`/book/${b.editionId}`} className="tap block">
                   <BookCover title={b.title} authors={b.authors} coverUrl={b.coverUrl} />
                   <p className="mt-1.5 line-clamp-2 text-[12px] leading-tight">{b.title}</p>
@@ -280,6 +284,22 @@ function Side({ label, dna }: { label: string; dna: ReaderDna }) {
       </dd>
     </div>
   )
+}
+
+/** A number that counts up from 0 when it first shows. */
+function CountUp({ value, format = (n: number) => Math.round(n).toLocaleString() }: { value: number; format?: (n: number) => string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const fmt = useRef(format)
+  useLayoutEffect(() => {
+    fmt.current = format
+  })
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (!reducedMotion()) el.textContent = fmt.current(0)
+    return countTo(el, 0, value, fmt.current)
+  }, [value])
+  return <span ref={ref}>{format(value)}</span>
 }
 
 export default DnaScreen

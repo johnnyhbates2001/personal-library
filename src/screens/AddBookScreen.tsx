@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { LookupResponse } from '../../shared/api'
 import { parseIsbn } from '../../shared/isbn'
@@ -6,9 +6,10 @@ import { lookupIsbn, useSearch, type SearchBy } from '../api/queries'
 import { errorMessage } from '../api/client'
 import { BookCover } from '../components/BookCover'
 import { BookResult } from '../components/BookResult'
-import { Button, EmptyState, ErrorNotice, NavBar, Segmented, Sheet, Spinner } from '../components/ui'
+import { Button, EmptyState, ErrorNotice, NavBar, Segmented, Sheet } from '../components/ui'
 import { CloseIcon, PencilIcon, ScanIcon, SearchIcon } from '../components/icons'
 import { useResultHandler } from '../lib/useResultHandler'
+import { shakeElement } from '../lib/motion'
 
 export default function AddBookScreen() {
   const [params] = useSearchParams()
@@ -19,6 +20,7 @@ export default function AddBookScreen() {
   const [submitted, setSubmitted] = useState(params.get('q') ?? '')
   const [by, setBy] = useState<SearchBy>('any')
   const [lookup, setLookup] = useState<{ busy: boolean; error: string | null; result: LookupResponse | null }>({ busy: false, error: null, result: null })
+  const fieldRef = useRef<HTMLLabelElement>(null)
 
   // Words search as you type, after a pause.
   useEffect(() => {
@@ -36,12 +38,16 @@ export default function AddBookScreen() {
     e.preventDefault()
     ;(document.activeElement as HTMLElement | null)?.blur()
     if (looksLikeIsbn) {
-      if (!isbn.ok) return setLookup({ busy: false, error: isbn.reason === 'not_a_book' ? 'That number isn’t a book ISBN.' : 'That doesn’t look like a valid ISBN. Check the digits.', result: null })
+      if (!isbn.ok) {
+        shakeElement(fieldRef.current)
+        return setLookup({ busy: false, error: isbn.reason === 'not_a_book' ? 'That number isn’t a book ISBN.' : 'That doesn’t look like a valid ISBN. Check the digits.', result: null })
+      }
       setLookup({ busy: true, error: null, result: null })
       try {
         setLookup({ busy: false, error: null, result: await lookupIsbn(isbn.isbn13) })
       } catch (err) {
         setLookup({ busy: false, error: errorMessage(err), result: null })
+        shakeElement(fieldRef.current)
       }
       return
     }
@@ -49,12 +55,14 @@ export default function AddBookScreen() {
   }
 
   const suffix = forWishlist ? '?for=wishlist' : ''
+  // A new set of results rises in afresh; the same set refetched stays put.
+  const resultsKey = search.data ? `${search.data.length}:${search.data.slice(0, 3).map((w) => w.openLibraryWorkId).join(',')}` : ''
 
   return (
     <main className="pb-16">
       <NavBar title={forWishlist ? 'Add to wishlist' : 'Add a book'} />
       <form onSubmit={submit} className="px-5 pt-2" role="search">
-        <label className="flex h-[52px] items-center gap-2.5 rounded-2xl border border-line bg-surface pr-1.5 pl-4 transition-colors focus-within:border-accent">
+        <label ref={fieldRef} className="flex h-[52px] items-center gap-2.5 rounded-2xl border border-line bg-surface pr-1.5 pl-4 transition-colors focus-within:border-accent">
           <SearchIcon className="size-[18px] shrink-0 text-accent" strokeWidth={1.8} />
           <input
             type="search"
@@ -79,7 +87,7 @@ export default function AddBookScreen() {
                 setInput('')
                 setSubmitted('')
               }}
-              className="flex size-10 shrink-0 items-center justify-center"
+              className="tap flex size-10 shrink-0 items-center justify-center"
             >
               <span className="flex size-[18px] items-center justify-center rounded-full bg-line-strong text-paper">
                 <CloseIcon className="size-3" strokeWidth={2.6} />
@@ -97,7 +105,7 @@ export default function AddBookScreen() {
         ) : (
           input.trim().length >= 2 && (
             <Segmented<SearchBy>
-              className="mt-3"
+              className="anim-fade mt-3"
               label="Search in"
               value={by}
               onChange={(v) => {
@@ -117,9 +125,13 @@ export default function AddBookScreen() {
         </button>
       </form>
 
-      {lookup.error && <ErrorNotice message={lookup.error} />}
       {lookup.error && (
-        <div className="-mt-2 text-center">
+        <div className="anim-fade">
+          <ErrorNotice message={lookup.error} />
+        </div>
+      )}
+      {lookup.error && (
+        <div className="anim-fade -mt-2 text-center">
           <Link to={`/add/manual${suffix}${suffix ? '&' : '?'}isbn=${encodeURIComponent(input.trim())}`} className="inline-flex min-h-11 items-center text-[15px] font-semibold text-accent">
             Enter the details by hand
           </Link>
@@ -131,17 +143,15 @@ export default function AddBookScreen() {
           <>
             <p className="eyebrow mx-5 mb-1.5">From Open Library</p>
             {search.isFetching && !search.data ? (
-              <div className="flex justify-center py-10 text-ink-faint">
-                <Spinner />
-              </div>
+              <ResultsSkeleton />
             ) : search.isError ? (
               <ErrorNotice message={errorMessage(search.error)} onRetry={() => void search.refetch()} />
             ) : search.data && search.data.length === 0 ? (
               <EmptyState icon={<SearchIcon />} title="No books found" message="Try another spelling, or add the book by hand." />
             ) : (
-              <ul className={`mx-5 transition-opacity ${search.isFetching ? 'opacity-60' : ''}`}>
+              <ul key={resultsKey} className={`stagger mx-5 transition-opacity duration-[var(--dur-short)] ${search.isFetching ? 'opacity-60' : ''}`}>
                 {search.data?.map((work, i) => (
-                  <li key={work.openLibraryWorkId} className="anim-rise border-t border-line" style={{ animationDelay: `${Math.min(i, 8) * 50}ms` }}>
+                  <li key={work.openLibraryWorkId} className="border-t border-line" style={{ ['--i' as string]: i }}>
                     <button
                       type="button"
                       className="tap flex w-full items-center gap-3.5 py-3 text-left"
@@ -185,5 +195,23 @@ export default function AddBookScreen() {
         {lookup.result && <BookResult result={lookup.result} prefer={forWishlist ? 'wishlist' : 'library'} onDone={handleResult} />}
       </Sheet>
     </main>
+  )
+}
+
+/** Search results on their way: rows shaped like the ones coming. */
+function ResultsSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="anim-fade mx-5" role="status" aria-label="Searching" style={{ animationDelay: '120ms' }}>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-3.5 border-t border-line py-3">
+          <div className="skeleton h-[69px] w-[46px] shrink-0 rounded-[4px_8px_8px_4px]" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="skeleton h-4 rounded" style={{ width: `${70 - ((i * 13) % 30)}%` }} />
+            <div className="skeleton h-3 w-2/5 rounded" />
+            <div className="skeleton h-2.5 w-1/3 rounded" />
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }

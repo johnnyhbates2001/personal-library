@@ -17,6 +17,7 @@ export const BookTile = memo(function BookTile({
   showSeriesNumber = false,
   note,
   delay = 0,
+  rise = true,
   selected = false,
   onToggle,
 }: {
@@ -27,6 +28,8 @@ export const BookTile = memo(function BookTile({
   note?: string | null
   /** Covers rise in turn on first load. */
   delay?: number
+  /** Rise in at all (not when a filter brings it in: it glides instead). */
+  rise?: boolean
   /** Selecting books for a bulk edit: a tap ticks the book instead of opening it. */
   selected?: boolean
   onToggle?: (editionId: string) => void
@@ -41,7 +44,7 @@ export const BookTile = memo(function BookTile({
     .join(' and ')
 
   return (
-    <li className="anim-spine [content-visibility:auto] [contain-intrinsic-size:auto_220px]" style={delay ? { animationDelay: `${delay}ms` } : undefined}>
+    <li data-flip={book.editionId} className={`${rise ? 'anim-spine' : ''} [content-visibility:auto] [contain-intrinsic-size:auto_220px]`} style={delay ? { animationDelay: `${delay}ms` } : undefined}>
       <TileLink
         editionId={book.editionId}
         label={`${book.title}${book.authors ? ` by ${book.authors}` : ''}`}

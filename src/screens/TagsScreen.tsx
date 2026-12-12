@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { MAX_TAG_LENGTH, type TagSummary, type TaggedBook } from '../../shared/api'
 import { useEditTag, useTag, useTags } from '../api/queries'
@@ -10,37 +10,39 @@ import { CLOTH, hash } from '../lib/cloth'
 import { Button, ConfirmSheet, EmptyState, ErrorNotice, IconButton, NavBar, PageSpinner, Sheet, TextField } from '../components/ui'
 import { CheckIcon, LibraryIcon, PencilIcon, TagIcon, TrashIcon } from '../components/icons'
 import { useToast } from '../components/Toast'
+import { shakeElement } from '../lib/motion'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`
 
 /** Every tag as a collection: a little stack of covers and how many books. */
 export function TagsScreen() {
-  const tags = useTags()
   return (
     <main className="pb-16">
-      <NavBar />
-      <header className="px-5 pb-1">
-        <h1 className="font-display text-[40px] leading-none font-[350]">Collections</h1>
-        <p className="mt-1.5 text-[14px] text-ink-muted">Your tags as themed shelves</p>
-      </header>
-      {tags.isPending ? (
-        <PageSpinner />
-      ) : tags.isError ? (
-        <ErrorNotice message={errorMessage(tags.error)} onRetry={() => void tags.refetch()} />
-      ) : tags.data.tags.length === 0 ? (
-        <EmptyState
-          icon={<TagIcon />}
-          title="No collections yet"
-          message="Tag a book from its page, like Classics or Summer reads, and each tag becomes a shelf here."
-        />
-      ) : (
-        <ul className="grid grid-cols-2 gap-3 px-5 pt-5 sm:grid-cols-3">
-          {tags.data.tags.map((tag, i) => (
-            <CollectionCard key={tag.name} tag={tag} delay={i * 45} />
-          ))}
-        </ul>
-      )}
+      <NavBar title="Collections" subtitle="Your tags as themed shelves" />
+      <div className="pt-3">
+        <CollectionsList />
+      </div>
     </main>
+  )
+}
+
+/**
+ * The collections themselves, with no page around them: the Collections screen shows
+ * them under its title, and the Library under its segmented control.
+ */
+export function CollectionsList() {
+  const tags = useTags()
+  if (tags.isPending) return <PageSpinner label="Loading collections" variant="cards" rows={4} />
+  if (tags.isError) return <ErrorNotice message={errorMessage(tags.error)} onRetry={() => void tags.refetch()} />
+  if (tags.data.tags.length === 0) {
+    return <EmptyState icon={<TagIcon />} title="No collections yet" message="Tag a book from its page, like Classics or Summer reads, and each tag becomes a shelf here." />
+  }
+  return (
+    <ul className="stagger grid grid-cols-2 gap-3 px-5 sm:grid-cols-3">
+      {tags.data.tags.map((tag, i) => (
+        <CollectionCard key={tag.name} tag={tag} index={i} />
+      ))}
+    </ul>
   )
 }
 
@@ -51,16 +53,17 @@ const SPINES = [
   { width: 28, height: 80, lean: true },
 ]
 
-function CollectionCard({ tag, delay }: { tag: TagSummary; delay: number }) {
+function CollectionCard({ tag, index }: { tag: TagSummary; index: number }) {
   const seed = hash(tag.name)
   return (
-    <li className="anim-rise" style={{ animationDelay: `${delay}ms` }}>
-      <Link to={tagPath(tag.name)} className="tap block rounded-[20px] bg-surface pt-4 transition-transform duration-300 ease-[var(--ease-spring)] hover:-translate-y-1">
+    <li style={{ ['--i' as string]: index }}>
+      <Link to={tagPath(tag.name)} className="tap block rounded-[20px] bg-surface pt-4 transition-transform duration-300 ease-[var(--ease-land)] hover:-translate-y-1">
         <span aria-hidden="true" className="flex h-[86px] items-end gap-0.5 px-3">
           {SPINES.slice(0, Math.min(3, Math.max(1, tag.count))).map((sp, k) => (
             <span
               key={k}
-              className="block rounded-[2px] shadow-[inset_2px_0_0_rgb(255_255_255/0.08),inset_-2px_0_0_rgb(0_0_0/0.25)]"
+              // The spines stand up one after another as the card arrives.
+              className="anim-spine block rounded-[2px] shadow-[inset_2px_0_0_rgb(255_255_255/0.08),inset_-2px_0_0_rgb(0_0_0/0.25)]"
               style={{
                 width: sp.width,
                 height: sp.height,
@@ -68,6 +71,7 @@ function CollectionCard({ tag, delay }: { tag: TagSummary; delay: number }) {
                 transform: sp.lean ? 'rotate(10deg)' : undefined,
                 transformOrigin: 'bottom left',
                 marginLeft: sp.lean ? 3 : undefined,
+                animationDelay: `${Math.min(index, 10) * 38 + 120 + k * 60}ms`,
               }}
             />
           ))}
@@ -88,12 +92,19 @@ export function TagScreen() {
   const tag = useTag(name)
   const [editing, setEditing] = useState(false)
 
-  if (tag.isPending) return <PageSpinner />
+  if (tag.isPending) {
+    return (
+      <main className="pb-16">
+        <NavBar title={name} />
+        <PageSpinner variant="cards" rows={4} />
+      </main>
+    )
+  }
   if (tag.isError) {
     const gone = tag.error instanceof ApiError && tag.error.status === 404
     return (
       <main className="pb-16">
-        <NavBar />
+        <NavBar title={gone ? undefined : name} />
         {gone ? (
           <EmptyState icon={<TagIcon />} title="No such tag" message="It may have been renamed or deleted." action={<Link to="/tags" className="min-h-11 content-center text-[15px] font-semibold text-accent">All collections</Link>} />
         ) : (
@@ -108,26 +119,23 @@ export function TagScreen() {
   return (
     <main className="pb-16">
       <NavBar
+        title={tag.data.name}
+        subtitle={
+          <span className="flex items-center gap-1.5">
+            <TagIcon className="size-4 shrink-0" />
+            Collection · {plural(books.length, 'book')}
+            {owned < books.length && ` · ${owned} on the shelf`}
+          </span>
+        }
         right={
           <IconButton label="Rename or delete this tag" onClick={() => setEditing(true)} className="text-accent">
             <PencilIcon />
           </IconButton>
         }
       />
-      <header className="px-5 pb-1">
-        <p className="flex items-center gap-1.5 eyebrow">
-          <TagIcon className="size-4" />
-          Collection
-        </p>
-        <h1 className="page-title">{tag.data.name}</h1>
-        <p className="mt-1 text-[15px] text-ink-muted">
-          {plural(books.length, 'book')}
-          {owned < books.length && ` · ${owned} on the shelf`}
-        </p>
-      </header>
       {owned > 0 && (
         <div className="px-5 pt-1">
-          <Link to={`/?tag=${encodeURIComponent(tag.data.name)}`} className="inline-flex min-h-11 items-center gap-1.5 text-[15px] font-semibold text-accent">
+          <Link to={`/?tag=${encodeURIComponent(tag.data.name)}`} className="tap inline-flex min-h-11 items-center gap-1.5 text-[15px] font-semibold text-accent">
             <LibraryIcon className="size-4.5" />
             Filter the Library by this tag
           </Link>
@@ -135,8 +143,8 @@ export function TagScreen() {
       )}
       <div className="pt-4">
         <BookGrid>
-          {books.map((book) => (
-            <TaggedTile key={book.editionId} book={book} />
+          {books.map((book, i) => (
+            <TaggedTile key={book.editionId} book={book} index={i} />
           ))}
         </BookGrid>
       </div>
@@ -145,9 +153,10 @@ export function TagScreen() {
   )
 }
 
-function TaggedTile({ book }: { book: TaggedBook }) {
+function TaggedTile({ book, index }: { book: TaggedBook; index: number }) {
   return (
-    <li className="anim-fade">
+    // BookGrid's list can't take the stagger class, so each tile rises in turn by hand.
+    <li className="anim-rise" style={{ animationDelay: `${Math.min(index, 10) * 38}ms` }}>
       <Link to={`/book/${book.editionId}`} className="tap block" aria-label={`${book.title}${book.authors ? ` by ${book.authors}` : ''}`}>
         <div className={`relative ${book.owned ? '' : 'opacity-75'}`}>
           <BookCover title={book.title} authors={book.authors} coverUrl={book.coverUrl} />
@@ -175,6 +184,7 @@ function EditTagSheet({ name, count, onClose }: { name: string; count: number; o
   const [draft, setDraft] = useState(name)
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const field = useRef<HTMLDivElement>(null)
   const next = draft.replace(/\s+/g, ' ').trim()
 
   return (
@@ -191,13 +201,18 @@ function EditTagSheet({ name, count, onClose }: { name: string; count: number; o
                 onClose()
                 navigate(tagPath(result?.name ?? next), { replace: true })
               },
-              onError: (err) => setError(errorMessage(err)),
+              onError: (err) => {
+                setError(errorMessage(err))
+                shakeElement(field.current)
+              },
             })
           }}
         >
-          <TextField label="Name" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={MAX_TAG_LENGTH} hint="Renaming to a tag you already use merges the two." autoFocus />
+          <div ref={field}>
+            <TextField label="Name" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={MAX_TAG_LENGTH} hint="Renaming to a tag you already use merges the two." autoFocus />
+          </div>
           {error && (
-            <p className="text-[15px] text-danger" role="alert">
+            <p key={error} className="anim-fade text-[15px] text-danger" role="alert">
               {error}
             </p>
           )}
